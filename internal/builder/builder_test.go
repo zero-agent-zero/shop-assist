@@ -41,11 +41,13 @@ func TestValidateSelections(t *testing.T) {
 }
 
 func TestUnknownSocketDoesNotCountAsMatch(t *testing.T) {
-	checks := CheckCompatibility([]Selection{
-		{Category: CPU, Specs: Specs{Socket: "unknown"}},
-		{Category: Motherboard, Specs: Specs{Socket: "unknown"}},
-	})
-	if checks[0].Status != "insufficient" {
-		t.Fatalf("unknown socket check = %+v", checks[0])
+	for _, socket := range []string{"unknown", "LGA9999"} {
+		checks := CheckCompatibility([]Selection{
+			{Category: CPU, Specs: Specs{Socket: socket}},
+			{Category: Motherboard, Specs: Specs{Socket: socket}},
+		})
+		if checks[0].Status != "insufficient" {
+			t.Errorf("unknown socket %q check = %+v", socket, checks[0])
+		}
 	}
 }

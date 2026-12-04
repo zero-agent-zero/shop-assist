@@ -3,7 +3,7 @@
   {"id":"asrock-b650m-pro-rs","category":"motherboard","manufacturer":"ASRock","model":"B650M Pro RS","sourceUrl":"https://www.asrock.com/mb/AMD/B650M%20Pro%20RS/index.asp#Specification","specs":{"socket":"AM5","memory":"DDR5"}},
   {"id":"kingston-kf556c40bbk2-32","category":"memory","manufacturer":"Kingston","model":"FURY Beast KF556C40BBK2-32","sourceUrl":"https://www.kingston.com/datasheets/KF556C40BBK2-32.pdf","specs":{"memory":"DDR5"}},
   {"id":"asus-dual-rtx4060-o8g","category":"graphics","manufacturer":"ASUS","model":"DUAL-RTX4060-O8G","sourceUrl":"https://www.asus.com/motherboards-components/graphics-cards/dual/dual-rtx4060-o8g/","specs":{}},
-  {"id":"wd-black-sn850x","category":"storage","manufacturer":"Western Digital","model":"WD_BLACK SN850X","sourceUrl":"https://www.sandisk.com/products/ssd/internal-ssd/wd-black-sn850x-nvme-ssd","specs":{}},
+  {"id":"wd-black-sn850x","category":"storage","manufacturer":"Western Digital","model":"WD_BLACK SN850X 1TB No Heatsink (WDS100T2X0E)","sourceUrl":"https://documents.sandisk.com/content/dam/asset-library/en_us/assets/public/sandisk/product/internal-drives/wd-black-ssd/data-sheet-wd-black-sn850x-nvme-ssd.pdf#page=2","specs":{}},
   {"id":"corsair-cp-9020262-na","category":"power","manufacturer":"Corsair","model":"RM750e CP-9020262-NA","sourceUrl":"https://www.corsair.com/us/en/p/psu/cp-9020262-na/rm750e-fully-modular-low-noise-atx-power-supply-cp-9020262-na","specs":{}},
   {"id":"fractal-pop-air-rgb-black-tg","category":"case","manufacturer":"Fractal Design","model":"Pop Air RGB Black TG Clear Tint","sourceUrl":"https://www.fractal-design.com/products/cases/pop-series/pop-air/pop-air-rgb-black-tg-clear-tint/","specs":{}}
 ]

@@ -14,8 +14,8 @@ func CheckCompatibility(selections []Selection) []Check {
 	}
 	board := specs[Motherboard]
 	return []Check{
-		compare("cpu_socket", specs[CPU].Socket, board.Socket, socketPattern.MatchString),
-		compare("memory_generation", specs[Memory].Memory, board.Memory, memoryPattern.MatchString),
+		compare("cpu_socket", specs[CPU].Socket, board.Socket, knownSocket),
+		compare("memory_generation", specs[Memory].Memory, board.Memory, knownMemory),
 	}
 }
 

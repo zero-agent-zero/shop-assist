@@ -2,9 +2,9 @@ package builder
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -35,8 +35,25 @@ type Selection struct {
 	PriceUpdatedAt *time.Time `json:"priceUpdatedAt,omitempty"`
 }
 
-var socketPattern = regexp.MustCompile(`^(?:AM[2-9]\+?|FM[12]\+?|LGA[0-9]{3,4}|TR4|STRX4|STR5)$`)
-var memoryPattern = regexp.MustCompile(`^DDR[1-6]$`)
+func knownSocket(socket string) bool {
+	switch socket {
+	case "AM2", "AM2+", "AM3", "AM3+", "AM4", "AM5", "FM1", "FM2", "FM2+",
+		"TR4", "STRX4", "SWRX8", "STR5", "SP3", "SP5", "SP6",
+		"LGA775", "LGA1150", "LGA1151", "LGA1155", "LGA1156", "LGA1200",
+		"LGA1366", "LGA1700", "LGA1851", "LGA2011", "LGA2011-3", "LGA2066",
+		"LGA3647", "LGA4189", "LGA4677":
+		return true
+	}
+	return false
+}
+
+func knownMemory(memory string) bool {
+	switch memory {
+	case "DDR1", "DDR2", "DDR3", "DDR4", "DDR5":
+		return true
+	}
+	return false
+}
 
 func NormalizeSpecs(specs Specs) Specs {
 	clean := func(value string) string {
@@ -45,18 +62,37 @@ func NormalizeSpecs(specs Specs) Specs {
 	return Specs{Socket: clean(specs.Socket), Memory: clean(specs.Memory)}
 }
 
+// ValidateSpecs requires known specification values for curated catalog records.
 func ValidateSpecs(category Category, specs Specs) error {
 	specs = NormalizeSpecs(specs)
+	if err := validateSpecFields(category, specs); err != nil {
+		return err
+	}
+	if specs.Socket != "" && !knownSocket(specs.Socket) {
+		return fmt.Errorf("unknown catalog socket %q", specs.Socket)
+	}
+	if specs.Memory != "" && !knownMemory(specs.Memory) {
+		return fmt.Errorf("unknown catalog memory generation %q", specs.Memory)
+	}
+	return nil
+}
+
+func validateSpecFields(category Category, specs Specs) error {
 	switch category {
 	case CPU, Motherboard, Memory, Graphics, Storage, Power, Case:
 	default:
 		return fmt.Errorf("unknown category %q", category)
 	}
-	if specs.Socket != "" && ((category != CPU && category != Motherboard) || !socketPattern.MatchString(specs.Socket)) {
-		return fmt.Errorf("invalid socket for %s", category)
+	if specs.Socket != "" && category != CPU && category != Motherboard {
+		return fmt.Errorf("unexpected socket field for %s", category)
 	}
-	if specs.Memory != "" && ((category != Memory && category != Motherboard) || !memoryPattern.MatchString(specs.Memory)) {
-		return fmt.Errorf("invalid memory generation for %s", category)
+	if specs.Memory != "" && category != Memory && category != Motherboard {
+		return fmt.Errorf("unexpected memory field for %s", category)
+	}
+	for _, value := range []string{specs.Socket, specs.Memory} {
+		if utf8.RuneCountInString(value) > 40 || strings.ContainsFunc(value, unicode.IsControl) {
+			return fmt.Errorf("invalid specification for %s", category)
+		}
 	}
 	return nil
 }
@@ -68,7 +104,7 @@ func ValidateSelections(selections []Selection) error {
 			return fmt.Errorf("duplicate category %q", selection.Category)
 		}
 		seen[selection.Category] = true
-		if err := ValidateSpecs(selection.Category, selection.Specs); err != nil {
+		if err := validateSpecFields(selection.Category, selection.Specs); err != nil {
 			return err
 		}
 		name := strings.TrimSpace(selection.CustomName)

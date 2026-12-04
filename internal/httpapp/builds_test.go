@@ -76,6 +76,17 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	} {
 		expectStatus(call("POST", "/api/compatibility", `{"selections":`+selections+`}`, nil), 400)
 	}
+	unknownSelections := `[{"category":"cpu","customName":"Unknown CPU","specs":{"socket":"LGA9999"},"priceTomans":45},{"category":"motherboard","catalogId":"asrock-b650m-pro-rs"},{"category":"memory","catalogId":"kingston-kf556c40bbk2-32"}]`
+	unknown := call("POST", "/api/compatibility", `{"selections":`+unknownSelections+`}`, nil)
+	expectStatus(unknown, 200)
+	if !strings.Contains(unknown.Body.String(), `"status":"insufficient"`) || !strings.Contains(unknown.Body.String(), `"status":"match"`) || !strings.Contains(unknown.Body.String(), `"totalTomans":45`) {
+		t.Fatalf("unknown socket suppressed unrelated checks or totals: %s", unknown.Body)
+	}
+	savedUnknown := decodeBuild(call("POST", "/api/builds", `{"name":"Unknown socket","selections":`+unknownSelections+`}`, owner), 201)
+	savedUnknown = decodeBuild(call("GET", "/api/builds/"+savedUnknown.ID, "", owner), 200)
+	if savedUnknown.Checks[0].Status != "insufficient" || savedUnknown.Checks[1].Status != "match" || savedUnknown.TotalTomans != 45 || savedUnknown.Selections[0].Specs.Socket != "LGA9999" {
+		t.Fatalf("unexpected reopened build: %+v", savedUnknown)
+	}
 	draft := `{"name":"بیلد اول","selections":[{"category":"cpu","customName":"Test CPU","specs":{"socket":"am5"},"priceTomans":0},{"category":"memory","catalogId":"kingston-kf556c40bbk2-32","priceTomans":null}]}`
 	build := decodeBuild(call("POST", "/api/builds", draft, owner), 201)
 	path := "/api/builds/" + build.ID

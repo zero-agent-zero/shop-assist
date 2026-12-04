@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, api, dateFormat, latinDigits, message, numberFormat, type Account, type Category, type Part, type Review, type Selection, type Specs } from '../api'
+import { SignInForm } from './SignIn'
 
 const categories: { id: Category; label: string; tag: string }[] = [
   { id: 'cpu', label: 'پردازنده', tag: 'CPU' },
@@ -100,27 +101,20 @@ function PartEditor({ category, label, tag, parts, selected, update }: {
           <option value="custom">افزودن قطعهٔ دستی</option>
         </select>
       </div>
-      {selected && <div className="field">
-        <label htmlFor={category + '-price'}>قیمت {label} <small>تومان</small></label>
-        <input id={category + '-price'} dir="ltr" inputMode="numeric" placeholder="—" value={selected.price}
-          aria-invalid={Number.isNaN(priceValue(selected.price))}
-          onChange={event => update({
-            ...selected, price: latinDigits(event.target.value).replace(/[٬,\s]/g, ''), priceEdited: true, priceUpdatedAt: undefined,
-          })} />
-        {Number.isNaN(priceValue(selected.price)) && <small className="error">عدد صحیح بین صفر و یک تریلیون تومان وارد کنید.</small>}
-        {selected.priceUpdatedAt && <small className="muted">
-          ثبت قیمت <time dateTime={selected.priceUpdatedAt}>{dateFormat.format(new Date(selected.priceUpdatedAt))}</time>
-        </small>}
-      </div>}
       {selected?.source === 'custom' && <>
         <div className="field">
           <label htmlFor={category + '-name'}>نام {label}ٔ دستی</label>
           <input id={category + '-name'} value={selected.name} dir="auto" maxLength={160}
-            onChange={event => update({
-              ...selected, name: event.target.value,
-              price: selected.priceUpdatedAt ? '' : selected.price,
-              priceUpdatedAt: undefined,
-            })} />
+            onChange={event => {
+              const name = event.target.value
+              const changed = selected.name.trim() !== name.trim()
+              update({
+                ...selected, name,
+                price: changed ? '' : selected.price,
+                priceEdited: changed ? undefined : selected.priceEdited,
+                priceUpdatedAt: changed ? undefined : selected.priceUpdatedAt,
+              })
+            }} />
         </div>
         {(category === 'cpu' || category === 'motherboard') && <div className="field">
           <label htmlFor={category + '-socket'}>سوکت {label}ٔ دستی <small>اختیاری</small></label>
@@ -132,10 +126,23 @@ function PartEditor({ category, label, tag, parts, selected, update }: {
           <select id={category + '-memory'} value={selected.specs.memory ?? ''}
             onChange={event => update({ ...selected, specs: { ...selected.specs, memory: event.target.value } })}>
             <option value="">نامشخص</option>
-            {[1, 2, 3, 4, 5, 6].map(generation => <option key={generation} value={'DDR' + generation}>{'DDR' + generation}</option>)}
+            {[1, 2, 3, 4, 5].map(generation => <option key={generation} value={'DDR' + generation}>{'DDR' + generation}</option>)}
           </select>
         </div>}
       </>}
+      {selected && <div className="field">
+        <label htmlFor={category + '-price'}>قیمت {label} <small>تومان</small></label>
+        <input id={category + '-price'} dir="ltr" inputMode="numeric" placeholder="—" value={selected.price}
+          disabled={selected.source === 'custom' && !selected.name.trim()}
+          aria-invalid={Number.isNaN(priceValue(selected.price))}
+          onChange={event => update({
+            ...selected, price: latinDigits(event.target.value).replace(/[٬,\s]/g, ''), priceEdited: true, priceUpdatedAt: undefined,
+          })} />
+        {Number.isNaN(priceValue(selected.price)) && <small className="error">عدد صحیح بین صفر و یک تریلیون تومان وارد کنید.</small>}
+        {selected.priceUpdatedAt && <small className="muted">
+          ثبت قیمت <time dateTime={selected.priceUpdatedAt}>{dateFormat.format(new Date(selected.priceUpdatedAt))}</time>
+        </small>}
+      </div>}
     </div>
     {selected?.source === 'custom' && <p className="part-source muted">مشخصات واردشده توسط شما</p>}
     {catalogPart && <div className="part-source">
@@ -161,6 +168,7 @@ export function Builder() {
   const [status, setStatus] = useState('')
   const [saveError, setSaveError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reauthenticate, setReauthenticate] = useState(false)
   const [retry, setRetry] = useState(0)
   const nameInput = useRef<HTMLInputElement>(null)
   const buildSignin = '/signin?next=' + encodeURIComponent('/builder' + (id ? '?id=' + encodeURIComponent(id) : ''))
@@ -244,14 +252,31 @@ export function Builder() {
       setStatus('بیلد ذخیره شد.')
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) {
-        if (!id) rememberDraft(draft)
-        location.assign(buildSignin)
+        if (id) {
+          setReauthenticate(true)
+        } else {
+          rememberDraft(draft)
+          location.assign(buildSignin)
+        }
         return
       }
       setSaveError(message(failure))
     } finally {
       setBusy(false)
     }
+  }
+
+  async function resumeEditing() {
+    const current = await api.me()
+    if (current.phone !== account?.phone) {
+      setDraft(emptyDraft)
+      location.assign('/profile')
+      return
+    }
+    setAccount(current)
+    setReauthenticate(false)
+    setStatus('ورود انجام شد. ویرایش‌ها آمادهٔ ذخیره‌اند.')
+    nameInput.current?.focus()
   }
 
   return <section className="page-section">
@@ -266,6 +291,11 @@ export function Builder() {
         : <button className="button quiet" type="button" onClick={() => { setLoadError(''); setRetry(value => value + 1) }}>تلاش دوباره</button>}
     </div>}
     {!catalog && !loadError && <p role="status">در حال بارگیری قطعات…</p>}
+    {reauthenticate && <section className="panel account-panel reauth-panel" aria-labelledby="reauth-heading">
+      <h2 id="reauth-heading">ورود دوباره برای ذخیره</h2>
+      <p className="muted">نشست شما پایان یافته است. برای ذخیرهٔ این ویرایش‌ها دوباره با همین حساب وارد شوید.</p>
+      <SignInForm initialPhone={account?.phone} onVerified={resumeEditing} focusPhone />
+    </section>}
     {catalog && !loadingBuild && !loadError && <form className="builder-grid" onSubmit={save}>
       <div className="mobile-total" aria-live="polite">
         <div><span className="muted">جمع قیمت‌ها</span><strong>{review ? numberFormat.format(review.totalTomans) : '—'} تومان</strong></div>
@@ -306,7 +336,7 @@ export function Builder() {
           }} dir="auto" placeholder="مثلاً سیستم خانگی" maxLength={100} disabled={busy} />
         </div>
         {!account && <p className="muted save-note">برای ذخیرهٔ بیلد باید وارد حساب شوید.</p>}
-        <button type="submit" className="button primary" disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ بیلد'}</button>
+        <button type="submit" className="button primary" disabled={busy || reauthenticate}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ بیلد'}</button>
         {status && <p className="notice" role="status">{status}</p>}
         {saveError && <p className="error" role="alert">{saveError}</p>}
       </aside>
