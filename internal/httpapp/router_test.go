@@ -1,0 +1,43 @@
+package httpapp
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestRouterSeparatesApplicationRoutesFromMissingResources(t *testing.T) {
+	assets := fstest.MapFS{
+		"index.html":    {Data: []byte("<html>Shop Assist</html>")},
+		"assets/app.js": {Data: []byte("console.log('Shop Assist')")},
+	}
+	handler := NewRouter(assets, http.NewServeMux(), func(context.Context) error { return errors.New("db down") })
+	for _, tc := range []struct {
+		path     string
+		accept   string
+		status   int
+		contains string
+	}{
+		{"/builder", "text/html", 200, "Shop Assist"},
+		{"/api/no-such-route", "text/html", 404, ""},
+		{"/assets/missing.js", "text/html", 404, ""},
+		{"/missing.png", "text/html", 404, ""},
+		{"/readyz", "", 503, "not ready"},
+		{"/healthz", "", 200, "ok"},
+		{"/assets/app.js", "*/*", 200, "console.log"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			request.Header.Set("Accept", tc.accept)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.contains) {
+				t.Fatalf("got %d %q", response.Code, response.Body.String())
+			}
+		})
+	}
+}
