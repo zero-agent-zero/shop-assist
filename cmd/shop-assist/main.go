@@ -74,6 +74,7 @@ func run() error {
 	}
 	api := http.NewServeMux()
 	httpapp.RegisterAuth(api, service, cfg.PublicOrigin, cfg.SecureCookies)
+	httpapp.RegisterBuilds(api, db, service, cfg.PublicOrigin, cfg.SecureCookies)
 	return serve(cfg.ListenAddr, httpapp.NewRouter(assets, api, db.Ready))
 }
 
