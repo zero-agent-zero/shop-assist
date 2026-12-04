@@ -2,18 +2,20 @@ package config
 
 import (
 	"errors"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 )
 
 type Config struct {
-	DatabaseURL   string
-	ListenAddr    string
-	PublicOrigin  string
-	OTPSecret     string
-	ExposeOTP     bool
-	SecureCookies bool
+	TrustedProxies []netip.Prefix
+	DatabaseURL    string
+	ListenAddr     string
+	PublicOrigin   string
+	OTPSecret      string
+	ExposeOTP      bool
+	SecureCookies  bool
 }
 
 func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
@@ -54,6 +56,15 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	}
 	if production && origin.Scheme != "https" {
 		return Config{}, errors.New("production requires an HTTPS public origin")
+	}
+	if raw := strings.TrimSpace(get("TRUSTED_PROXY_CIDRS")); raw != "" {
+		for _, value := range strings.Split(raw, ",") {
+			network, err := netip.ParsePrefix(strings.TrimSpace(value))
+			if err != nil || network.Bits() == 0 {
+				return Config{}, errors.New("TRUSTED_PROXY_CIDRS must contain specific CIDR prefixes")
+			}
+			cfg.TrustedProxies = append(cfg.TrustedProxies, network.Masked())
+		}
 	}
 	cfg.SecureCookies = origin.Scheme == "https"
 	return cfg, nil

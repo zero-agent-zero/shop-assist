@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-shop_assist}
+      POSTGRES_USER: ${POSTGRES_USER:-shop_assist}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a PostgreSQL password}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    image: ${SHOP_ASSIST_IMAGE:-shop-assist:local}
+    build:
+      context: .
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the PostgreSQL connection URL}
+      APP_ENV: ${APP_ENV:?Set APP_ENV to staging or production}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the public browser origin}
+      OTP_SECRET: ${OTP_SECRET:?Set an OTP secret of at least 32 bytes}
+      EXPOSE_OTP: ${EXPOSE_OTP:-false}
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
+      LISTEN_ADDR: ":3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
