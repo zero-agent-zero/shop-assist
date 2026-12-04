@@ -10,7 +10,10 @@ import (
 	"syscall"
 	"time"
 
+	"shop-assist/internal/auth"
+	"shop-assist/internal/config"
 	"shop-assist/internal/httpapp"
+	"shop-assist/internal/postgres"
 	"shop-assist/web"
 )
 
@@ -21,16 +24,57 @@ func main() {
 }
 
 func run() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || (os.Args[1] != "migrate" && os.Args[1] != "seed") {
+			return errors.New("usage: shop-assist [migrate|seed]")
+		}
+		if os.Getenv("DATABASE_URL") == "" {
+			return errors.New("DATABASE_URL is required")
+		}
+		db, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"))
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		if os.Args[1] == "migrate" {
+			if err := db.Migrate(ctx); err != nil {
+				return errors.New("database migration failed")
+			}
+			return nil
+		}
+		if err := db.Seed(ctx); err != nil {
+			return errors.New("catalog seed failed")
+		}
+		return nil
+	}
+
+	// Supply the approved SMS adapter here once its provider is configured.
+	var sender auth.Sender
+	cfg, err := config.Read(os.Getenv, sender != nil)
+	if err != nil {
+		return err
+	}
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := db.Ready(ctx); err != nil {
+		return errors.New("database unavailable or migrations required")
+	}
+	service, err := auth.New(db, cfg.OTPSecret, sender, cfg.ExposeOTP)
+	if err != nil {
+		return err
+	}
 	assets, err := web.Assets()
 	if err != nil {
 		return err
 	}
-	addr := os.Getenv("LISTEN_ADDR")
-	if addr == "" {
-		addr = ":3000"
-	}
-	handler := httpapp.NewRouter(assets, http.NewServeMux(), func(context.Context) error { return errors.New("database unavailable") })
-	return serve(addr, handler)
+	api := http.NewServeMux()
+	httpapp.RegisterAuth(api, service, cfg.PublicOrigin, cfg.SecureCookies)
+	return serve(cfg.ListenAddr, httpapp.NewRouter(assets, api, db.Ready))
 }
 
 func serve(addr string, handler http.Handler) error {
