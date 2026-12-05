@@ -14,7 +14,10 @@
     "builder": "PC builder",
     "builds": "My builds",
     "signIn": "Sign in",
-    "language": "Language"
+    "language": "Language",
+    "builderShort": "Build",
+    "buildsShort": "Builds",
+    "footer": "Site links"
   },
   "lang": {
     "fa": "فارسی",
@@ -27,7 +30,8 @@
     "builder": "Open the builder",
     "checks": "What we check",
     "mcp": "Use from your AI assistant",
-    "disclaimer": "Compatibility covers the five rules listed on this site. Confirm details on the manufacturer page before you buy."
+    "disclaimer": "Compatibility covers the five rules listed on this site. Confirm details on the manufacturer page before you buy.",
+    "presets": "Ready builds"
   },
   "common": {
     "toman": "{{amount}} tomans",
@@ -148,9 +152,8 @@
     "heroTitle": "Plan your PC one part at a time",
     "heroBody": "Pick parts in the order they go into the case. Each one is checked against the rest of your build, and the total stays in tomans.",
     "heroCta": "Start building",
-    "heroSecondary": "Start from a ready build",
+    "heroSecondary": "See ready builds",
     "heroCaseLabel": "A PC case assembling itself, part by part",
-    "proof": "{{parts}} curated parts · {{rules}} compatibility rules · free, no sign-up to start",
     "stepsTitle": "How it works",
     "step1Title": "Pick a starting point",
     "step1Body": "Begin with an empty case, or load a ready build and change what you like.",
@@ -168,7 +171,14 @@
     "mcpBody": "Shop Assist includes an MCP server. Connect it to Claude Desktop or another MCP client and ask it to search parts or check a build — it runs on your own computer.",
     "mcpCta": "Read the setup guide",
     "finalTitle": "Your next PC starts with the case",
-    "finalBody": "No account needed to build. Sign in with your mobile number only when you want to save."
+    "finalBody": "No account needed to build. Sign in with your mobile number only when you want to save.",
+    "badge": "Free · No sign-up to start",
+    "trustRules": "{{rules}} compatibility checks",
+    "trustToman": "Totals in tomans",
+    "trustNoSignup": "Sign in only to save",
+    "floatTitle": "All parts fit",
+    "floatBody": "{{rules}} of {{rules}} checks passed",
+    "presetChecks": "All checks pass"
   },
   "presets": {
     "starter": {
@@ -193,10 +203,9 @@
     "stepsLabel": "Assembly steps",
     "stepOf": "Step {{current}} of {{total}}",
     "reviewStep": "Review & save",
-    "reviewTag": "DONE",
     "startTitle": "How do you want to start?",
     "startEmpty": "Start with an empty case",
-    "startPreset": "Load a ready build",
+    "startPreset": "Or start from a ready build",
     "presetApplied": "{{name}} is loaded. Change any part you like.",
     "draftRestored": "Your unsaved build is back where you left it.",
     "clear": "Clear build",
@@ -225,7 +234,8 @@
       "namePlaceholder": "Brand and model",
       "add": "Add part",
       "update": "Update part",
-      "byYou": "Specs entered by you"
+      "byYou": "Specs entered by you",
+      "intro": "Specs are optional, but they let us check this part against the rest of your build."
     },
     "price": {
       "label": "Price",
@@ -236,7 +246,26 @@
     "caseLabel": "{{count}} of {{total}} parts installed",
     "caseComplete": "All parts installed",
     "editPart": "Change {{name}}",
-    "emptySlot": "{{name}}: empty slot"
+    "emptySlot": "{{name}}: empty slot",
+    "startBody": "Pick parts one by one, or load a ready build and swap what you like. You can change everything later.",
+    "startEmptyBody": "Choose every part yourself, in install order. Each option shows whether it fits.",
+    "statusSaved": "Saved to your account",
+    "statusUnsaved": "Unsaved changes",
+    "statusDraft": "Draft — kept in this browser",
+    "railState": {
+      "done": "(chosen)",
+      "conflict": "(conflict)"
+    },
+    "fitSummaryAll": "Every option here fits your build so far.",
+    "fitSummaryConflicts_one": "{{fit}} fit your build · {{count}} conflict, listed last",
+    "fitSummaryConflicts_other": "{{fit}} fit your build · {{count}} conflicts, listed last",
+    "conflictGroup": "Conflicts with your build",
+    "fix": "Fix",
+    "missingRequired_one": "{{count}} required part still missing",
+    "missingRequired_other": "{{count}} required parts still missing",
+    "readyTitle": "Ready to save",
+    "readyBody": "Every required part is in and nothing conflicts. Add prices to see the full total.",
+    "notChosen": "Not chosen"
   },
   "summary": {
     "title": "Your build",
@@ -259,7 +288,7 @@
     "saving": "Saving…",
     "saved": "Build saved.",
     "signInToSave": "Sign in to save",
-    "guestNote": "Your build stays in this browser until you sign in and save it.",
+    "guestNote": "When you save, you'll confirm your mobile number with a text code. Your build stays right here.",
     "copyList": "Copy parts list",
     "copiedList": "Parts list copied.",
     "share": "Share link",
@@ -275,7 +304,11 @@
     "unnamed": "Untitled build",
     "reauthTitle": "Sign in again to save",
     "reauthBody": "Your session ended. Sign in with the same number and your changes will still be here.",
-    "reauthDone": "Signed in. Your changes are ready to save."
+    "reauthDone": "Signed in. Your changes are ready to save.",
+    "saveTitle": "Name and save your build",
+    "saveTitleSaved": "Build details",
+    "signInTitle": "Confirm your mobile to save",
+    "signInBody": "New or returning, it is the same step. Your build saves as soon as the code is verified."
   },
   "signin": {
     "title": "Sign in with your mobile",
@@ -291,7 +324,8 @@
     "resend": "Send a new code",
     "resendIn": "New code in {{seconds}} s",
     "stagingCode": "Test environment code:",
-    "privacy": "We use your number only to sign you in. Your builds are private unless you share them."
+    "privacy": "We use your number only to sign you in. Your builds are private unless you share them.",
+    "stepsLabel": "Sign-in steps"
   },
   "profile": {
     "title": "My builds",
@@ -317,7 +351,10 @@
     "duplicated": "Copy created.",
     "delete": "Delete",
     "deleteConfirm": "Delete for good",
-    "deleted": "Build deleted."
+    "deleted": "Build deleted.",
+    "deleteQuestion": "Delete “{{name}}”? This cannot be undone.",
+    "deleteLabel": "Delete {{name}}",
+    "keep": "Keep build"
   },
   "share": {
     "title": "Shared build",

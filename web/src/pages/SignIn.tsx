@@ -1,4 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
+import { BrandMark } from '../components/Layout'
+import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import { api, errorCode } from '../lib/api'
 import { latinDigits } from '../lib/draft'
@@ -16,11 +18,12 @@ export function SignIn() {
   const { query } = useLocation()
   const next = safeNext(query.get('next'))
   return <section className="container page account-page">
-    <div className="account-panel">
+    <div className="account-panel card">
+      <BrandMark />
       <h1>{t('signin.title')}</h1>
-      <p className="lede">{t('signin.intro')}</p>
+      <p className="muted">{t('signin.intro')}</p>
       <SignInForm onVerified={() => navigate(next)} />
-      <p className="field-hint privacy">{t('signin.privacy')}</p>
+      <p className="field-hint privacy"><Icon name="shield" size="sm" />{t('signin.privacy')}</p>
     </div>
   </section>
 }
@@ -30,7 +33,7 @@ export function SignInForm({ initialPhone = '', onVerified, focusPhone = true }:
   onVerified: () => void | Promise<void>
   focusPhone?: boolean
 }) {
-  const { t } = useI18n()
+  const { t, formatNumber } = useI18n()
   const id = useId()
   const [phone, setPhone] = useState(initialPhone)
   const [code, setCode] = useState('')
@@ -82,6 +85,14 @@ export function SignInForm({ initialPhone = '', onVerified, focusPhone = true }:
   }
 
   return <form onSubmit={submit} className="stack signin-form">
+    <ol className="signin-steps" aria-label={t('signin.stepsLabel')}>
+      <li className={challenge ? 'is-done' : 'is-current'} aria-current={challenge ? undefined : 'step'}>
+        <span aria-hidden="true">{challenge ? <Icon name="check" size="sm" /> : formatNumber(1)}</span>{t('signin.phone')}
+      </li>
+      <li className={challenge ? 'is-current' : undefined} aria-current={challenge ? 'step' : undefined}>
+        <span aria-hidden="true">{formatNumber(2)}</span>{t('signin.code')}
+      </li>
+    </ol>
     {challenge ? <>
       <p>{t('signin.codeSent', { phone: '⁦' + phone + '⁩' })}</p>
       <div className="field">
@@ -89,8 +100,8 @@ export function SignInForm({ initialPhone = '', onVerified, focusPhone = true }:
         <input id={id + '-code'} className="code-input" value={code} onChange={event => setCode(event.target.value)}
           inputMode="numeric" autoComplete="one-time-code" dir="ltr" maxLength={6} required autoFocus />
       </div>
-      {challenge.stagingCode && <p className="notice">
-        {t('signin.stagingCode')} <strong dir="ltr" data-testid="staging-code">{challenge.stagingCode}</strong>
+      {challenge.stagingCode && <p className="notice info">
+        <Icon name="info" size="sm" /><span>{t('signin.stagingCode')} <strong dir="ltr" data-testid="staging-code">{challenge.stagingCode}</strong></span>
       </p>}
     </> : <div className="field">
       <label htmlFor={id + '-phone'}>{t('signin.phone')}</label>
@@ -98,7 +109,7 @@ export function SignInForm({ initialPhone = '', onVerified, focusPhone = true }:
         autoFocus={focusPhone} autoComplete="tel" placeholder={t('signin.phonePlaceholder')} dir="ltr" maxLength={32} required />
     </div>}
     {error && <p className="field-error" role="alert">{error}</p>}
-    <button className="button primary large" type="submit" disabled={busy}>
+    <button className="button primary large wide" type="submit" disabled={busy}>
       {busy ? t('signin.working') : challenge ? t('signin.verify') : t('signin.getCode')}
     </button>
     {challenge && <div className="signin-secondary">

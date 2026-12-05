@@ -7,7 +7,8 @@ Shop Assist is a shopping assistant for people who build their own PCs. A visito
 ## What's in the box
 
 - **Landing page** with ready builds, an explanation of the checks, and a direct route into the builder.
-- **Step-by-step builder**: case → motherboard → CPU → cooler → memory → storage → graphics → power supply → review. An animated SVG case fills in as parts are chosen, and conflicting parts pulse red. Every option shows whether it fits before you pick it.
+- **Step-by-step builder**: start empty or from a ready build, then case → motherboard → CPU → cooler → memory → storage → graphics → power supply → review. Options that fit are listed first, and conflicts are grouped last. An animated SVG case fills in as parts are chosen, and conflicting parts pulse red. On phones the summary opens as a bottom sheet from a sticky total bar.
+- **Saving as a guest** stays in the builder: after naming the build, the guest verifies their mobile number inline and the build saves straight away.
 - **Five compatibility rules**: CPU socket, memory generation, case/motherboard size, cooler mount and power supply headroom. When data is missing, the result says so instead of guessing.
 - **Budget and power**: an optional budget with a progress bar, plus a power estimate with a recommended PSU size.
 - **Custom parts** with optional specs, so off-catalog parts still take part in the checks.
@@ -94,4 +95,4 @@ The browser tests cover both locales at 390, 768 and 1440 px, conflict highlight
 
 See [docs/deployment.md](docs/deployment.md) for production settings, TLS, backups and rollback. Production refuses to start without an SMS adapter and refuses `EXPOSE_OTP=true`.
 
-[Design document](docs/superpowers/specs/2026-12-04-shop-assist-design.md) · [First-release plan](docs/superpowers/plans/2026-12-04-shop-assist.md)
+[Design system](docs/design-system.md) · [Design document](docs/superpowers/specs/2026-12-04-shop-assist-design.md) · [First-release plan](docs/superpowers/plans/2026-12-04-shop-assist.md)

@@ -10,10 +10,12 @@ import { SignIn } from './pages/SignIn'
 
 function NotFound() {
   const { t } = useI18n()
-  return <section className="container page narrow empty-state">
-    <h1>{t('notFound.title')}</h1>
-    <p>{t('notFound.body')}</p>
-    <Link className="button primary" href="/">{t('notFound.cta')}</Link>
+  return <section className="container page narrow">
+    <div className="panel empty-state">
+      <h1>{t('notFound.title')}</h1>
+      <p>{t('notFound.body')}</p>
+      <Link className="button primary" href="/">{t('notFound.cta')}</Link>
+    </div>
   </section>
 }
 

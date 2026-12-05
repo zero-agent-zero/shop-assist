@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import { api, categories, errorCode, isUnauthenticated, type Account, type BuildSummary } from '../lib/api'
 import { Link, navigate } from '../lib/router'
@@ -64,58 +65,72 @@ export function Profile() {
     <div className="page-head">
       <div>
         <h1>{t('profile.title')}</h1>
-        {account && <p className="muted">{t('profile.signedInAs', { phone: '⁦' + account.phone + '⁩' })}</p>}
+        {account && <p className="muted account-line"><Icon name="user" size="sm" />{t('profile.signedInAs', { phone: '⁦' + account.phone + '⁩' })}</p>}
       </div>
       {account && <div className="actions">
-        <Link className="button primary" href="/builder">{t('profile.newBuild')}</Link>
-        <button type="button" className="button ghost" onClick={logout} disabled={Boolean(busy)}>{t('profile.signOut')}</button>
+        <Link className="button primary" href="/builder?start=1"><Icon name="plus" size="sm" />{t('profile.newBuild')}</Link>
+        <button type="button" className="button ghost" onClick={logout} disabled={Boolean(busy)}><Icon name="logout" size="sm" />{t('profile.signOut')}</button>
       </div>}
     </div>
 
-    {error && <p className="field-error" role="alert">{error}</p>}
-    {status && <p className="notice" role="status">{status}</p>}
-    {account === undefined && !error && <p role="status" className="loading">{t('profile.loading')}</p>}
+    {error && <p className="alert" role="alert"><Icon name="alert" size="sm" /><span>{error}</span></p>}
+    {status && <p className="notice" role="status"><Icon name="check" size="sm" /><span>{status}</span></p>}
+    {account === undefined && !error && <div className="build-grid" aria-busy="true">
+      <p role="status" className="visually-hidden">{t('profile.loading')}</p>
+      {[0, 1, 2].map(index => <div key={index} className="skeleton build-skeleton" />)}
+    </div>}
 
     {account === null && <div className="empty-state panel">
+      <span className="empty-icon"><Icon name="user" size="lg" /></span>
       <h2>{t('profile.guestTitle')}</h2>
       <p>{t('profile.guestBody')}</p>
-      <Link className="button primary" href="/signin">{t('profile.guestCta')}</Link>
+      <div className="actions">
+        <Link className="button primary" href="/signin">{t('profile.guestCta')}</Link>
+        <Link className="button secondary" href="/builder">{t('profile.emptyCta')}</Link>
+      </div>
     </div>}
 
     {account && builds.length === 0 && <div className="empty-state panel">
+      <span className="empty-icon"><Icon name="folder" size="lg" /></span>
       <h2>{t('profile.emptyTitle')}</h2>
       <p>{t('profile.emptyBody')}</p>
-      <Link className="button primary" href="/builder">{t('profile.emptyCta')}</Link>
+      <Link className="button primary" href="/builder?start=1">{t('profile.emptyCta')}</Link>
     </div>}
 
     {account && builds.length > 0 && <ul className="build-grid">
       {builds.map(build => {
         const over = build.budgetTomans !== null && build.budgetTomans > 0 && build.totalTomans > build.budgetTomans
-        return <li key={build.id} className="build-card">
+        const href = '/builder?id=' + encodeURIComponent(build.id)
+        const confirming = pendingDelete === build.id
+        return <li key={build.id} className={'build-card card' + (confirming ? ' is-confirming' : '')}>
           <div className="build-card-top">
-            <h2><Link href={'/builder?id=' + encodeURIComponent(build.id)}><bdi>{build.name}</bdi></Link></h2>
-            {build.shared && <span className="pill">{t('profile.shared')}</span>}
-          </div>
-          <div className="build-progress" aria-label={t('profile.parts', { count: build.partCount, total: categories.length })}>
-            {categories.map((category, index) => <i key={category} className={index < build.partCount ? 'on' : undefined} />)}
+            <h2><Link href={href}><bdi>{build.name}</bdi></Link></h2>
+            {build.shared && <span className="pill info"><Icon name="link" size="sm" />{t('profile.shared')}</span>}
           </div>
           <p className="money">{formatToman(build.totalTomans)}</p>
+          <div className="build-progress" role="img" aria-label={t('profile.parts', { count: build.partCount, total: categories.length })}>
+            {categories.map((category, index) => <i key={category} className={index < build.partCount ? 'on' : undefined} />)}
+          </div>
           <p className="build-meta">
             <span>{t('profile.parts', { count: build.partCount, total: categories.length })}</span>
             {build.missingPrices > 0 && <span>{tp('profile.noPrice', build.missingPrices)}</span>}
-            {over && <span className="is-over">{t('profile.overBudget')}</span>}
+            {over && <span className="pill bad">{t('profile.overBudget')}</span>}
           </p>
           <time className="build-meta" dateTime={build.updatedAt}>{t('profile.updated', { date: formatDate(build.updatedAt) })}</time>
-          <div className="build-actions">
-            <Link className="button secondary small" href={'/builder?id=' + encodeURIComponent(build.id)}>{t('profile.open')}</Link>
-            <button type="button" className="button ghost small" disabled={Boolean(busy)} onClick={() => duplicate(build)}>{t('profile.duplicate')}</button>
-            {pendingDelete === build.id
-              ? <>
+          {confirming
+            ? <div className="build-confirm" role="group" aria-label={t('profile.deleteQuestion', { name: build.name })}>
+              <p><bdi>{t('profile.deleteQuestion', { name: build.name })}</bdi></p>
+              <div className="build-actions">
                 <button type="button" className="button danger small" disabled={Boolean(busy)} onClick={() => remove(build)}>{t('profile.deleteConfirm')}</button>
-                <button type="button" className="button ghost small" onClick={() => setPendingDelete('')}>{t('common.cancel')}</button>
-              </>
-              : <button type="button" className="text-button danger" disabled={Boolean(busy)} onClick={() => setPendingDelete(build.id)}>{t('profile.delete')}</button>}
-          </div>
+                <button type="button" className="button ghost small" onClick={() => setPendingDelete('')}>{t('profile.keep')}</button>
+              </div>
+            </div>
+            : <div className="build-actions">
+              <Link className="button primary small" href={href}>{t('profile.open')}</Link>
+              <button type="button" className="button secondary small" disabled={Boolean(busy)} onClick={() => duplicate(build)}><Icon name="copy" size="sm" />{t('profile.duplicate')}</button>
+              <button type="button" className="button ghost small icon-button danger-hover" disabled={Boolean(busy)}
+                aria-label={t('profile.deleteLabel', { name: build.name })} onClick={() => setPendingDelete(build.id)}><Icon name="trash" size="sm" /></button>
+            </div>}
         </li>
       })}
     </ul>}

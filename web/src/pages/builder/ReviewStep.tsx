@@ -1,18 +1,22 @@
-import { useState, type FormEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
-import { categories, type Category, type Part } from '../../lib/api'
+import { categories, requiredCategories, ruleCategories, type Category, type Part, type Review } from '../../lib/api'
 import { resolvedParts, type Draft } from '../../lib/draft'
+import { SignInForm } from '../SignIn'
 import { AmountField } from './fields'
 
 export type ShareState = { token?: string; busy: boolean }
 
-export function ReviewStep({ draft, catalog, stepLabel, nameInput, signedIn, saving, savedId, dirty, share, notice, error,
-  onName, onPrice, onEdit, onSave, onShare, onUnshare, onCopyList, onBack }: {
+export function ReviewStep({ draft, catalog, review, stepLabel, nameInput, signedIn, signInOpen, saving, savedId, dirty, share, notice, error,
+  onName, onPrice, onEdit, onSave, onSignedIn, onCancelSignIn, onShare, onUnshare, onCopyList, onBack }: {
   draft: Draft
   catalog: Part[]
+  review?: Review
   stepLabel: string
   nameInput: RefObject<HTMLInputElement | null>
   signedIn: boolean
+  signInOpen: boolean
   saving: boolean
   savedId: string
   dirty: boolean
@@ -23,15 +27,24 @@ export function ReviewStep({ draft, catalog, stepLabel, nameInput, signedIn, sav
   onPrice: (category: Category, price: string) => void
   onEdit: (category: Category) => void
   onSave: () => void
+  onSignedIn: () => Promise<void>
+  onCancelSignIn: () => void
   onShare: () => void
   onUnshare: () => void
   onCopyList: () => void
   onBack: () => void
 }) {
-  const { t } = useI18n()
+  const { t, tp } = useI18n()
   const [copied, setCopied] = useState(false)
+  const signInBox = useRef<HTMLDivElement>(null)
   const resolved = new Map(resolvedParts(draft, catalog).map(part => [part.category, part]))
   const shareUrl = share.token ? `${location.origin}/share/${share.token}` : ''
+  const conflicts = review?.checks.filter(check => check.status === 'mismatch') ?? []
+  const missing = requiredCategories.filter(category => !resolved.has(category))
+
+  useEffect(() => {
+    if (signInOpen) signInBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [signInOpen])
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -53,53 +66,86 @@ export function ReviewStep({ draft, catalog, stepLabel, nameInput, signedIn, sav
       <h2 id="step-title">{t('builder.reviewStep')}</h2>
     </header>
 
-    <ul className="review-list">
+    {/* What still needs attention, with a direct way to fix each item. */}
+    {conflicts.length > 0 ? <div className="review-status is-bad" role="status">
+      <Icon name="alert" />
+      <div>
+        <strong>{tp('checks.conflicts', conflicts.length)}</strong>
+        <ul>{conflicts.map(check => <li key={check.rule}>
+          {t(`checks.${check.rule}.name`)}
+          <button type="button" className="text-button" onClick={() => onEdit(ruleCategories[check.rule][0])}>{t('builder.fix')}</button>
+        </li>)}</ul>
+      </div>
+    </div> : missing.length > 0 ? <div className="review-status is-warn" role="status">
+      <Icon name="info" />
+      <div>
+        <strong>{tp('builder.missingRequired', missing.length)}</strong>
+        <ul>{missing.map(category => <li key={category}>
+          {t(`categories.${category}.name`)}
+          <button type="button" className="text-button" onClick={() => onEdit(category)}>{t('builder.choose')}</button>
+        </li>)}</ul>
+      </div>
+    </div> : <div className="review-status is-ok" role="status">
+      <Icon name="shield" />
+      <div><strong>{t('builder.readyTitle')}</strong><p>{t('builder.readyBody')}</p></div>
+    </div>}
+
+    <ul className="review-list card">
       {categories.map(category => {
         const part = resolved.get(category)
         return <li key={category} className={part ? 'is-filled' : 'is-missing'}>
-          <span className="review-tag" dir="ltr">{t(`categories.${category}.tag`)}</span>
           <div className="review-part">
             <span className="review-category">{t(`categories.${category}.name`)}</span>
-            {part ? <bdi className="review-name">{part.label}</bdi> : <span className="review-name muted">—</span>}
+            {part ? <bdi className="review-name">{part.label}</bdi> : <span className="review-name muted">{t('builder.notChosen')}</span>}
           </div>
           {part && <div className="review-price">
             <AmountField id={'review-price-' + category} hideLabel label={`${t('builder.price.label')} — ${t(`categories.${category}.name`)}`} value={draft.parts[category]?.price ?? ''}
-              onChange={value => onPrice(category, value)} />
+              placeholder={t('builder.price.label')} onChange={value => onPrice(category, value)} />
           </div>}
           <button type="button" className="text-button" onClick={() => onEdit(category)}
-            aria-label={t('builder.editPart', { name: t(`categories.${category}.name`) })}>
+            aria-label={(part ? t('builder.change') : t('builder.choose')) + ' — ' + t(`categories.${category}.name`)}>
             {part ? t('builder.change') : t('builder.choose')}
           </button>
         </li>
       })}
     </ul>
 
-    <form className="save-form" onSubmit={submit} noValidate>
+    <form className="save-card card" onSubmit={submit} noValidate>
+      <h3>{savedId ? t('summary.saveTitleSaved') : t('summary.saveTitle')}</h3>
       <div className="field">
         <label htmlFor="build-name">{t('summary.name')}</label>
         <input ref={nameInput} id="build-name" value={draft.name} dir="auto" maxLength={100}
-          placeholder={t('summary.namePlaceholder')} onChange={event => onName(event.target.value)} disabled={saving} />
+          placeholder={t('summary.namePlaceholder')} onChange={event => onName(event.target.value)} disabled={saving}
+          aria-invalid={error === t('summary.nameRequired') || undefined} aria-describedby={error ? 'save-error' : undefined} />
       </div>
-      {!signedIn && <p className="field-hint">{t('summary.guestNote')}</p>}
-      <div className="save-actions">
-        <button type="submit" className="button primary large" disabled={saving}>
-          {saving ? t('summary.saving') : signedIn ? t('summary.save') : t('summary.signInToSave')}
-        </button>
-        <button type="button" className="button ghost" onClick={onCopyList}>{t('summary.copyList')}</button>
-      </div>
-      {notice && <p className="notice" role="status">{notice}</p>}
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {error && <p className="field-error" id="save-error" role="alert">{error}</p>}
+      {!signInOpen && <>
+        {!signedIn && <p className="field-hint"><Icon name="info" size="sm" className="inline-icon" />{t('summary.guestNote')}</p>}
+        <div className="save-actions">
+          <button type="submit" className="button primary large" disabled={saving}>
+            {saving ? t('summary.saving') : signedIn ? t('summary.save') : t('summary.signInToSave')}
+          </button>
+          <button type="button" className="button ghost" onClick={onCopyList}><Icon name="copy" size="sm" />{t('summary.copyList')}</button>
+        </div>
+      </>}
+      {notice && <p className="notice" role="status"><Icon name="check" size="sm" /><span>{notice}</span></p>}
     </form>
 
-    <section className="share-box" aria-labelledby="share-title">
-      <h3 id="share-title">{t('summary.share')}</h3>
+    {signInOpen && <div className="signin-inline card" ref={signInBox}>
+      <h3>{t('summary.signInTitle')}</h3>
+      <p className="muted">{t('summary.signInBody')}</p>
+      <SignInForm onVerified={onSignedIn} />
+      <button type="button" className="text-button quiet" onClick={onCancelSignIn}>{t('common.cancel')}</button>
+    </div>}
+
+    <section className="share-card card" aria-labelledby="share-title">
+      <h3 id="share-title"><Icon name="link" size="sm" />{t('summary.share')}</h3>
       {!savedId || dirty ? <p className="field-hint">{t('summary.shareSaveFirst')}</p> : share.token ? <>
         <p className="field-hint">{t('summary.shareNote')}</p>
         <div className="share-row">
           <input readOnly dir="ltr" value={shareUrl} aria-label={t('summary.share')} onFocus={event => event.target.select()} />
-          <button type="button" className="button secondary" onClick={copyLink}>{t('summary.shareCopy')}</button>
+          <button type="button" className="button secondary" onClick={copyLink}><Icon name="copy" size="sm" />{copied ? t('summary.shareCopied') : t('summary.shareCopy')}</button>
         </div>
-        {copied && <p className="notice" role="status">{t('summary.shareCopied')}</p>}
         <button type="button" className="text-button danger" disabled={share.busy} onClick={onUnshare}>{t('summary.shareRevoke')}</button>
       </> : <>
         <p className="field-hint">{t('summary.shareNote')}</p>
@@ -108,7 +154,7 @@ export function ReviewStep({ draft, catalog, stepLabel, nameInput, signedIn, sav
     </section>
 
     <div className="step-nav">
-      <button type="button" className="button ghost" onClick={onBack}>{t('common.back')}</button>
+      <button type="button" className="button ghost" onClick={onBack}><Icon name="back" />{t('common.back')}</button>
     </div>
   </section>
 }

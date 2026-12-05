@@ -1,36 +1,96 @@
-/* Shop Assist design tokens.
-   Palette: the inside of a tempered-glass case — navy cavity, panel steel,
-   PCB trace lines — lit by an ARGB pair used only where something is powered. */
+/* Shop Assist design tokens — "Workbench".
+   A shopping assistant has to feel trustworthy and calm, so the interface is a
+   clean, light workbench (dark when the system asks for it). Blue is the one
+   action colour; green, amber and red are reserved for compatibility status
+   and money. The case render is the only "lit" element and keeps its own dark
+   showcase panel in both themes. See docs/design-system.md. */
 :root {
-  color-scheme: dark;
-  --bg: #0d1120;
-  --bg-raised: #10152a;
-  --panel: #151a2d;
-  --panel-2: #1b2138;
-  --line: #283052;
-  --line-soft: #1f2643;
-  --ink: #e6eaf7;
-  --ink-soft: #c3c9df;
-  --muted: #98a1c0;
+  color-scheme: light;
+  /* Surfaces */
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --surface-sunken: #e7ebf2;
+  --line: #dde2ea;
+  --line-strong: #c6cdd9;
+  /* Text */
+  --ink: #0f172a;
+  --ink-soft: #334155;
+  --muted: #5b677c;
+  /* Action */
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --primary-soft: #e6edff;
+  --on-primary: #ffffff;
+  --focus: #2563eb;
+  /* Status (text-safe on surface, ≥ 4.5:1) */
+  --ok: #047857;
+  --ok-soft: #e3f5ec;
+  --warn: #a16207;
+  --warn-soft: #fdf3d8;
+  --bad: #c81e1e;
+  --bad-soft: #fde8e8;
+  --on-bad: #ffffff;
+  /* Showcase panel behind the case render (same in both themes) */
+  --showcase: #0d1322;
+  --showcase-line: #222b42;
   --argb-a: #46dcff;
   --argb-b: #8c63ff;
-  --ok: #38d996;
-  --warn: #ffc152;
-  --bad: #ff5c7c;
-  --on-accent: #06121a;
+
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / .06);
+  --shadow: 0 1px 2px rgb(15 23 42 / .05), 0 6px 20px -8px rgb(15 23 42 / .14);
+  --shadow-lg: 0 24px 60px -20px rgb(15 23 42 / .35);
 
   --font: 'Vazirmatn Variable', 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
-  /* Modular scale, ratio 1.25 */
-  --step--1: .8rem;
-  --step-0: 1rem;
-  --step-1: 1.25rem;
-  --step-2: 1.5625rem;
-  --step-3: 1.953rem;
-  --step-4: clamp(2.1rem, 1.4rem + 3vw, 3.4rem);
+  /* Type scale, ratio 1.2 with a fluid display size */
+  --text-xs: .8125rem;
+  --text-sm: .875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-display: clamp(2rem, 1.3rem + 3vw, 3.25rem);
 
-  --radius-panel: 16px;
-  --radius-control: 10px;
-  --space: clamp(16px, 2vw, 24px);
-  --shell: 1200px;
+  /* 4px spacing grid */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --gutter: 16px;
+  --shell: 1240px;
+  --header-h: 64px;
   --ease: cubic-bezier(.2, .8, .2, 1);
+  --fast: 150ms;
+  --base: 220ms;
+}
+@media (min-width: 768px) { :root { --gutter: 24px; } }
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0b0f17;
+    --surface: #121826;
+    --surface-2: #182032;
+    --surface-sunken: #0e131e;
+    --line: #253046;
+    --line-strong: #34405a;
+    --ink: #e9edf5;
+    --ink-soft: #c3cbd9;
+    --muted: #98a3b8;
+    --primary: #7b9bff;
+    --primary-hover: #a1b8ff;
+    --primary-soft: #1b2645;
+    --on-primary: #0b1020;
+    --focus: #8fb0ff;
+    --ok: #4ade9b;
+    --ok-soft: #10281f;
+    --warn: #fbbf24;
+    --warn-soft: #2b2310;
+    --bad: #ff7a7a;
+    --bad-soft: #2e1518;
+    --on-bad: #1d0607;
+    --shadow-sm: none;
+    --shadow: 0 0 0 1px rgb(255 255 255 / .02);
+    --shadow-lg: 0 24px 60px -20px rgb(0 0 0 / .7);
+  }
 }

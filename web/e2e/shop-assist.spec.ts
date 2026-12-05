@@ -29,7 +29,8 @@ for (const [locale, copy, dir] of [['fa', fa, 'rtl'], ['en', en, 'ltr']] as cons
       await page.setViewportSize({ width, height: 900 })
       for (const [path, heading] of [
         ['/', copy.landing.heroTitle],
-        ['/builder', copy.categories.case.prompt],
+        ['/builder', copy.builder.startTitle],
+        ['/builder?start=1', copy.categories.case.prompt],
         ['/signin', copy.signin.title],
         ['/profile', copy.profile.title],
       ]) {
@@ -52,6 +53,7 @@ test('language switch changes direction and copy', async ({ page }) => {
 test('a conflict shows on the part card and in the checks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto('/builder')
+  await page.getByRole('button', { name: t.builder.startEmpty }).click()
   const rail = page.locator('.rail-step')
   await rail.nth(1).click()
   await page.locator('.part-option', { hasText: 'B650M Pro RS' }).click()
@@ -68,16 +70,19 @@ test('guest preset becomes a saved, shared build', async ({ page, browser }) => 
   await page.getByRole('link', { name: t.landing.presetUse }).first().click()
   await expect(page.getByRole('heading', { name: t.builder.reviewStep })).toBeVisible()
   await page.locator('#review-price-cpu').fill('۱۲٬۵۰۰٬۰۰۰')
+
+  // Saving asks for a name first, then signs the guest in without leaving the builder.
   await page.getByRole('button', { name: t.summary.signInToSave }).first().click()
-  await expect(page).toHaveURL(/\/signin/)
+  await expect(page.getByText(t.summary.nameRequired)).toBeVisible()
+  await expect(page.getByLabel(t.summary.name)).toBeFocused()
+  await page.getByLabel(t.summary.name).fill('بیلد مرورگر')
+  await page.getByRole('button', { name: t.summary.signInToSave }).first().click()
+  await expect(page.getByRole('heading', { name: t.summary.signInTitle })).toBeVisible()
   await signIn(page, randomPhone('0912'))
 
-  await expect(page.getByRole('heading', { name: t.builder.reviewStep })).toBeVisible()
-  await expect(page.locator('#review-price-cpu')).toHaveValue('12500000')
-  await page.getByLabel(t.summary.name).fill('بیلد مرورگر')
-  await page.getByRole('button', { name: t.summary.save }).first().click()
   await expect(page.getByText(t.summary.saved)).toBeVisible()
   await expect(page).toHaveURL(/\/builder\?id=[0-9a-f]{32}$/)
+  await expect(page.locator('#review-price-cpu')).toHaveValue('12500000')
   await fitsViewport(page)
 
   await page.getByRole('button', { name: t.summary.shareCreate }).click()

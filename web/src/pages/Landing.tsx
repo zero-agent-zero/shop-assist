@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { CaseVisual } from '../components/CaseVisual'
 import { StatusIcon } from '../components/Checks'
+import { Icon, type IconName } from '../components/Icon'
 import { useI18n } from '../i18n'
 import { api, categories, rules, type Category, type Part, type Preset } from '../lib/api'
 import { Link } from '../lib/router'
+import { PresetCard } from './builder/StartScreen'
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -17,12 +19,16 @@ function useAutoAssemble() {
   }, [count])
   const installed: Partial<Record<Category, string>> = {}
   categories.slice(0, count).forEach(category => { installed[category] = 'demo' })
-  return installed
+  return { installed, done: count >= categories.length }
+}
+
+const ruleIcons: Record<(typeof rules)[number], IconName> = {
+  cpu_socket: 'cpu', memory_generation: 'cpu', case_form_factor: 'folder', cooler_socket: 'wrench', power_supply: 'bolt',
 }
 
 export function Landing() {
-  const { t, formatNumber, formatWatts } = useI18n()
-  const installed = useAutoAssemble()
+  const { t, formatNumber } = useI18n()
+  const { installed, done } = useAutoAssemble()
   const [catalog, setCatalog] = useState<Part[]>([])
   const [presets, setPresets] = useState<Preset[]>([])
 
@@ -34,42 +40,56 @@ export function Landing() {
     return () => controller.abort()
   }, [])
 
-  const partName = (id?: string) => {
-    const part = catalog.find(item => item.id === id)
-    return part ? `${part.manufacturer} ${part.model}` : ''
-  }
-  const steps = [
-    { title: t('landing.step1Title'), body: t('landing.step1Body') },
-    { title: t('landing.step2Title'), body: t('landing.step2Body') },
-    { title: t('landing.step3Title'), body: t('landing.step3Body') },
+  const steps: { icon: IconName; title: string; body: string }[] = [
+    { icon: 'sparkle', title: t('landing.step1Title'), body: t('landing.step1Body') },
+    { icon: 'shield', title: t('landing.step2Title'), body: t('landing.step2Body') },
+    { icon: 'link', title: t('landing.step3Title'), body: t('landing.step3Body') },
+  ]
+  const trust: { icon: IconName; text: string }[] = [
+    { icon: 'shield', text: t('landing.trustRules', { rules: rules.length }) },
+    { icon: 'wallet', text: t('landing.trustToman') },
+    { icon: 'user', text: t('landing.trustNoSignup') },
   ]
 
   return <>
     <section className="hero">
       <div className="container hero-grid">
         <div className="hero-copy">
+          <p className="hero-badge"><Icon name="sparkle" size="sm" />{t('landing.badge')}</p>
           <h1>{t('landing.heroTitle')}</h1>
           <p className="lede">{t('landing.heroBody')}</p>
           <div className="actions">
-            <Link className="button primary large" href="/builder">{t('landing.heroCta')}</Link>
-            <Link className="button ghost large" href="/#presets">{t('landing.heroSecondary')}</Link>
+            <Link className="button primary large" href="/builder?start=1">{t('landing.heroCta')}<Icon name="arrow" /></Link>
+            <Link className="button secondary large" href="/#presets">{t('landing.heroSecondary')}</Link>
           </div>
-          {catalog.length > 0 && <p className="proof">
-            {t('landing.proof', { parts: catalog.length, rules: rules.length })}
-          </p>}
+          <ul className="trust-list">
+            {trust.map(item => <li key={item.text}><Icon name={item.icon} size="sm" />{item.text}</li>)}
+          </ul>
         </div>
         <div className="hero-stage">
-          <CaseVisual installed={installed} label={t('landing.heroCaseLabel')} />
+          <div className="case-frame hero-frame">
+            <CaseVisual installed={installed} label={t('landing.heroCaseLabel')} />
+          </div>
+          <div className={'hero-float' + (done ? ' is-shown' : '')} aria-hidden="true">
+            <StatusIcon status="match" />
+            <div>
+              <strong>{t('landing.floatTitle')}</strong>
+              <span>{t('landing.floatBody', { rules: rules.length })}</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
     <section className="section" aria-labelledby="how-title">
       <div className="container">
-        <h2 id="how-title" className="section-title">{t('landing.stepsTitle')}</h2>
+        <div className="section-head">
+          <h2 id="how-title" className="section-title">{t('landing.stepsTitle')}</h2>
+        </div>
         <ol className="steps">
-          {steps.map((step, index) => <li key={step.title}>
-            <span className="step-number" aria-hidden="true">{formatNumber(index + 1)}</span>
+          {steps.map((step, index) => <li key={step.title} className="card">
+            <span className="step-icon" aria-hidden="true"><Icon name={step.icon} /></span>
+            <span className="step-number num" aria-hidden="true">{formatNumber(index + 1)}</span>
             <h3>{step.title}</h3>
             <p>{step.body}</p>
           </li>)}
@@ -84,22 +104,9 @@ export function Landing() {
           <p>{t('landing.presetsBody')}</p>
         </div>
         <div className="preset-grid">
-          {presets.map(preset => <article key={preset.id} className={'preset tier-' + preset.tier}>
-            <div className="preset-meter" aria-hidden="true">{[1, 2, 3].map(level =>
-              <i key={level} className={level <= preset.tier ? 'on' : undefined} />)}</div>
-            <h3>{t(`presets.${preset.id}.name`)}</h3>
-            <p className="preset-use">{t(`presets.${preset.id}.use`)}</p>
-            <dl className="preset-parts">
-              {(['cpu', 'graphics', 'memory'] as const).map(category => <div key={category}>
-                <dt>{t(`categories.${category}.tag`)}</dt>
-                <dd><bdi>{partName(preset.parts[category])}</bdi></dd>
-              </div>)}
-            </dl>
-            {preset.review.power && <p className="preset-power">
-              {t('landing.presetPower', { value: formatWatts(preset.review.power.estimatedWatts) })}
-            </p>}
-            <Link className="button ghost" href={'/builder?preset=' + encodeURIComponent(preset.id)}>{t('landing.presetUse')}</Link>
-          </article>)}
+          {presets.length === 0 && [0, 1, 2, 3].map(index => <div key={index} className="skeleton preset-skeleton" />)}
+          {presets.map(preset => <PresetCard key={preset.id} preset={preset} catalog={catalog}
+            action={<Link className="button secondary wide" href={'/builder?preset=' + encodeURIComponent(preset.id)}>{t('landing.presetUse')}</Link>} />)}
         </div>
       </div>
     </section>
@@ -109,10 +116,11 @@ export function Landing() {
         <div className="section-head">
           <h2 id="checks-title" className="section-title">{t('landing.checksTitle')}</h2>
           <p>{t('landing.checksBody')}</p>
+          <Link className="button secondary" href="/builder?start=1">{t('landing.heroCta')}<Icon name="arrow" size="sm" /></Link>
         </div>
         <ul className="rule-list">
-          {rules.map(rule => <li key={rule}>
-            <StatusIcon status="match" />
+          {rules.map(rule => <li key={rule} className="card">
+            <span className="rule-icon" aria-hidden="true"><Icon name={ruleIcons[rule]} /></span>
             <div>
               <h3>{t(`checks.${rule}.name`)}</h3>
               <p>{t(`checks.${rule}.about`)}</p>
@@ -123,26 +131,25 @@ export function Landing() {
     </section>
 
     <section className="section" id="mcp" aria-labelledby="mcp-title">
-      <div className="container mcp-card">
-        <svg viewBox="0 0 64 64" className="mcp-glyph" aria-hidden="true">
-          <rect x="6" y="14" width="52" height="36" rx="6" />
-          <path d="M16 28l6 4-6 4M26 38h12" />
-        </svg>
+      <div className="container mcp-card card">
+        <span className="mcp-glyph" aria-hidden="true"><Icon name="terminal" size="lg" /></span>
         <div>
           <h2 id="mcp-title">{t('landing.mcpTitle')}</h2>
           <p>{t('landing.mcpBody')}</p>
         </div>
-        <a className="button ghost" href="https://github.com/zero-agent-zero/shop-assist/blob/main/docs/mcp.md" target="_blank" rel="noreferrer">
-          {t('landing.mcpCta')} <span className="visually-hidden">{t('common.opensNewTab')}</span>
+        <a className="button secondary" href="https://github.com/zero-agent-zero/shop-assist/blob/main/docs/mcp.md" target="_blank" rel="noreferrer">
+          {t('landing.mcpCta')}<Icon name="external" size="sm" /><span className="visually-hidden">{t('common.opensNewTab')}</span>
         </a>
       </div>
     </section>
 
     <section className="section final-cta">
-      <div className="container narrow">
-        <h2>{t('landing.finalTitle')}</h2>
-        <p>{t('landing.finalBody')}</p>
-        <Link className="button primary large" href="/builder">{t('landing.heroCta')}</Link>
+      <div className="container">
+        <div className="final-card">
+          <h2>{t('landing.finalTitle')}</h2>
+          <p>{t('landing.finalBody')}</p>
+          <Link className="button primary large" href="/builder?start=1">{t('landing.heroCta')}<Icon name="arrow" /></Link>
+        </div>
       </div>
     </section>
   </>

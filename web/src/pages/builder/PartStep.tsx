@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { SpecChips, StatusIcon } from '../../components/Checks'
+import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
 import { requiredCategories, type Category, type Part, type Specs, type Status, type Suggestion } from '../../lib/api'
 import type { DraftPart } from '../../lib/draft'
@@ -19,6 +20,8 @@ const customFields: Record<Category, SpecField[]> = {
 }
 const memoryOptions = ['DDR4', 'DDR5', 'DDR3']
 const formFactorOptions = ['EATX', 'ATX', 'MATX', 'ITX']
+/** Options that fit come first; conflicts sink to the bottom under their own heading. */
+const fitOrder: Record<Status, number> = { match: 0, warning: 1, insufficient: 2, mismatch: 3 }
 
 function specText(specs: Specs, field: SpecField): string {
   const value = specs[field]
@@ -66,13 +69,13 @@ function CustomPartForm({ category, current, onSave }: {
   }
 
   return <form className="custom-form" onSubmit={submit}>
-    <h3>{t('builder.custom.title')}</h3>
+    <p className="field-hint">{t('builder.custom.intro')}</p>
     <div className="field">
       <label htmlFor={base + '-name'}>{t('builder.custom.name')}</label>
       <input id={base + '-name'} value={name} dir="auto" maxLength={160} required
         placeholder={t('builder.custom.namePlaceholder')} onChange={event => setName(event.target.value)} />
     </div>
-    <div className="field-row">
+    {fields.length > 0 && <div className="field-row">
       {fields.map(field => <div className="field" key={field}>
         <label htmlFor={base + field}>{t(`specs.${field}`)} <small>{t('common.optional')}</small></label>
         {field === 'memory' || field === 'formFactor'
@@ -84,19 +87,36 @@ function CustomPartForm({ category, current, onSave }: {
             inputMode={field === 'powerWatts' || field === 'wattage' ? 'numeric' : undefined} maxLength={120}
             onChange={event => setSpecs(withSpec(specs, field, event.target.value))} />}
       </div>)}
-    </div>
+    </div>}
     <button className="button secondary" type="submit" disabled={!name.trim()}>
-      {editing ? t('builder.custom.update') : t('builder.custom.add')}
+      <Icon name="plus" size="sm" />{editing ? t('builder.custom.update') : t('builder.custom.add')}
     </button>
   </form>
 }
 
-export function PartStep({ category, parts, selected, suggestions, stepLabel, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
+function PricePanel({ category, selected, onPrice, onRemove }: {
+  category: Category
+  selected: DraftPart
+  onPrice: (price: string) => void
+  onRemove: () => void
+}) {
+  const { t, formatDate } = useI18n()
+  return <div className="price-panel">
+    {selected.source === 'custom' && <p className="byline"><Icon name="user" size="sm" />{t('builder.custom.byYou')}: <bdi>{selected.name}</bdi></p>}
+    <AmountField label={t('builder.price.label')} hint={t('builder.price.hint')} value={selected.price} onChange={onPrice}
+      id={category + '-price'}
+      note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
+    <button type="button" className="text-button danger" onClick={onRemove}><Icon name="trash" size="sm" />{t('builder.remove')}</button>
+  </div>
+}
+
+export function PartStep({ category, parts, selected, suggestions, stepLabel, nextLabel, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
   category: Category
   parts: Part[]
   selected?: DraftPart
   suggestions?: Suggestion[]
   stepLabel: string
+  nextLabel: string
   onChoose: (part: Part) => void
   onCustom: (name: string, specs: Specs) => void
   onRemove: () => void
@@ -105,7 +125,7 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, on
   onNext: () => void
   isFirst: boolean
 }) {
-  const { t, formatDate } = useI18n()
+  const { t, tp } = useI18n()
   const [query, setQuery] = useState('')
   const [customOpen, setCustomOpen] = useState(selected?.source === 'custom')
   const searchId = useId()
@@ -113,7 +133,13 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, on
 
   const fit = new Map(suggestions?.map(suggestion => [suggestion.partId, suggestion.status]))
   const needle = query.trim().toLowerCase()
-  const visible = parts.filter(part => !needle || `${part.manufacturer} ${part.model}`.toLowerCase().includes(needle))
+  const visible = parts
+    .filter(part => !needle || `${part.manufacturer} ${part.model}`.toLowerCase().includes(needle))
+    .map((part, index) => ({ part, index, status: fit.get(part.id) }))
+    .sort((a, b) => (fitOrder[a.status ?? 'insufficient'] - fitOrder[b.status ?? 'insufficient']) || a.index - b.index)
+  const firstConflict = visible.findIndex(item => item.status === 'mismatch')
+  const conflictCount = visible.length - (firstConflict < 0 ? visible.length : firstConflict)
+  const fitCount = visible.filter(item => item.status === 'match' || item.status === 'warning').length
   const optional = !requiredCategories.includes(category)
 
   return <section className="part-step" aria-labelledby="step-title">
@@ -123,54 +149,60 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, on
       <p className="step-hint">{t(`categories.${category}.hint`)}</p>
     </header>
 
-    {parts.length > 4 && <div className="field search-field">
-      <label htmlFor={searchId} className="visually-hidden">{t('builder.search')}</label>
-      <input id={searchId} type="search" value={query} placeholder={t('builder.search')} onChange={event => setQuery(event.target.value)} />
-    </div>}
+    <div className="step-toolbar">
+      {parts.length > 4 && <div className="field search-field">
+        <label htmlFor={searchId} className="visually-hidden">{t('builder.search')}</label>
+        <Icon name="search" />
+        <input id={searchId} type="search" value={query} placeholder={t('builder.search')} onChange={event => setQuery(event.target.value)} />
+      </div>}
+      {suggestions && visible.length > 0 && <p className="fit-summary" role="status">
+        <StatusIcon status={conflictCount ? 'warning' : 'match'} />
+        {conflictCount ? tp('builder.fitSummaryConflicts', conflictCount, { fit: fitCount }) : t('builder.fitSummaryAll')}
+      </p>}
+    </div>
 
     <ul className="part-list">
-      {visible.map(part => {
+      {visible.map(({ part, status }, index) => {
         const isSelected = selected?.source === part.id
-        const status: Status | undefined = fit.get(part.id)
-        return <li key={part.id}>
-          <button type="button" className={'part-option' + (isSelected ? ' is-selected' : '') + (status ? ' fit-' + status : '')}
-            aria-pressed={isSelected} onClick={() => onChoose(part)}>
-            <span className="part-brand">{part.manufacturer}</span>
-            <span className="part-model" dir="ltr">{part.model}</span>
-            <SpecChips category={category} specs={part.specs} />
-            <span className="part-fit">
-              {status && <><StatusIcon status={status} />{t(`builder.fit.${status}`)}</>}
-            </span>
-            <span className="part-action">{isSelected ? t('builder.selected') : t('builder.choose')}</span>
-          </button>
-          <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
-            {t('common.manufacturerSpec')}<span className="visually-hidden"> {t('common.opensNewTab')}</span>
-          </a>
+        return <li key={part.id} className={isSelected ? 'is-selected' : undefined}>
+          {index === firstConflict && <h3 className="part-divider">{t('builder.conflictGroup')}</h3>}
+          <div className="part-card">
+            <button type="button" className={'part-option' + (isSelected ? ' is-selected' : '') + (status ? ' fit-' + status : '')}
+              aria-pressed={isSelected} onClick={() => onChoose(part)}>
+              <span className="part-radio" aria-hidden="true">{isSelected && <Icon name="check" size="sm" />}</span>
+              <span className="part-main">
+                <span className="part-brand">{part.manufacturer}</span>
+                <span className="part-model"><bdi dir="ltr">{part.model}</bdi></span>
+                <SpecChips category={category} specs={part.specs} />
+              </span>
+              <span className="part-fit">
+                {status && <><StatusIcon status={status} />{t(`builder.fit.${status}`)}</>}
+              </span>
+              <span className="visually-hidden">{isSelected ? t('builder.selected') : t('builder.choose')}</span>
+            </button>
+            <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
+              {t('common.manufacturerSpec')}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
+            </a>
+            {isSelected && selected && <PricePanel category={category} selected={selected} onPrice={onPrice} onRemove={onRemove} />}
+          </div>
         </li>
       })}
     </ul>
     {visible.length === 0 && <p className="empty-note">{t('builder.noResults', { query })}</p>}
 
-    <div className="custom-toggle">
-      <button type="button" className="text-button" aria-expanded={customOpen} onClick={() => setCustomOpen(open => !open)}>
-        {t('builder.custom.toggle')}
+    <div className={'custom-box' + (customOpen ? ' is-open' : '')}>
+      <button type="button" className="custom-toggle" aria-expanded={customOpen} onClick={() => setCustomOpen(open => !open)}>
+        <Icon name="plus" size="sm" />{t('builder.custom.toggle')}
       </button>
       {customOpen && <CustomPartForm key={category + (selected?.source ?? '')} category={category} current={selected} onSave={onCustom} />}
+      {selected?.source === 'custom' && <div className="part-card is-selected">
+        <PricePanel category={category} selected={selected} onPrice={onPrice} onRemove={onRemove} />
+      </div>}
     </div>
 
-    {selected && <div className="selected-box">
-      {selected.source === 'custom' && <p className="byline">{t('builder.custom.byYou')}: <bdi>{selected.name}</bdi></p>}
-      <AmountField label={t('builder.price.label')} hint={t('builder.price.hint')} value={selected.price} onChange={onPrice}
-        id={category + '-price'}
-        note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
-      <button type="button" className="text-button danger" onClick={onRemove}>{t('builder.remove')}</button>
-    </div>}
-
     <div className="step-nav">
-      <button type="button" className="button ghost" onClick={onBack} disabled={isFirst}>{t('common.back')}</button>
-      <button type="button" className="button primary" onClick={onNext}>
-        {selected ? t('builder.continue') : optional ? t('builder.skip') : t('common.next')}
-      </button>
+      <button type="button" className="button ghost" onClick={onBack} disabled={isFirst}><Icon name="back" />{t('common.back')}</button>
+      <button type="button" className={'button ' + (selected ? 'primary' : 'secondary')} onClick={onNext}>{nextLabel}<Icon name="arrow" /></button>
     </div>
   </section>
 }

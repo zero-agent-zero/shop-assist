@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react'
 import { locales, useI18n } from '../i18n'
 import { Link, useLocation } from '../lib/router'
+import { Icon } from './Icon'
 
+/** A motherboard with a check mark: parts that fit together. */
 export function BrandMark() {
   return <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-    <rect x="5" y="3" width="22" height="26" rx="4" className="brand-case" />
-    <circle cx="16" cy="12" r="4.5" className="brand-fan" />
-    <path d="M10 21h12M10 24.5h8" className="brand-lines" />
+    <rect width="32" height="32" rx="9" className="brand-bg" />
+    <path d="M9 8.5h14a.5.5 0 0 1 .5.5v14a.5.5 0 0 1-.5.5H9a.5.5 0 0 1-.5-.5V9a.5.5 0 0 1 .5-.5z" className="brand-board" />
+    <rect x="12" y="12" width="8" height="8" rx="1.5" className="brand-chip" />
+    <path d="M13.8 16.1l1.6 1.6 2.9-3.2" className="brand-check" />
   </svg>
 }
 
@@ -25,8 +28,8 @@ export function Layout({ children }: { children: ReactNode }) {
   const { t } = useI18n()
   const { path } = useLocation()
   const routes = [
-    { href: '/builder', label: t('nav.builder') },
-    { href: '/profile', label: t('nav.builds') },
+    { href: '/builder', icon: 'wrench' as const, label: t('nav.builder'), short: t('nav.builderShort') },
+    { href: '/profile', icon: 'folder' as const, label: t('nav.builds'), short: t('nav.buildsShort') },
   ]
   return <>
     <a className="skip-link" href="#content">{t('nav.skip')}</a>
@@ -34,11 +37,15 @@ export function Layout({ children }: { children: ReactNode }) {
       <div className="container header-inner">
         <Link className="brand" href="/" aria-label={t('brand.home')}>
           <BrandMark />
-          <span>{t('brand.name')}</span>
+          <span className="brand-name">{t('brand.name')}</span>
         </Link>
         <nav aria-label={t('nav.main')} className="main-nav">
-          {routes.map(route => <Link key={route.href} href={route.href}
-            aria-current={path === route.href ? 'page' : undefined}>{route.label}</Link>)}
+          {routes.map(route => <Link key={route.href} href={route.href} aria-label={route.label}
+            aria-current={path === route.href ? 'page' : undefined}>
+            <Icon name={route.icon} size="sm" />
+            <span className="nav-label-long">{route.label}</span>
+            <span className="nav-label-short" aria-hidden="true">{route.short}</span>
+          </Link>)}
         </nav>
         <LanguageSwitch />
       </div>
@@ -53,8 +60,9 @@ export function Layout({ children }: { children: ReactNode }) {
             <p>{t('footer.tagline')}</p>
           </div>
         </div>
-        <nav className="footer-links" aria-label={t('brand.name')}>
+        <nav className="footer-links" aria-label={t('nav.footer')}>
           <Link href="/builder">{t('footer.builder')}</Link>
+          <Link href="/#presets">{t('footer.presets')}</Link>
           <Link href="/#checks">{t('footer.checks')}</Link>
           <Link href="/#mcp">{t('footer.mcp')}</Link>
         </nav>

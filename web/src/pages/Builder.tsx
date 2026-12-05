@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CaseVisual } from '../components/CaseVisual'
+import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import {
   api, categories, errorCode, isUnauthenticated, ruleCategories,
@@ -12,21 +13,25 @@ import {
 import { navigate, useLocation } from '../lib/router'
 import { PartStep } from './builder/PartStep'
 import { ReviewStep } from './builder/ReviewStep'
+import { StartScreen } from './builder/StartScreen'
 import { Summary } from './builder/Summary'
 import { SignInForm } from './SignIn'
 
 const reviewIndex = categories.length
+const mobileQuery = '(max-width: 1023px)'
 
 export function Builder() {
-  const { t, formatToman } = useI18n()
+  const { t, tp, formatToman } = useI18n()
   const { query } = useLocation()
   const [initialId] = useState(() => query.get('id') ?? '')
   const [presetParam] = useState(() => query.get('preset'))
   const [restoredDraft] = useState(() => initialId || presetParam ? null : readDraft())
   const [resuming] = useState(() => query.get('resume') === '1' && restoredDraft !== null)
+  const [startParam] = useState(() => query.get('start') === '1')
 
   const [buildId, setBuildId] = useState(initialId)
   const [draft, setDraft] = useState<Draft>(restoredDraft ?? emptyDraft)
+  const [started, setStarted] = useState(() => Boolean(initialId || presetParam || restoredDraft || startParam))
   const [snapshot, setSnapshot] = useState('')
   const [shareToken, setShareToken] = useState<string>()
   const [shareBusy, setShareBusy] = useState(false)
@@ -43,10 +48,14 @@ export function Builder() {
   const [saveNotice, setSaveNotice] = useState('')
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [signInOpen, setSignInOpen] = useState(false)
   const [reauth, setReauth] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const [sheetOpen, setSheetOpen] = useState(false)
   const nameInput = useRef<HTMLInputElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLElement>(null)
+  const sheet = useRef<HTMLDialogElement>(null)
 
   const selections = useMemo(() => toSelections(draft), [draft])
   const selectionKey = JSON.stringify(selections)
@@ -89,10 +98,10 @@ export function Builder() {
     return () => controller.abort()
   }, [initialId, presetParam, retry])
 
-  // Drop the one-time resume flag from the address after returning from sign-in.
+  // Drop one-time flags from the address after returning from sign-in or a preset link.
   useEffect(() => {
-    if (resuming) navigate('/builder', { replace: true })
-  }, [resuming])
+    if (resuming || presetParam || startParam) navigate('/builder', { replace: true })
+  }, [resuming, presetParam, startParam])
 
   // Keep unsaved guest work in this browser.
   useEffect(() => {
@@ -130,12 +139,21 @@ export function Builder() {
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [catalog, category, selectionKey])
 
+  // The summary sheet is a native modal dialog: focus is trapped and Escape closes it.
+  useEffect(() => {
+    const dialog = sheet.current
+    if (!dialog) return
+    if (sheetOpen && !dialog.open) dialog.showModal()
+    if (!sheetOpen && dialog.open) dialog.close()
+  }, [sheetOpen])
+
   const conflicts = useMemo(() => {
     const flagged = new Set<Category>()
     review?.checks.filter(check => check.status === 'mismatch')
       .forEach(check => ruleCategories[check.rule].forEach(item => draft.parts[item] && flagged.add(item)))
     return [...flagged]
   }, [review, draft.parts])
+  const conflictCount = review?.checks.filter(check => check.status === 'mismatch').length ?? 0
 
   const installed: Partial<Record<Category, string>> = {}
   for (const item of categories) {
@@ -147,13 +165,28 @@ export function Builder() {
   function goTo(index: number) {
     setStep(Math.max(0, Math.min(reviewIndex, index)))
     setSuggestions(undefined)
-    if (window.matchMedia('(max-width: 1023px)').matches) rail.current?.scrollIntoView({ block: 'start' })
+    setSheetOpen(false)
+    // Bring the new step's heading into view without jumping past the header.
+    // Scroll the window only vertically: scrollIntoView would also shift an RTL page sideways.
+    window.requestAnimationFrame(() => {
+      const target = panel.current
+      if (!target) return
+      const top = target.getBoundingClientRect().top
+      const offset = parseFloat(getComputedStyle(target).scrollMarginBlockStart) || 0
+      if (top < 0 || window.matchMedia(mobileQuery).matches) window.scrollTo({ top: Math.max(0, window.scrollY + top - offset) })
+    })
   }
 
   // Keep the current step's chip visible in the horizontal rail on small screens.
   useEffect(() => {
-    rail.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [step])
+    const list = rail.current?.querySelector('ol')
+    const chip = list?.querySelector('[aria-current="step"]')
+    if (!list || !chip || list.scrollWidth <= list.clientWidth) return
+    const box = list.getBoundingClientRect()
+    const item = chip.getBoundingClientRect()
+    if (item.left < box.left) list.scrollLeft += item.left - box.left - 16
+    else if (item.right > box.right) list.scrollLeft += item.right - box.right + 16
+  }, [step, started])
 
   function edit(update: (current: Draft) => Draft) {
     setNotice('')
@@ -191,9 +224,15 @@ export function Builder() {
     if (current) setPart(target, { ...current, price, priceEdited: true, priceUpdatedAt: undefined })
   }
 
+  function startEmpty() {
+    setStarted(true)
+    goTo(0)
+  }
+
   function applyPreset(preset: Preset) {
     edit(current => fromPreset(preset, current))
     setNotice(t('builder.presetApplied', { name: t(`presets.${preset.id}.name`) }))
+    setStarted(true)
     goTo(reviewIndex)
   }
 
@@ -204,25 +243,25 @@ export function Builder() {
     goTo(0)
   }
 
-  const signInPath = '/signin?next=' + encodeURIComponent('/builder' + (buildId ? '?id=' + buildId : '?resume=1'))
-
-  async function save() {
+  async function save(current: Account | null | undefined = account) {
     setSaveNotice('')
     setSaveError('')
-    if (!account) {
-      rememberDraft(draft)
-      navigate(signInPath)
-      return
-    }
+    if (step !== reviewIndex) goTo(reviewIndex)
     if (!draft.name.trim()) {
       setSaveError(t('summary.nameRequired'))
-      nameInput.current?.focus()
+      window.setTimeout(() => nameInput.current?.focus())
       return
     }
     const budget = amountValue(draft.budget)
     const badPrice = Object.values(draft.parts).some(part => part && Number.isNaN(amountValue(part.price)))
     if (badPrice || Number.isNaN(budget) || Object.values(draft.parts).some(isCustomIncomplete)) {
       setSaveError(t('summary.fixInputs'))
+      return
+    }
+    if (!current) {
+      // Guests sign in right here; the build stays on screen and saves once verified.
+      rememberDraft(draft)
+      setSignInOpen(true)
       return
     }
     setSaving(true)
@@ -235,14 +274,16 @@ export function Builder() {
       setReview(saved)
       setShareToken(saved.shareToken || undefined)
       setBuildId(saved.id)
+      setSignInOpen(false)
       navigate('/builder?id=' + encodeURIComponent(saved.id), { replace: true })
       setSaveNotice(t('summary.saved'))
     } catch (failure) {
       if (isUnauthenticated(failure)) {
         if (buildId) setReauth(true)
         else {
+          setAccount(null)
           rememberDraft(draft)
-          navigate(signInPath)
+          setSignInOpen(true)
         }
         return
       }
@@ -250,6 +291,12 @@ export function Builder() {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function signedInToSave() {
+    const current = await api.me()
+    setAccount(current)
+    await save(current)
   }
 
   async function resumeAfterSignIn() {
@@ -303,22 +350,58 @@ export function Builder() {
   })()
 
   if (loadError) {
-    return <section className="container page narrow empty-state">
-      <p className="field-error" role="alert">{loadError}</p>
-      {initialId && account === null
-        ? <a className="button primary" href={signInPath}>{t('nav.signIn')}</a>
-        : <button className="button primary" type="button" onClick={() => setRetry(value => value + 1)}>{t('common.retry')}</button>}
+    return <section className="container page narrow">
+      <div className="panel empty-state">
+        <Icon name="alert" size="lg" className="empty-icon bad" />
+        <p className="field-error" role="alert">{loadError}</p>
+        {initialId && account === null
+          ? <a className="button primary" href={'/signin?next=' + encodeURIComponent('/builder?id=' + initialId)}>{t('nav.signIn')}</a>
+          : <button className="button primary" type="button" onClick={() => setRetry(value => value + 1)}>{t('common.retry')}</button>}
+      </div>
     </section>
   }
   if (!catalog) {
-    return <section className="container page"><p role="status" className="loading">{t('common.loading')}</p></section>
+    return <section className="container page builder-loading" aria-busy="true">
+      <p role="status" className="loading"><span className="spinner" aria-hidden="true" />{t('common.loading')}</p>
+      <div className="skeleton" style={{ blockSize: 120 }} />
+      <div className="skeleton" style={{ blockSize: 320 }} />
+    </section>
+  }
+  if (!started) {
+    return <StartScreen presets={presets} catalog={catalog} onEmpty={startEmpty} onPreset={applyPreset} />
   }
 
+  const parts = resolvedParts(draft, catalog)
+  const showTotal = review && review.missingPrices < installedCount
+  const statusText = buildId ? (dirty ? t('builder.statusUnsaved') : t('builder.statusSaved')) : t('builder.statusDraft')
+  const caseLabel = installedCount === categories.length ? t('builder.caseComplete') : t('builder.caseLabel', { count: installedCount, total: categories.length })
+  const selected = category ? draft.parts[category] : undefined
+  const primaryLabel = category
+    ? selected ? (step === reviewIndex - 1 ? t('builder.toReview') : t('builder.continue')) : t('builder.skip')
+    : saving ? t('summary.saving') : account ? t('summary.save') : t('summary.signInToSave')
+
+  const summaryPanel = (idPrefix: string) => <>
+    <div className="case-frame">
+      <CaseVisual installed={installed} conflicts={conflicts} active={category} label={caseLabel}
+        partLabel={(item, isIn) => isIn ? t('builder.editPart', { name: t(`categories.${item}.name`) }) : t('builder.emptySlot', { name: t(`categories.${item}.name`) })}
+        onSelect={item => goTo(categories.indexOf(item))} />
+    </div>
+    <Summary idPrefix={idPrefix} review={review} reviewError={reviewError} budget={draft.budget}
+      onBudget={budget => edit(current => ({ ...current, budget }))}
+      partCount={installedCount} totalParts={categories.length} psuWattage={psuWattage} />
+  </>
+
   return <section className="builder">
-    <div className="container builder-head">
-      <div>
+    <div className="container builder-top">
+      <div className="builder-title">
         <h1>{draft.name.trim() || t('builder.title')}</h1>
-        <p className="builder-progress">{t('builder.caseLabel', { count: installedCount, total: categories.length })}</p>
+        <p className={'builder-status' + (dirty ? ' is-dirty' : '')}>
+          <span className="status-dot" aria-hidden="true" />{statusText}
+        </p>
+      </div>
+      <div className="builder-progress" aria-hidden="true">
+        <span className="num">{t('summary.progress', { count: installedCount, total: categories.length })}</span>
+        <span className="progress-track"><i style={{ inlineSize: (installedCount / categories.length) * 100 + '%' }} /></span>
       </div>
       {installedCount > 0 && (confirmClear
         ? <div className="inline-confirm" role="group" aria-label={t('builder.clearConfirm')}>
@@ -326,89 +409,102 @@ export function Builder() {
           <button type="button" className="button danger small" onClick={clearBuild}>{t('builder.clearYes')}</button>
           <button type="button" className="button ghost small" onClick={() => setConfirmClear(false)}>{t('common.cancel')}</button>
         </div>
-        : <button type="button" className="text-button" onClick={() => setConfirmClear(true)}>{t('builder.clear')}</button>)}
+        : <button type="button" className="text-button quiet" onClick={() => setConfirmClear(true)}>
+          <Icon name="trash" size="sm" />{t('builder.clear')}
+        </button>)}
     </div>
 
-    {notice && <div className="container"><p className="notice banner" role="status">{notice}</p></div>}
-    {reauth && <div className="container"><section className="account-panel reauth" aria-labelledby="reauth-title">
-      <h2 id="reauth-title">{t('summary.reauthTitle')}</h2>
-      <p>{t('summary.reauthBody')}</p>
-      <SignInForm initialPhone={account?.phone} onVerified={resumeAfterSignIn} />
-    </section></div>}
+    {(notice || reauth) && <div className="container builder-messages">
+      {notice && <p className="notice info" role="status"><Icon name="info" size="sm" /><span>{notice}</span>
+        <button type="button" className="text-button quiet" aria-label={t('common.close')} onClick={() => setNotice('')}><Icon name="x" size="sm" /></button>
+      </p>}
+      {reauth && <section className="panel reauth" aria-labelledby="reauth-title">
+        <h2 id="reauth-title">{t('summary.reauthTitle')}</h2>
+        <p className="muted">{t('summary.reauthBody')}</p>
+        <SignInForm initialPhone={account?.phone} onVerified={resumeAfterSignIn} />
+      </section>}
+    </div>}
 
     <div className="container builder-grid">
       <nav className="step-rail" ref={rail} aria-label={t('builder.stepsLabel')}>
         <ol>
           {categories.map((item, index) => {
-            const part = resolvedParts(draft, catalog).find(entry => entry.category === item)
+            const part = parts.find(entry => entry.category === item)
             const state = conflicts.includes(item) ? 'conflict' : installed[item] ? 'done' : 'empty'
             return <li key={item}>
               <button type="button" className={'rail-step is-' + state} aria-current={step === index ? 'step' : undefined} onClick={() => goTo(index)}>
-                <span className="rail-tag" dir="ltr">{t(`categories.${item}.tag`)}</span>
+                <span className="rail-dot" aria-hidden="true">
+                  {state === 'done' ? <Icon name="check" size="sm" /> : state === 'conflict' ? <Icon name="alert" size="sm" /> : <span className="num">{index + 1}</span>}
+                </span>
                 <span className="rail-text">
                   <span className="rail-name">{t(`categories.${item}.name`)}</span>
                   <bdi className="rail-part">{part?.label ?? ''}</bdi>
                 </span>
+                {state !== 'empty' && <span className="visually-hidden">{t(`builder.railState.${state}`)}</span>}
               </button>
             </li>
           })}
           <li>
             <button type="button" className="rail-step is-review" aria-current={step === reviewIndex ? 'step' : undefined} onClick={() => goTo(reviewIndex)}>
-              <span className="rail-tag" dir="ltr">{t('builder.reviewTag')}</span>
+              <span className="rail-dot" aria-hidden="true"><Icon name="shield" size="sm" /></span>
               <span className="rail-text"><span className="rail-name">{t('builder.reviewStep')}</span></span>
             </button>
           </li>
         </ol>
       </nav>
 
-      <div className="step-panel">
-        {step === 0 && installedCount === 0 && !buildId && presets.length > 0 && <section className="start-picker" aria-labelledby="start-title">
-          <h2 id="start-title">{t('builder.startTitle')}</h2>
-          <div className="start-options">
-            {presets.map(preset => <button key={preset.id} type="button" className="start-option" onClick={() => applyPreset(preset)}>
-              <span className="start-name">{t(`presets.${preset.id}.name`)}</span>
-              <span className="start-use">{t(`presets.${preset.id}.use`)}</span>
-            </button>)}
-          </div>
-        </section>}
-
+      <div className="step-panel" ref={panel}>
         {category
           ? <PartStep key={category} category={category} parts={catalog.filter(part => part.category === category)}
-            selected={draft.parts[category]} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
+            selected={selected} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
+            nextLabel={primaryLabel}
             onChoose={choose} onCustom={(name, specs) => addCustom(category, name, specs)}
             onRemove={() => setPart(category, undefined)} onPrice={price => setPrice(category, price)}
             onBack={() => goTo(step - 1)} onNext={() => goTo(step + 1)} />
-          : <ReviewStep draft={draft} catalog={catalog} stepLabel={stepLabel} nameInput={nameInput}
-            signedIn={Boolean(account)} saving={saving} savedId={buildId} dirty={dirty}
+          : <ReviewStep draft={draft} catalog={catalog} review={review} stepLabel={stepLabel} nameInput={nameInput}
+            signedIn={Boolean(account)} signInOpen={signInOpen} saving={saving} savedId={buildId} dirty={dirty}
             share={{ token: shareToken, busy: shareBusy }} notice={saveNotice} error={saveError}
             onName={name => edit(current => ({ ...current, name }))} onPrice={setPrice}
-            onEdit={target => goTo(categories.indexOf(target))} onSave={save}
+            onEdit={target => goTo(categories.indexOf(target))} onSave={() => save()}
+            onSignedIn={signedInToSave} onCancelSignIn={() => setSignInOpen(false)}
             onShare={() => toggleShare(true)} onUnshare={() => toggleShare(false)} onCopyList={copyList}
             onBack={() => goTo(reviewIndex - 1)} />}
       </div>
 
       <aside className="builder-side" aria-label={t('summary.title')}>
-        <div className="case-frame">
-          <CaseVisual installed={installed} conflicts={conflicts} active={category}
-            label={installedCount === categories.length ? t('builder.caseComplete') : t('builder.caseLabel', { count: installedCount, total: categories.length })}
-            partLabel={(item, isIn) => isIn ? t('builder.editPart', { name: t(`categories.${item}.name`) }) : t('builder.emptySlot', { name: t(`categories.${item}.name`) })}
-            onSelect={item => goTo(categories.indexOf(item))} />
-        </div>
-        <Summary review={review} reviewError={reviewError} budget={draft.budget}
-          onBudget={budget => edit(current => ({ ...current, budget }))}
-          partCount={installedCount} totalParts={categories.length} psuWattage={psuWattage} />
-        {step !== reviewIndex && <button type="button" className="button secondary wide" onClick={() => goTo(reviewIndex)}>{t('builder.toReview')}</button>}
+        {summaryPanel('side')}
       </aside>
     </div>
 
     <div className="mobile-bar">
-      <div>
-        <span>{t('summary.total')}</span>
-        <strong className="money">{review && review.missingPrices < installedCount ? formatToman(review.totalTomans) : '—'}</strong>
+      <button type="button" className="mobile-summary" aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
+        <span className="mobile-summary-label">{t('summary.total')} <Icon name="chevronUp" size="sm" /></span>
+        <strong className="money">{showTotal ? formatToman(review.totalTomans) : '—'}</strong>
+        <span className={'mobile-checks' + (conflictCount ? ' has-conflict' : '')}>
+          {conflictCount ? tp('checks.conflicts', conflictCount) : t('summary.progress', { count: installedCount, total: categories.length })}
+        </span>
+      </button>
+      <div className="mobile-actions">
+        {step > 0 && <button type="button" className="button secondary icon-button" aria-label={t('common.back')} onClick={() => goTo(step - 1)}>
+          <Icon name="back" />
+        </button>}
+        <button type="button" className="button primary" disabled={saving} onClick={() => category ? goTo(step + 1) : save()}>
+          {primaryLabel}
+        </button>
       </div>
-      {step < reviewIndex
-        ? <button type="button" className="button primary" onClick={() => goTo(step + 1)}>{step === reviewIndex - 1 ? t('builder.toReview') : t('common.next')}</button>
-        : <button type="button" className="button primary" disabled={saving} onClick={save}>{account ? t('summary.save') : t('summary.signInToSave')}</button>}
     </div>
+
+    <dialog className="sheet" ref={sheet} aria-labelledby="sheet-title" onClose={() => setSheetOpen(false)}
+      onClick={event => { if (event.target === sheet.current) setSheetOpen(false) }}>
+      <div className="sheet-body">
+        <header className="sheet-head">
+          <h2 id="sheet-title">{t('summary.title')}</h2>
+          <button type="button" className="button ghost icon-button" aria-label={t('common.close')} onClick={() => setSheetOpen(false)}>
+            <Icon name="x" />
+          </button>
+        </header>
+        {sheetOpen && summaryPanel('sheet')}
+      </div>
+    </dialog>
   </section>
 }
