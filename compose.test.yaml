@@ -1,0 +1,107 @@
+# Full verification with only Docker installed: Go unit and PostgreSQL tests,
+# the frontend build (i18n check, TypeScript, Vite), and Playwright against
+# the production image. Run with `make docker-test`.
+#
+# Self-contained: its own project name, a throwaway database on tmpfs and no
+# published ports, so it never touches the dev or production stacks.
+name: shop-assist-test
+
+x-database-url: &database-url postgres://shop_assist:test-only@db:5432/shop_assist?sslmode=disable
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: shop_assist
+      POSTGRES_USER: shop_assist
+      POSTGRES_PASSWORD: test-only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop_assist -d shop_assist"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Go unit tests plus the PostgreSQL integration tests, with the race detector.
+  go-test:
+    image: golang:1.26
+    working_dir: /src
+    environment:
+      TEST_DATABASE_URL: *database-url
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - .:/src:ro
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    command: ["go", "test", "-race", "-count=1", "./..."]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # i18n check, TypeScript and the production Vite build. node_modules lives in a
+  # volume so the host's (macOS) packages are never used or overwritten.
+  web-check:
+    image: node:24-alpine
+    working_dir: /src/web
+    volumes:
+      - ./web:/src/web
+      - web-node-modules:/src/web/node_modules
+    command: ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
+
+  migrate:
+    image: shop-assist:test
+    build:
+      context: .
+    environment: &app-env
+      DATABASE_URL: *database-url
+      APP_ENV: staging
+      EXPOSE_OTP: "true"
+      MCP_HTTP: "true"
+      PUBLIC_ORIGIN: http://127.0.0.1:3000
+      OTP_SECRET: test-only-secret-never-deploy-0000000
+      LISTEN_ADDR: ":3000"
+    command: ["migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: shop-assist:test
+    environment: *app-env
+    healthcheck:
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Playwright in Microsoft's image (browsers and system libraries included).
+  # The tag must match @playwright/test in web/package.json. It shares the app
+  # container's network so the origin is http://127.0.0.1:3000, as in local
+  # runs: Chromium upgrades plain-HTTP non-local hosts such as http://app to
+  # HTTPS, and loopback is a secure context (clipboard and the like work).
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    network_mode: service:app
+    working_dir: /src/web
+    init: true
+    ipc: host
+    environment:
+      CI: "1"
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+    volumes:
+      - ./web:/src/web
+      - e2e-node-modules:/src/web/node_modules
+    command: ["sh", "-c", "npm ci --no-audit --no-fund && npx playwright test"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  go-mod:
+  go-build:
+  web-node-modules:
+  e2e-node-modules:

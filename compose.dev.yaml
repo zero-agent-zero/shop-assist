@@ -1,6 +1,69 @@
-# Local development only: publishes PostgreSQL on the loopback interface so
-# `make dev-api` can reach it. Do not use this file on a server.
+# Local development only. Do not use this file on a server.
+#
+# `make db` / `make dev-api`: publishes PostgreSQL on the loopback interface so
+# a Go API running on the host can reach it.
+#
+# `make docker-dev`: the `dev` profile also runs the Go API and Vite in
+# containers, so only Docker is needed. Open http://127.0.0.1:5173; edits under
+# web/src hot-reload, and `docker compose ... restart api` picks up Go changes.
 services:
   db:
     ports:
       - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"
+
+  api:
+    profiles: [dev]
+    image: golang:1.26-alpine
+    working_dir: /src
+    environment:
+      APP_ENV: staging
+      EXPOSE_OTP: "true"
+      MCP_HTTP: "true"
+      DATABASE_URL: postgres://shop_assist:${POSTGRES_PASSWORD}@db:5432/shop_assist?sslmode=disable
+      OTP_SECRET: local-development-secret-not-for-deploy-0000
+      PUBLIC_ORIGIN: http://127.0.0.1:5173
+      LISTEN_ADDR: ":3000"
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - .:/src
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    # The embedded frontend needs a build in web/app/dist; `web` creates one on
+    # first start, so wait for it before compiling.
+    command:
+      - sh
+      - -c
+      - |
+        until [ -f web/app/dist/index.html ]; do echo "waiting for web/app/dist"; sleep 2; done
+        go run ./cmd/shop-assist migrate && exec go run ./cmd/shop-assist
+    ports:
+      - "127.0.0.1:${DEV_API_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    profiles: [dev]
+    image: node:24-alpine
+    working_dir: /src/web
+    environment:
+      VITE_HOST: 0.0.0.0
+      API_PROXY_TARGET: http://api:3000
+    volumes:
+      - ./web:/src/web
+      # Linux packages in a volume, never the host's node_modules.
+      - web-node-modules:/src/web/node_modules
+    command:
+      - sh
+      - -c
+      - |
+        npm ci --no-audit --no-fund
+        [ -f app/dist/index.html ] || npm run build
+        exec npx vite
+    ports:
+      - "127.0.0.1:5173:5173"
+
+volumes:
+  go-mod:
+  go-build:
+  web-node-modules:

@@ -44,6 +44,17 @@ In this staging mode the verification code appears on the sign-in screen, so no 
 
 ### Hot-reload development
 
+With only Docker installed:
+
+```sh
+make docker-dev               # PostgreSQL, Go API and Vite in containers → http://127.0.0.1:5173
+make docker-dev-down          # stop them (the database volume is kept)
+```
+
+Frontend edits hot-reload; after Go changes run `docker compose -f compose.yaml -f compose.dev.yaml restart api` (or Ctrl-C and `make docker-dev` again).
+
+Or with Go and Node on the host:
+
 ```sh
 make install                  # npm ci
 make dev-api                  # PostgreSQL in Docker + Go API on :3000
@@ -60,10 +71,21 @@ Set `MCP_HTTP=true` to also serve `http://127.0.0.1:3000/mcp`. Client setup for 
 
 ## Tests
 
+Everything in Docker, the same pipeline CI runs:
+
+```sh
+make docker-test              # Go + PostgreSQL tests (-race), frontend build, Playwright e2e
+```
+
+It uses its own Compose project (`compose.test.yaml`) with a throwaway database and no published ports, so it can run alongside the dev stack. Playwright runs in Microsoft's `mcr.microsoft.com/playwright` image, whose tag must match `@playwright/test` in `web/package.json`.
+
+On the host:
+
 ```sh
 make test                     # Go unit tests, i18n check, TypeScript
 TEST_DATABASE_URL=postgres://… go test ./...   # adds PostgreSQL integration tests
-make test-e2e                 # Playwright against a running staging app on :3000
+make dev-api DEV_PUBLIC_ORIGIN=http://127.0.0.1:3000   # API on :3000 accepting its own origin
+make test-e2e                 # Playwright against it (npx playwright install chromium first)
 ```
 
 The browser tests cover both locales at 390, 768 and 1440 px, conflict highlighting, the guest → sign-in → save → share flow, and editing a saved build after its session expires.
