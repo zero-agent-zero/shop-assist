@@ -8,8 +8,9 @@ type SelectionInput struct {
 }
 
 type BuildInput struct {
-	Name       string           `json:"name"`
-	Selections []SelectionInput `json:"selections"`
+	Name         string           `json:"name"`
+	BudgetTomans *int64           `json:"budgetTomans,omitempty"`
+	Selections   []SelectionInput `json:"selections"`
 }
 
 type Summary struct {
@@ -18,10 +19,35 @@ type Summary struct {
 	UpdatedAt     time.Time `json:"updatedAt"`
 	TotalTomans   int64     `json:"totalTomans"`
 	MissingPrices int       `json:"missingPrices"`
+	BudgetTomans  *int64    `json:"budgetTomans"`
+	PartCount     int       `json:"partCount"`
+	Shared        bool      `json:"shared"`
 }
 
 type Build struct {
 	Summary
-	Selections []Selection `json:"selections"`
-	Checks     []Check     `json:"checks"`
+	ShareToken string         `json:"shareToken,omitempty"`
+	Selections []Selection    `json:"selections"`
+	Checks     []Check        `json:"checks"`
+	Power      *PowerEstimate `json:"power,omitempty"`
+}
+
+// SharedBuild is the public, read-only view of a build behind a share link.
+// It never exposes the owner or the private build ID.
+type SharedBuild struct {
+	Name          string         `json:"name"`
+	UpdatedAt     time.Time      `json:"updatedAt"`
+	TotalTomans   int64          `json:"totalTomans"`
+	MissingPrices int            `json:"missingPrices"`
+	BudgetTomans  *int64         `json:"budgetTomans"`
+	Selections    []Selection    `json:"selections"`
+	Checks        []Check        `json:"checks"`
+	Power         *PowerEstimate `json:"power,omitempty"`
+}
+
+func (b Build) Public() SharedBuild {
+	return SharedBuild{
+		Name: b.Name, UpdatedAt: b.UpdatedAt, TotalTomans: b.TotalTomans, MissingPrices: b.MissingPrices,
+		BudgetTomans: b.BudgetTomans, Selections: b.Selections, Checks: b.Checks, Power: b.Power,
+	}
 }

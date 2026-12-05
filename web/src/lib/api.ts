@@ -1,0 +1,129 @@
+export const categories = ['case', 'motherboard', 'cpu', 'cooler', 'memory', 'storage', 'graphics', 'power'] as const
+export type Category = (typeof categories)[number]
+export const requiredCategories: Category[] = ['case', 'motherboard', 'cpu', 'memory', 'storage', 'power']
+
+export type Specs = {
+  socket?: string
+  memory?: string
+  formFactor?: string
+  formFactors?: string[]
+  sockets?: string[]
+  powerWatts?: number
+  wattage?: number
+}
+export type Part = {
+  id: string
+  category: Category
+  manufacturer: string
+  model: string
+  sourceUrl: string
+  specs: Specs
+}
+export type Selection = {
+  category: Category
+  catalogId?: string
+  customName?: string
+  specs: Specs
+  priceTomans: number | null
+  priceUpdatedAt?: string
+  priceEdited?: boolean
+}
+export const rules = ['cpu_socket', 'memory_generation', 'case_form_factor', 'cooler_socket', 'power_supply'] as const
+export type Rule = (typeof rules)[number]
+export type Status = 'match' | 'warning' | 'mismatch' | 'insufficient'
+/** Categories each rule reads; a conflict highlights all of them. Mirrors builder.RuleCategories. */
+export const ruleCategories: Record<Rule, Category[]> = {
+  cpu_socket: ['cpu', 'motherboard'],
+  memory_generation: ['memory', 'motherboard'],
+  case_form_factor: ['case', 'motherboard'],
+  cooler_socket: ['cooler', 'cpu', 'motherboard'],
+  power_supply: ['power', 'cpu', 'graphics'],
+}
+export type Check = { rule: Rule; status: Status; actual?: string; expected?: string }
+export type PowerEstimate = { estimatedWatts: number; recommendedWatts: number }
+export type Review = { totalTomans: number; missingPrices: number; checks: Check[]; power?: PowerEstimate }
+export type Suggestion = { partId: string; status: Status; checks: Check[] }
+export const presetIds = ['starter', 'compact', 'gaming', 'enthusiast'] as const
+export type PresetId = (typeof presetIds)[number]
+export type Preset = { id: PresetId; tier: number; parts: Partial<Record<Category, string>>; review: Review }
+export type BuildSummary = {
+  id: string
+  name: string
+  totalTomans: number
+  missingPrices: number
+  budgetTomans: number | null
+  partCount: number
+  shared: boolean
+  updatedAt: string
+}
+export type Build = BuildSummary & Review & { selections: Selection[]; shareToken?: string }
+export type SharedBuild = Omit<Build, 'id' | 'partCount' | 'shared' | 'shareToken'>
+export type Account = { phone: string }
+
+/** Error codes the API returns; each has a message under errors.* in the locale files. */
+export const errorCodes = [
+  'invalid_phone', 'invalid_code', 'rate_limited', 'delivery_unavailable', 'sign_in_required', 'invalid_origin',
+  'invalid_build_name', 'invalid_budget', 'invalid_selections', 'invalid_catalog_part', 'build_not_found',
+  'internal_error', 'network',
+] as const
+export type ErrorCode = (typeof errorCodes)[number]
+
+export class ApiError extends Error {
+  readonly code: ErrorCode
+  constructor(public status: number, code: string) {
+    super(code)
+    this.code = (errorCodes as readonly string[]).includes(code) ? code as ErrorCode : 'internal_error'
+  }
+}
+
+export function errorCode(error: unknown): ErrorCode {
+  return error instanceof ApiError ? error.code : 'network'
+}
+
+async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch('/api' + path, {
+      method,
+      signal,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch (failure) {
+    if (signal?.aborted) throw failure
+    throw new ApiError(0, 'network')
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}))
+    throw new ApiError(response.status, data.error ?? 'internal_error')
+  }
+  if (response.status === 204) return undefined as T
+  return response.json()
+}
+
+const id = (value: string) => encodeURIComponent(value)
+
+export const api = {
+  catalog: (signal?: AbortSignal) => request<Part[]>('/catalog', 'GET', undefined, signal),
+  presets: (signal?: AbortSignal) => request<Preset[]>('/presets', 'GET', undefined, signal),
+  me: (signal?: AbortSignal) => request<Account>('/me', 'GET', undefined, signal),
+  requestCode: (phone: string) => request<{ stagingCode?: string }>('/auth/request-otp', 'POST', { phone }),
+  verifyCode: (phone: string, code: string) => request('/auth/verify-otp', 'POST', { phone, code }),
+  logout: () => request('/auth/logout', 'POST'),
+  review: (selections: Selection[], signal?: AbortSignal) => request<Review>('/compatibility', 'POST', { selections }, signal),
+  suggestions: (category: Category, selections: Selection[], signal?: AbortSignal) =>
+    request<Suggestion[]>('/suggestions', 'POST', { category, selections }, signal),
+  builds: (signal?: AbortSignal) => request<BuildSummary[]>('/builds', 'GET', undefined, signal),
+  build: (buildId: string, signal?: AbortSignal) => request<Build>('/builds/' + id(buildId), 'GET', undefined, signal),
+  save: (buildId: string, input: { name: string; budgetTomans: number | null; selections: Selection[] }) =>
+    request<Build>(buildId ? '/builds/' + id(buildId) : '/builds', buildId ? 'PUT' : 'POST', input),
+  remove: (buildId: string) => request('/builds/' + id(buildId), 'DELETE'),
+  share: (buildId: string) => request<{ shareToken: string }>('/builds/' + id(buildId) + '/share', 'POST'),
+  unshare: (buildId: string) => request('/builds/' + id(buildId) + '/share', 'DELETE'),
+  shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),
+}
+
+export function isUnauthenticated(error: unknown) {
+  return error instanceof ApiError && error.status === 401
+}

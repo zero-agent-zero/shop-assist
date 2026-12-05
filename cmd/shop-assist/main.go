@@ -13,6 +13,7 @@ import (
 	"shop-assist/internal/auth"
 	"shop-assist/internal/config"
 	"shop-assist/internal/httpapp"
+	"shop-assist/internal/mcp"
 	"shop-assist/internal/postgres"
 	"shop-assist/web"
 )
@@ -23,12 +24,23 @@ func main() {
 	}
 }
 
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
 func run() error {
+	if len(os.Args) == 2 && os.Args[1] == "mcp" {
+		// The stdio MCP server reads the embedded catalog and needs no database,
+		// so desktop AI clients can launch it directly. Logs must not use stdout.
+		log.SetOutput(os.Stderr)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return mcp.New(mcp.EmbeddedSource, version).ServeStdio(ctx, os.Stdin, os.Stdout)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if len(os.Args) > 1 {
 		if len(os.Args) != 2 || (os.Args[1] != "migrate" && os.Args[1] != "seed") {
-			return errors.New("usage: shop-assist [migrate|seed]")
+			return errors.New("usage: shop-assist [migrate|seed|mcp]")
 		}
 		if os.Getenv("DATABASE_URL") == "" {
 			return errors.New("DATABASE_URL is required")
@@ -75,7 +87,13 @@ func run() error {
 	api := http.NewServeMux()
 	httpapp.RegisterAuth(api, service, cfg.PublicOrigin, cfg.SecureCookies)
 	httpapp.RegisterBuilds(api, db, service, cfg.PublicOrigin, cfg.SecureCookies)
-	handler := httpapp.NewRouter(assets, api, db.Ready)
+	var handler http.Handler = httpapp.NewRouter(assets, api, db.Ready)
+	if cfg.MCPHTTP {
+		root := http.NewServeMux()
+		root.Handle("/mcp", mcp.New(db.Catalog, version).HTTPHandler(cfg.PublicOrigin))
+		root.Handle("/", handler)
+		handler = root
+	}
 	return serve(cfg.ListenAddr, httpapp.WithTrustedProxies(handler, cfg.TrustedProxies))
 }
 

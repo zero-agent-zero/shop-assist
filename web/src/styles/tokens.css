@@ -1,0 +1,36 @@
+/* Shop Assist design tokens.
+   Palette: the inside of a tempered-glass case — navy cavity, panel steel,
+   PCB trace lines — lit by an ARGB pair used only where something is powered. */
+:root {
+  color-scheme: dark;
+  --bg: #0d1120;
+  --bg-raised: #10152a;
+  --panel: #151a2d;
+  --panel-2: #1b2138;
+  --line: #283052;
+  --line-soft: #1f2643;
+  --ink: #e6eaf7;
+  --ink-soft: #c3c9df;
+  --muted: #98a1c0;
+  --argb-a: #46dcff;
+  --argb-b: #8c63ff;
+  --ok: #38d996;
+  --warn: #ffc152;
+  --bad: #ff5c7c;
+  --on-accent: #06121a;
+
+  --font: 'Vazirmatn Variable', 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+  /* Modular scale, ratio 1.25 */
+  --step--1: .8rem;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.5625rem;
+  --step-3: 1.953rem;
+  --step-4: clamp(2.1rem, 1.4rem + 3vw, 3.4rem);
+
+  --radius-panel: 16px;
+  --radius-control: 10px;
+  --space: clamp(16px, 2vw, 24px);
+  --shell: 1200px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}

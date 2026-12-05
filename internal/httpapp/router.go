@@ -9,10 +9,20 @@ import (
 	"time"
 )
 
+// The built app loads only same-origin scripts and fonts. Inline styles are
+// allowed for the CSS custom properties that drive the case animation.
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+	"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error) http.Handler {
 	files := http.FileServerFS(assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("X-Content-Type-Options", "nosniff")
+		header := w.Header()
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		header.Set("X-Frame-Options", "DENY")
+		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		header.Set("Content-Security-Policy", contentSecurityPolicy)
 		switch {
 		case r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/"):
 			w.Header().Set("Cache-Control", "no-store")
@@ -30,7 +40,7 @@ func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error
 				return
 			}
 			fmt.Fprintln(w, "ok")
-		case r.URL.Path == "/" || r.URL.Path == "/builder" || r.URL.Path == "/profile" || r.URL.Path == "/signin":
+		case isClientRoute(r.URL.Path):
 			doc, err := fs.ReadFile(assets, "index.html")
 			if err != nil {
 				http.Error(w, "frontend unavailable", http.StatusServiceUnavailable)
@@ -50,4 +60,15 @@ func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error
 			files.ServeHTTP(w, r)
 		}
 	})
+}
+
+// isClientRoute lists the paths the single-page app renders. Anything else is
+// treated as a static asset so missing files return 404 instead of HTML.
+func isClientRoute(path string) bool {
+	switch path {
+	case "/", "/builder", "/profile", "/signin":
+		return true
+	}
+	token, ok := strings.CutPrefix(path, "/share/")
+	return ok && token != "" && !strings.Contains(token, "/")
 }

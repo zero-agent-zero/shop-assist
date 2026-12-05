@@ -23,6 +23,8 @@ func TestRouterSeparatesApplicationRoutesFromMissingResources(t *testing.T) {
 		contains string
 	}{
 		{"/builder", "text/html", 200, "Shop Assist"},
+		{"/share/abc", "text/html", 200, "Shop Assist"},
+		{"/share/abc/extra", "text/html", 404, ""},
 		{"/api/no-such-route", "text/html", 404, ""},
 		{"/assets/missing.js", "text/html", 404, ""},
 		{"/missing.png", "text/html", 404, ""},

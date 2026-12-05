@@ -1,0 +1,350 @@
+{
+  "meta": {
+    "title": "Shop Assist — plan your PC one part at a time",
+    "description": "Pick PC parts in install order, check compatibility as you go, keep the total in tomans and share your build."
+  },
+  "brand": {
+    "name": "Shop Assist",
+    "home": "Shop Assist home"
+  },
+  "nav": {
+    "main": "Main navigation",
+    "skip": "Skip to content",
+    "home": "Home",
+    "builder": "PC builder",
+    "builds": "My builds",
+    "signIn": "Sign in",
+    "language": "Language"
+  },
+  "lang": {
+    "fa": "فارسی",
+    "en": "English",
+    "faShort": "فا",
+    "enShort": "EN"
+  },
+  "footer": {
+    "tagline": "A shopping assistant for people who build their own PCs.",
+    "builder": "Open the builder",
+    "checks": "What we check",
+    "mcp": "Use from your AI assistant",
+    "disclaimer": "Compatibility covers the five rules listed on this site. Confirm details on the manufacturer page before you buy."
+  },
+  "common": {
+    "toman": "{{amount}} tomans",
+    "tomanUnit": "tomans",
+    "watts": "{{value}} W",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "cancel": "Cancel",
+    "close": "Close",
+    "optional": "Optional",
+    "back": "Back",
+    "next": "Next",
+    "unknown": "Unknown",
+    "manufacturerSpec": "Manufacturer specs",
+    "opensNewTab": "(opens in a new tab)"
+  },
+  "categories": {
+    "case": {
+      "name": "Case",
+      "tag": "CASE",
+      "prompt": "Choose a case",
+      "hint": "The case decides which motherboard sizes fit."
+    },
+    "motherboard": {
+      "name": "Motherboard",
+      "tag": "MB",
+      "prompt": "Choose a motherboard",
+      "hint": "Its socket and memory slots set the rules for the CPU and RAM."
+    },
+    "cpu": {
+      "name": "Processor",
+      "tag": "CPU",
+      "prompt": "Choose a processor",
+      "hint": "Must use the same socket as the motherboard."
+    },
+    "cooler": {
+      "name": "CPU cooler",
+      "tag": "COOL",
+      "prompt": "Choose a CPU cooler",
+      "hint": "Skip this if your processor comes with a boxed cooler."
+    },
+    "memory": {
+      "name": "Memory",
+      "tag": "RAM",
+      "prompt": "Choose memory",
+      "hint": "DDR4 and DDR5 are not interchangeable — match the motherboard."
+    },
+    "storage": {
+      "name": "Storage",
+      "tag": "SSD",
+      "prompt": "Choose storage",
+      "hint": "An NVMe SSD is the fastest way to boot and load games."
+    },
+    "graphics": {
+      "name": "Graphics card",
+      "tag": "GPU",
+      "prompt": "Choose a graphics card",
+      "hint": "Skip this only if your processor has integrated graphics."
+    },
+    "power": {
+      "name": "Power supply",
+      "tag": "PSU",
+      "prompt": "Choose a power supply",
+      "hint": "We compare its wattage with your CPU and graphics card."
+    }
+  },
+  "specs": {
+    "socket": "Socket",
+    "memory": "Memory",
+    "formFactor": "Size",
+    "formFactors": "Fits boards",
+    "sockets": "Sockets",
+    "powerWatts": "Peak power",
+    "wattage": "Wattage",
+    "socketPlaceholder": "e.g. AM5",
+    "listPlaceholder": "e.g. ATX, MATX",
+    "socketsPlaceholder": "e.g. AM5, LGA1700",
+    "wattsPlaceholder": "e.g. 120"
+  },
+  "status": {
+    "match": "Compatible",
+    "warning": "Little headroom",
+    "mismatch": "Conflict",
+    "insufficient": "Waiting for parts"
+  },
+  "checks": {
+    "title": "Compatibility",
+    "allClear": "No conflicts so far.",
+    "conflicts_one": "{{count}} conflict to fix",
+    "conflicts_other": "{{count}} conflicts to fix",
+    "cpu_socket": {
+      "name": "CPU socket",
+      "about": "The processor has to sit in the motherboard's socket.",
+      "detail": "CPU {{actual}} · board {{expected}}"
+    },
+    "memory_generation": {
+      "name": "Memory generation",
+      "about": "RAM must be the generation the motherboard slots accept.",
+      "detail": "RAM {{actual}} · board {{expected}}"
+    },
+    "case_form_factor": {
+      "name": "Case size",
+      "about": "The case must accept the motherboard's size.",
+      "detail": "Board {{actual}} · case fits {{expected}}"
+    },
+    "cooler_socket": {
+      "name": "Cooler mount",
+      "about": "The cooler needs a mounting kit for your CPU socket.",
+      "detail": "Socket {{actual}} · cooler fits {{expected}}"
+    },
+    "power_supply": {
+      "name": "Power supply",
+      "about": "Wattage should cover the estimated draw with about 30% headroom.",
+      "detail": "Draw {{actual}} · supply {{expected}}"
+    }
+  },
+  "landing": {
+    "heroTitle": "Plan your PC one part at a time",
+    "heroBody": "Pick parts in the order they go into the case. Each one is checked against the rest of your build, and the total stays in tomans.",
+    "heroCta": "Start building",
+    "heroSecondary": "Start from a ready build",
+    "heroCaseLabel": "A PC case assembling itself, part by part",
+    "proof": "{{parts}} curated parts · {{rules}} compatibility rules · free, no sign-up to start",
+    "stepsTitle": "How it works",
+    "step1Title": "Pick a starting point",
+    "step1Body": "Begin with an empty case, or load a ready build and change what you like.",
+    "step2Title": "Add parts in install order",
+    "step2Body": "Case, motherboard, processor and onward. Every option shows whether it fits before you choose it.",
+    "step3Title": "Save, share, shop",
+    "step3Body": "Set a budget, name your build and send a read-only link to a friend or a shop.",
+    "presetsTitle": "Ready builds",
+    "presetsBody": "Every ready build passes all five checks. Use one as-is or as a starting point.",
+    "presetUse": "Use this build",
+    "presetPower": "Draws about {{value}}",
+    "checksTitle": "What we check",
+    "checksBody": "Five rules that catch the most common build mistakes. We tell you when we don't have enough data instead of guessing.",
+    "mcpTitle": "Use Shop Assist from your AI assistant",
+    "mcpBody": "Shop Assist includes an MCP server. Connect it to Claude Desktop or another MCP client and ask it to search parts or check a build — it runs on your own computer.",
+    "mcpCta": "Read the setup guide",
+    "finalTitle": "Your next PC starts with the case",
+    "finalBody": "No account needed to build. Sign in with your mobile number only when you want to save."
+  },
+  "presets": {
+    "starter": {
+      "name": "Starter 1080p",
+      "use": "Esports and 1080p gaming on a tight budget"
+    },
+    "compact": {
+      "name": "Compact Intel",
+      "use": "A small Micro-ATX tower for a desk or a dorm"
+    },
+    "gaming": {
+      "name": "1440p Gaming",
+      "use": "High settings at 1440p with room to upgrade"
+    },
+    "enthusiast": {
+      "name": "Enthusiast",
+      "use": "The fastest gaming CPU here with a 16 GB graphics card"
+    }
+  },
+  "builder": {
+    "title": "Build your PC",
+    "stepsLabel": "Assembly steps",
+    "stepOf": "Step {{current}} of {{total}}",
+    "reviewStep": "Review & save",
+    "reviewTag": "DONE",
+    "startTitle": "How do you want to start?",
+    "startEmpty": "Start with an empty case",
+    "startPreset": "Load a ready build",
+    "presetApplied": "{{name}} is loaded. Change any part you like.",
+    "draftRestored": "Your unsaved build is back where you left it.",
+    "clear": "Clear build",
+    "clearConfirm": "Remove every part?",
+    "clearYes": "Yes, clear",
+    "cleared": "Build cleared.",
+    "search": "Search by brand or model",
+    "noResults": "Nothing matches “{{query}}”. Try another word, or add the part yourself.",
+    "fit": {
+      "match": "Fits your build",
+      "warning": "Fits, little headroom",
+      "mismatch": "Conflicts with your build",
+      "insufficient": "Not enough data to check"
+    },
+    "choose": "Choose",
+    "change": "Change",
+    "selected": "Selected",
+    "remove": "Remove",
+    "skip": "Skip for now",
+    "continue": "Continue",
+    "toReview": "Review build",
+    "custom": {
+      "toggle": "Not in the list? Add it yourself",
+      "title": "Add your own part",
+      "name": "Part name",
+      "namePlaceholder": "Brand and model",
+      "add": "Add part",
+      "update": "Update part",
+      "byYou": "Specs entered by you"
+    },
+    "price": {
+      "label": "Price",
+      "hint": "Whole tomans. Leave empty if you don't know yet.",
+      "invalid": "Enter a whole number up to one trillion.",
+      "updated": "Price saved {{date}}"
+    },
+    "caseLabel": "{{count}} of {{total}} parts installed",
+    "caseComplete": "All parts installed",
+    "editPart": "Change {{name}}",
+    "emptySlot": "{{name}}: empty slot"
+  },
+  "summary": {
+    "title": "Your build",
+    "progress": "{{count}} of {{total}} parts",
+    "total": "Total",
+    "missingPrices_one": "{{count}} part has no price yet",
+    "missingPrices_other": "{{count}} parts have no price yet",
+    "budget": "Budget",
+    "budgetPlaceholder": "Optional",
+    "budgetLeft": "{{amount}} left",
+    "budgetOver": "{{amount}} over budget",
+    "power": "Estimated draw",
+    "powerRecommended": "Recommended supply: {{value}} or more",
+    "powerUnknown": "Choose a processor and graphics card to estimate power.",
+    "name": "Build name",
+    "namePlaceholder": "e.g. Living-room gaming PC",
+    "nameRequired": "Give your build a name to save it.",
+    "fixInputs": "Check the part names and prices marked in red.",
+    "save": "Save build",
+    "saving": "Saving…",
+    "saved": "Build saved.",
+    "signInToSave": "Sign in to save",
+    "guestNote": "Your build stays in this browser until you sign in and save it.",
+    "copyList": "Copy parts list",
+    "copiedList": "Parts list copied.",
+    "share": "Share link",
+    "shareCreate": "Create share link",
+    "shareCopy": "Copy link",
+    "shareCopied": "Link copied.",
+    "shareRevoke": "Turn off link",
+    "shareRevoked": "Share link turned off.",
+    "shareSaveFirst": "Save the build to share it.",
+    "shareNote": "Anyone with the link can view this build. They can't change it or see your number.",
+    "complete": "Every part is in. Review the checks and save.",
+    "listHeader": "{{name}} — Shop Assist",
+    "unnamed": "Untitled build",
+    "reauthTitle": "Sign in again to save",
+    "reauthBody": "Your session ended. Sign in with the same number and your changes will still be here.",
+    "reauthDone": "Signed in. Your changes are ready to save."
+  },
+  "signin": {
+    "title": "Sign in with your mobile",
+    "intro": "New here or coming back, it's the same step. We text you a code — no password needed.",
+    "phone": "Mobile number",
+    "phonePlaceholder": "0912 123 4567",
+    "getCode": "Text me a code",
+    "codeSent": "Enter the 6-digit code sent to {{phone}}.",
+    "code": "Verification code",
+    "verify": "Verify and sign in",
+    "working": "Working…",
+    "changeNumber": "Use a different number",
+    "resend": "Send a new code",
+    "resendIn": "New code in {{seconds}} s",
+    "stagingCode": "Test environment code:",
+    "privacy": "We use your number only to sign you in. Your builds are private unless you share them."
+  },
+  "profile": {
+    "title": "My builds",
+    "signedInAs": "Signed in as {{phone}}",
+    "signOut": "Sign out",
+    "newBuild": "New build",
+    "loading": "Loading your builds…",
+    "emptyTitle": "No saved builds yet",
+    "emptyBody": "Start in the builder. When you save, your build appears here.",
+    "emptyCta": "Open the builder",
+    "guestTitle": "Sign in to see your builds",
+    "guestBody": "Saved builds are private to your account.",
+    "guestCta": "Sign in",
+    "parts": "{{count}}/{{total}} parts",
+    "shared": "Shared",
+    "updated": "Updated {{date}}",
+    "noPrice_one": "{{count}} without price",
+    "noPrice_other": "{{count}} without price",
+    "overBudget": "Over budget",
+    "open": "Open",
+    "duplicate": "Duplicate",
+    "duplicateName": "{{name}} (copy)",
+    "duplicated": "Copy created.",
+    "delete": "Delete",
+    "deleteConfirm": "Delete for good",
+    "deleted": "Build deleted."
+  },
+  "share": {
+    "title": "Shared build",
+    "note": "This is a read-only copy. Prices are what the owner entered.",
+    "useThis": "Build from this",
+    "notFoundTitle": "This link doesn't work",
+    "notFoundBody": "The owner may have turned it off. Ask them for a new link, or start your own build.",
+    "notFoundCta": "Open the builder"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "The address may be mistyped. Everything starts from the builder.",
+    "cta": "Go home"
+  },
+  "errors": {
+    "invalid_phone": "Enter an Iranian mobile number, like 0912 123 4567.",
+    "invalid_code": "That code is wrong or expired. Check it, or ask for a new one.",
+    "rate_limited": "Too many tries. Wait a minute, then try again.",
+    "delivery_unavailable": "We couldn't send the text right now. Try again in a few minutes.",
+    "sign_in_required": "Sign in to do this.",
+    "invalid_origin": "This request didn't come from the Shop Assist site. Reload the page.",
+    "invalid_build_name": "Use a build name of up to 100 characters.",
+    "invalid_budget": "Enter a budget between zero and one trillion tomans.",
+    "invalid_selections": "Check the part details and prices.",
+    "invalid_catalog_part": "That part isn't in the catalog for this category.",
+    "build_not_found": "This build doesn't exist or isn't yours.",
+    "internal_error": "Something failed on our side. Try again.",
+    "network": "Can't reach Shop Assist. Check your connection and try again."
+  }
+}

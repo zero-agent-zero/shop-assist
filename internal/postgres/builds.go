@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -39,7 +40,8 @@ func (s *Store) Catalog(ctx context.Context) ([]catalog.Part, error) {
 func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.id,b.name,b.updated_at,coalesce(sum(s.price_tomans),0)::bigint,
-		       count(s.category) FILTER (WHERE s.price_tomans IS NULL)
+		       count(s.category) FILTER (WHERE s.price_tomans IS NULL),
+		       b.budget_tomans,count(s.category),b.share_token IS NOT NULL
 		FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
 		WHERE b.owner_id=$1 GROUP BY b.id ORDER BY b.updated_at DESC,b.id
 	`, owner)
@@ -50,7 +52,8 @@ func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary,
 	result := make([]builder.Summary, 0)
 	for rows.Next() {
 		var build builder.Summary
-		if err := rows.Scan(&build.ID, &build.Name, &build.UpdatedAt, &build.TotalTomans, &build.MissingPrices); err != nil {
+		if err := rows.Scan(&build.ID, &build.Name, &build.UpdatedAt, &build.TotalTomans, &build.MissingPrices,
+			&build.BudgetTomans, &build.PartCount, &build.Shared); err != nil {
 			return nil, err
 		}
 		result = append(result, build)
@@ -67,27 +70,69 @@ func (s *Store) GetBuild(ctx context.Context, owner int64, id string) (builder.B
 }
 
 func readBuild(ctx context.Context, db querier, owner int64, id string) (builder.Build, error) {
+	return scanBuild(db.QueryRow(ctx, buildQuery+" WHERE b.owner_id=$1 AND b.id=$2 GROUP BY b.id", owner, id))
+}
+
+const buildQuery = `
+	SELECT b.id,b.name,b.updated_at,b.budget_tomans,coalesce(b.share_token,''),
+	       coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+	           'category',s.category,'catalogId',s.catalog_id,'customName',s.custom_name,
+	           'specs',coalesce(c.specs,s.specs),'priceTomans',s.price_tomans,
+	           'priceUpdatedAt',s.price_updated_at
+	       )) ORDER BY s.category) FILTER (WHERE s.category IS NOT NULL),'[]'::jsonb)
+	FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
+	LEFT JOIN catalog_parts c ON c.id=s.catalog_id`
+
+func scanBuild(row pgx.Row) (builder.Build, error) {
 	var build builder.Build
-	err := db.QueryRow(ctx, `
-		SELECT b.id,b.name,b.updated_at,
-		       coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-		           'category',s.category,'catalogId',s.catalog_id,'customName',s.custom_name,
-		           'specs',coalesce(c.specs,s.specs),'priceTomans',s.price_tomans,
-		           'priceUpdatedAt',s.price_updated_at
-		       )) ORDER BY s.category) FILTER (WHERE s.category IS NOT NULL),'[]'::jsonb)
-		FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
-		LEFT JOIN catalog_parts c ON c.id=s.catalog_id
-		WHERE b.owner_id=$1 AND b.id=$2 GROUP BY b.id
-	`, owner, id).Scan(&build.ID, &build.Name, &build.UpdatedAt, &build.Selections)
+	err := row.Scan(&build.ID, &build.Name, &build.UpdatedAt, &build.BudgetTomans, &build.ShareToken, &build.Selections)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return build, ErrBuildNotFound
 	}
 	if err != nil {
 		return build, err
 	}
-	build.TotalTomans, build.MissingPrices = builder.TotalTomans(build.Selections)
-	build.Checks = builder.CheckCompatibility(build.Selections)
+	for i := range build.Selections {
+		// Normalize stored specs so older rows use the current spellings.
+		build.Selections[i].Specs = builder.NormalizeSpecs(build.Selections[i].Specs)
+	}
+	review := builder.ReviewSelections(build.Selections)
+	build.TotalTomans, build.MissingPrices = review.TotalTomans, review.MissingPrices
+	build.Checks, build.Power = review.Checks, review.Power
+	build.PartCount = len(build.Selections)
+	build.Shared = build.ShareToken != ""
 	return build, nil
+}
+
+// SharedBuild reads a build by its public share token.
+func (s *Store) SharedBuild(ctx context.Context, token string) (builder.Build, error) {
+	return scanBuild(s.pool.QueryRow(ctx, buildQuery+" WHERE b.share_token=$1 GROUP BY b.id", token))
+}
+
+// ShareBuild returns the build's share token, creating one when absent.
+func (s *Store) ShareBuild(ctx context.Context, owner int64, id string) (string, error) {
+	var random [18]byte
+	rand.Read(random[:])
+	var token string
+	err := s.pool.QueryRow(ctx, `
+		UPDATE builds SET share_token=coalesce(share_token,$3) WHERE owner_id=$1 AND id=$2 RETURNING share_token
+	`, owner, id, base64.RawURLEncoding.EncodeToString(random[:])).Scan(&token)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrBuildNotFound
+	}
+	return token, err
+}
+
+// UnshareBuild revokes the share link; a later share issues a new token.
+func (s *Store) UnshareBuild(ctx context.Context, owner int64, id string) error {
+	tag, err := s.pool.Exec(ctx, "UPDATE builds SET share_token=NULL WHERE owner_id=$1 AND id=$2", owner, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrBuildNotFound
+	}
+	return nil
 }
 
 func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input builder.BuildInput) (builder.Build, error) {
@@ -101,8 +146,8 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 		var random [16]byte
 		rand.Read(random[:])
 		id = hex.EncodeToString(random[:])
-		_, err = tx.Exec(ctx, "INSERT INTO builds(id,owner_id,name,updated_at) VALUES($1,$2,$3,clock_timestamp())",
-			id, owner, input.Name)
+		_, err = tx.Exec(ctx, "INSERT INTO builds(id,owner_id,name,budget_tomans,updated_at) VALUES($1,$2,$3,$4,clock_timestamp())",
+			id, owner, input.Name, input.BudgetTomans)
 		if err != nil {
 			return builder.Build{}, err
 		}
@@ -116,7 +161,7 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 		if err != nil {
 			return builder.Build{}, err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE builds SET name=$3, updated_at=clock_timestamp() WHERE owner_id=$1 AND id=$2", owner, id, input.Name); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE builds SET name=$3, budget_tomans=$4, updated_at=clock_timestamp() WHERE owner_id=$1 AND id=$2", owner, id, input.Name, input.BudgetTomans); err != nil {
 			return builder.Build{}, err
 		}
 	}

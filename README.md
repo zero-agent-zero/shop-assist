@@ -1,34 +1,75 @@
 # Shop Assist
 
-شاپ اسیست ابزار فارسی اسمبل کامپیوتر است. می‌توانید قطعات را از کاتالوگ انتخاب کنید یا دستی وارد کنید، سوکت و نسل رم را بررسی کنید و جمع قیمت را به تومان ببینید. ساخت پیش‌نویس برای مهمان باز است. ورود با موبایل امکان ذخیره، بازکردن، ویرایش و حذف بیلدهای خصوصی را فراهم می‌کند.
+Shop Assist is a shopping assistant for people who build their own PCs. A visitor picks parts in the order they go into the case. Each choice is checked against the rest of the build, and the total stays visible in tomans. Signing in with an Iranian mobile number is needed only to save, and saved builds can be shared as read-only links. The interface is bilingual, Persian (RTL) by default and English (LTR), and the same engine is available to AI assistants through an MCP server.
 
-## اجرا در محیط آزمایشی
+> شاپ اسیست دستیار خرید برای اسمبل کامپیوتر است. قطعه‌ها به ترتیب نصب انتخاب می‌شوند، سازگاری هر قطعه همان لحظه بررسی می‌شود و جمع هزینه به تومان نمایش داده می‌شود. رابط کاربری فارسی و انگلیسی است و همین موتور از طریق سرور MCP در دسترس دستیارهای هوش مصنوعی قرار دارد.
 
-به Docker و Docker Compose نیاز دارید. از `.env.example` یک کپی به نام `.env` بگیرید. گذرواژهٔ PostgreSQL را در `POSTGRES_PASSWORD` و `DATABASE_URL` یکسان تنظیم کنید. برای هرکدام از گذرواژه و `OTP_SECRET` می‌توانید جداگانه `openssl rand -hex 32` اجرا کنید.
+## What's in the box
+
+- **Landing page** with ready builds, an explanation of the checks, and a direct route into the builder.
+- **Step-by-step builder**: case → motherboard → CPU → cooler → memory → storage → graphics → power supply → review. An animated SVG case fills in as parts are chosen, and conflicting parts pulse red. Every option shows whether it fits before you pick it.
+- **Five compatibility rules**: CPU socket, memory generation, case/motherboard size, cooler mount and power supply headroom. When data is missing, the result says so instead of guessing.
+- **Budget and power**: an optional budget with a progress bar, plus a power estimate with a recommended PSU size.
+- **Custom parts** with optional specs, so off-catalog parts still take part in the checks.
+- **Accounts**: passwordless OTP sign-in by SMS, private saved builds, duplicate and delete, read-only share links that can be revoked, and a copy-to-clipboard parts list.
+- **MCP server** over stdio or HTTP. See [docs/mcp.md](docs/mcp.md).
+
+## Architecture
+
+| Part | Location |
+| --- | --- |
+| Go HTTP server, embedded frontend, API under `/api` | `cmd/shop-assist`, `internal/httpapp` |
+| Compatibility rules, power estimate, part suggestions | `internal/builder`, `internal/catalog` |
+| Curated catalog and ready builds (versioned seed) | `internal/catalog/seed.json`, `presets.json` |
+| PostgreSQL storage and migrations | `internal/postgres` |
+| MCP server (stdio and Streamable HTTP) | `internal/mcp` |
+| React + TypeScript frontend | `web/src` |
+| Locale files (all UI text) | `web/src/i18n/locales/{fa,en}.json` |
+
+The frontend contains no hard-coded UI text. `npm run check:i18n` fails the build if a key is missing in either locale, if code uses an unknown key, or if Persian text appears in source files. Translation keys are typed, so `tsc` rejects a misspelled key.
+
+## Run locally
+
+Requirements: Go 1.26, Node.js 24, Docker.
+
+### Everything in Docker
 
 ```sh
-docker compose build app
-docker compose run --rm app migrate
-docker compose up -d --wait
+cp .env.example .env          # then set POSTGRES_PASSWORD (in both places) and OTP_SECRET
+make up                       # build, migrate, start
+open http://127.0.0.1:3000
 ```
 
-با تنظیم نمونه، برنامه روی پورت ۳۰۰۰ فعال می‌شود. در استیجینگ محدود، کد تأیید روی صفحهٔ ورود نمایش داده می‌شود. استقرار عملیاتی به اتصال پنل پیامک ایران و آزمون دریافت واقعی کد نیاز دارد. [برنامه در localhost](http://127.0.0.1:3000)
+In this staging mode the verification code appears on the sign-in screen, so no SMS provider is needed.
 
-## توسعه و آزمون
-
-Go 1.26 و Node.js 24 برای توسعهٔ محلی استفاده می‌شوند. اسکریپت ساخت ابتدا TypeScript را بررسی می‌کند. خروجی React داخل باینری Go تعبیه می‌شود.
+### Hot-reload development
 
 ```sh
-npm ci --prefix web
-npm run build --prefix web
-go test ./...
+make install                  # npm ci
+make dev-api                  # PostgreSQL in Docker + Go API on :3000
+make dev-web                  # Vite on http://127.0.0.1:5173 (proxies /api and /mcp)
 ```
 
-آزمون‌های PostgreSQL را با `TEST_DATABASE_URL` روی یک دیتابیس آزمایشی با مجوز ایجاد schema اجرا کنید. پس از بالا آوردن استیجینگ، برای آزمون مرورگر Chromium را نصب کنید و تست‌ها را اجرا کنید.
+### MCP server
 
 ```sh
-(cd web && npx playwright install chromium)
-npm run test:e2e --prefix web
+make mcp                      # stdio, no database needed
 ```
 
-[راهنمای استقرار و بازیابی](docs/deployment.md) · [سند طراحی](docs/superpowers/specs/2026-12-04-shop-assist-design.md) · [پلن انتشار اول](docs/superpowers/plans/2026-12-04-shop-assist.md)
+Set `MCP_HTTP=true` to also serve `http://127.0.0.1:3000/mcp`. Client setup for Claude Desktop and Claude Code is in [docs/mcp.md](docs/mcp.md).
+
+## Tests
+
+```sh
+make test                     # Go unit tests, i18n check, TypeScript
+TEST_DATABASE_URL=postgres://… go test ./...   # adds PostgreSQL integration tests
+make test-e2e                 # Playwright against a running staging app on :3000
+```
+
+The browser tests cover both locales at 390, 768 and 1440 px, conflict highlighting, the guest → sign-in → save → share flow, and editing a saved build after its session expires.
+
+## Deploy
+
+See [docs/deployment.md](docs/deployment.md) for production settings, TLS, backups and rollback. Production refuses to start without an SMS adapter and refuses `EXPOSE_OTP=true`.
+
+[Design document](docs/superpowers/specs/2026-12-04-shop-assist-design.md) · [First-release plan](docs/superpowers/plans/2026-12-04-shop-assist.md)

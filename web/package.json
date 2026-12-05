@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm run typecheck && vite build",
+    "dev": "vite",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "typecheck": "tsc --noEmit",
+    "build": "npm run check:i18n && npm run typecheck && vite build",
     "test:e2e": "playwright test"
   },
   "dependencies": {

@@ -1,0 +1,64 @@
+import { CheckList } from '../../components/Checks'
+import { useI18n } from '../../i18n'
+import type { Review } from '../../lib/api'
+import { amountValue } from '../../lib/draft'
+import { AmountField } from './fields'
+
+/** Running total, budget, power and compatibility. Shown beside every step. */
+export function Summary({ review, reviewError, budget, onBudget, partCount, totalParts, psuWattage }: {
+  review?: Review
+  reviewError: string
+  budget: string
+  onBudget: (value: string) => void
+  partCount: number
+  totalParts: number
+  psuWattage?: number
+}) {
+  const { t, tp, formatToman, formatWatts } = useI18n()
+  const budgetValue = amountValue(budget)
+  const total = review?.totalTomans ?? 0
+  const hasBudget = typeof budgetValue === 'number' && !Number.isNaN(budgetValue) && budgetValue > 0
+  const used = hasBudget ? Math.min(total / budgetValue, 1) : 0
+  const over = hasBudget && total > budgetValue
+  const power = review?.power
+  const powerScale = Math.max(psuWattage ?? 0, power?.recommendedWatts ?? 0, 1)
+
+  return <div className="summary">
+    <div className="summary-total" aria-live="polite">
+      <span className="summary-label">{t('summary.total')}</span>
+      <strong className="money">{review && review.missingPrices < partCount ? formatToman(total) : '—'}</strong>
+      <span className="summary-sub">
+        {t('summary.progress', { count: partCount, total: totalParts })}
+        {review && review.missingPrices > 0 && <> · {tp('summary.missingPrices', review.missingPrices)}</>}
+      </span>
+    </div>
+
+    <div className="summary-block">
+      <AmountField label={t('summary.budget')} placeholder={t('summary.budgetPlaceholder')} value={budget} onChange={onBudget} id="build-budget" />
+      {hasBudget && <>
+        <div className={'meter' + (over ? ' is-over' : '')} role="presentation"><i style={{ inlineSize: used * 100 + '%' }} /></div>
+        <p className={'meter-caption' + (over ? ' is-over' : '')}>
+          {over ? t('summary.budgetOver', { amount: formatToman(total - budgetValue) }) : t('summary.budgetLeft', { amount: formatToman(budgetValue - total) })}
+        </p>
+      </>}
+    </div>
+
+    <div className="summary-block">
+      <span className="summary-label">{t('summary.power')}</span>
+      {power ? <>
+        <strong className="power-value">{formatWatts(power.estimatedWatts)}</strong>
+        <div className="meter power-meter" role="presentation">
+          <i style={{ inlineSize: Math.min(power.estimatedWatts / powerScale, 1) * 100 + '%' }} />
+          {psuWattage ? <b style={{ insetInlineStart: Math.min(psuWattage / powerScale, 1) * 100 + '%' }} /> : null}
+        </div>
+        <p className="meter-caption">{t('summary.powerRecommended', { value: formatWatts(power.recommendedWatts) })}</p>
+      </> : <p className="meter-caption">{t('summary.powerUnknown')}</p>}
+    </div>
+
+    <div className="summary-block">
+      <span className="summary-label">{t('checks.title')}</span>
+      {reviewError && <p className="field-error" role="alert">{reviewError}</p>}
+      {review ? <CheckList checks={review.checks} /> : !reviewError && <p className="meter-caption">{t('common.loading')}</p>}
+    </div>
+  </div>
+}

@@ -20,7 +20,12 @@ type builds struct {
 func RegisterBuilds(mux *http.ServeMux, db *postgres.Store, service *auth.Service, origin string, secure bool) {
 	b := &builds{accounts: defaultAccounts(service, origin, secure), db: db}
 	mux.HandleFunc("GET /api/catalog", b.catalog)
+	mux.HandleFunc("GET /api/presets", b.presets)
 	mux.HandleFunc("POST /api/compatibility", b.mutation(b.compatibility))
+	mux.HandleFunc("POST /api/suggestions", b.mutation(b.suggestions))
+	mux.HandleFunc("GET /api/shared/{token}", b.shared)
+	mux.HandleFunc("POST /api/builds/{id}/share", b.mutation(b.owned(b.share)))
+	mux.HandleFunc("DELETE /api/builds/{id}/share", b.mutation(b.owned(b.unshare)))
 	mux.HandleFunc("GET /api/builds", b.owned(b.list))
 	mux.HandleFunc("POST /api/builds", b.mutation(b.owned(b.save)))
 	mux.HandleFunc("GET /api/builds/{id}", b.owned(b.get))
@@ -59,12 +64,84 @@ func (b *builds) compatibility(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	total, missing := builder.TotalTomans(selections)
-	sendJSON(w, http.StatusOK, struct {
-		Checks        []builder.Check `json:"checks"`
-		TotalTomans   int64           `json:"totalTomans"`
-		MissingPrices int             `json:"missingPrices"`
-	}{builder.CheckCompatibility(selections), total, missing})
+	sendJSON(w, http.StatusOK, builder.ReviewSelections(selections))
+}
+
+func (b *builds) suggestions(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Category   builder.Category         `json:"category"`
+		Selections []builder.SelectionInput `json:"selections"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	if !builder.ValidCategory(input.Category) {
+		apiError(w, http.StatusBadRequest, "invalid_selections")
+		return
+	}
+	selections, ok := b.resolve(w, r, input.Selections)
+	if !ok {
+		return
+	}
+	parts, err := b.db.Catalog(r.Context())
+	if err != nil {
+		buildError(w, err)
+		return
+	}
+	sendJSON(w, http.StatusOK, catalog.Suggest(parts, input.Category, selections))
+}
+
+func (b *builds) presets(w http.ResponseWriter, r *http.Request) {
+	parts, err := b.db.Catalog(r.Context())
+	if err != nil {
+		buildError(w, err)
+		return
+	}
+	presets, err := catalog.Presets(parts)
+	if err != nil {
+		buildError(w, err)
+		return
+	}
+	type presetView struct {
+		catalog.Preset
+		Review builder.Review `json:"review"`
+	}
+	views := make([]presetView, 0, len(presets))
+	for _, preset := range presets {
+		views = append(views, presetView{preset, builder.ReviewSelections(preset.Selections(parts))})
+	}
+	sendJSON(w, http.StatusOK, views)
+}
+
+func (b *builds) shared(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	if len(token) != 24 {
+		apiError(w, http.StatusNotFound, "build_not_found")
+		return
+	}
+	result, err := b.db.SharedBuild(r.Context(), token)
+	if err != nil {
+		buildError(w, err)
+		return
+	}
+	sendJSON(w, http.StatusOK, result.Public())
+}
+
+func (b *builds) share(w http.ResponseWriter, r *http.Request, owner int64) {
+	token, err := b.db.ShareBuild(r.Context(), owner, r.PathValue("id"))
+	if err != nil {
+		buildError(w, err)
+		return
+	}
+	sendJSON(w, http.StatusOK, map[string]string{"shareToken": token})
+}
+
+func (b *builds) unshare(w http.ResponseWriter, r *http.Request, owner int64) {
+	if err := b.db.UnshareBuild(r.Context(), owner, r.PathValue("id")); err != nil {
+		buildError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (b *builds) list(w http.ResponseWriter, r *http.Request, owner int64) {
@@ -100,6 +177,10 @@ func (b *builds) save(w http.ResponseWriter, r *http.Request, owner int64) {
 	input.Name = strings.TrimSpace(input.Name)
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 {
 		apiError(w, http.StatusBadRequest, "invalid_build_name")
+		return
+	}
+	if input.BudgetTomans != nil && (*input.BudgetTomans < 0 || *input.BudgetTomans > builder.MaxPriceTomans) {
+		apiError(w, http.StatusBadRequest, "invalid_budget")
 		return
 	}
 	if _, ok := b.resolve(w, r, input.Selections); !ok {

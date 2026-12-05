@@ -1,9 +1,33 @@
 [
-  {"id":"amd-ryzen-5-7600","category":"cpu","manufacturer":"AMD","model":"Ryzen 5 7600","sourceUrl":"https://www.amd.com/en/products/processors/desktops/ryzen/7000-series/amd-ryzen-5-7600.html","specs":{"socket":"AM5"}},
-  {"id":"asrock-b650m-pro-rs","category":"motherboard","manufacturer":"ASRock","model":"B650M Pro RS","sourceUrl":"https://www.asrock.com/mb/AMD/B650M%20Pro%20RS/index.asp#Specification","specs":{"socket":"AM5","memory":"DDR5"}},
+  {"id":"fractal-pop-air-rgb-black-tg","category":"case","manufacturer":"Fractal Design","model":"Pop Air RGB Black TG Clear Tint","sourceUrl":"https://www.fractal-design.com/products/cases/pop-series/pop-air/pop-air-rgb-black-tg-clear-tint/","specs":{"formFactors":["ATX","MATX","ITX"]}},
+  {"id":"nzxt-h5-flow-2024","category":"case","manufacturer":"NZXT","model":"H5 Flow (2024)","sourceUrl":"https://nzxt.com/products/h5-flow","specs":{"formFactors":["EATX","ATX","MATX","ITX"]}},
+  {"id":"coolermaster-q300l","category":"case","manufacturer":"Cooler Master","model":"MasterBox Q300L MCB-Q300L-KANN-S00","sourceUrl":"https://www.coolermaster.com/en-global/products/masterbox-q300l/","specs":{"formFactors":["MATX","ITX"]}},
+
+  {"id":"asrock-b650m-pro-rs","category":"motherboard","manufacturer":"ASRock","model":"B650M Pro RS","sourceUrl":"https://www.asrock.com/mb/AMD/B650M%20Pro%20RS/index.asp#Specification","specs":{"socket":"AM5","memory":"DDR5","formFactor":"MATX"}},
+  {"id":"msi-mag-b650-tomahawk-wifi","category":"motherboard","manufacturer":"MSI","model":"MAG B650 TOMAHAWK WIFI","sourceUrl":"https://www.msi.com/Motherboard/MAG-B650-TOMAHAWK-WIFI/Specification","specs":{"socket":"AM5","memory":"DDR5","formFactor":"ATX"}},
+  {"id":"asus-prime-b760m-a-wifi-d4","category":"motherboard","manufacturer":"ASUS","model":"PRIME B760M-A WIFI D4","sourceUrl":"https://www.asus.com/motherboards-components/motherboards/prime/prime-b760m-a-wifi-d4/techspec/","specs":{"socket":"LGA1700","memory":"DDR4","formFactor":"MATX"}},
+  {"id":"msi-mag-b550-tomahawk-wifi","category":"motherboard","manufacturer":"MSI","model":"MAG B550 TOMAHAWK WIFI","sourceUrl":"https://www.msi.com/Motherboard/MAG-B550-TOMAHAWK-WIFI/Specification","specs":{"socket":"AM4","memory":"DDR4","formFactor":"ATX"}},
+
+  {"id":"amd-ryzen-5-5600","category":"cpu","manufacturer":"AMD","model":"Ryzen 5 5600","sourceUrl":"https://www.amd.com/en/support/downloads/drivers.html/processors/ryzen/ryzen-5000-series/amd-ryzen-5-5600.html","specs":{"socket":"AM4","powerWatts":88}},
+  {"id":"amd-ryzen-5-7600","category":"cpu","manufacturer":"AMD","model":"Ryzen 5 7600","sourceUrl":"https://www.amd.com/en/products/processors/desktops/ryzen/7000-series/amd-ryzen-5-7600.html","specs":{"socket":"AM5","powerWatts":88}},
+  {"id":"amd-ryzen-7-7800x3d","category":"cpu","manufacturer":"AMD","model":"Ryzen 7 7800X3D","sourceUrl":"https://www.amd.com/en/products/processors/desktops/ryzen/7000-series/amd-ryzen-7-7800x3d.html","specs":{"socket":"AM5","powerWatts":162}},
+  {"id":"intel-core-i5-14400f","category":"cpu","manufacturer":"Intel","model":"Core i5-14400F","sourceUrl":"https://www.intel.com/content/www/us/en/products/sku/236777/intel-core-i5-processor-14400f-20m-cache-up-to-4-70-ghz/specifications.html","specs":{"socket":"LGA1700","powerWatts":148}},
+
+  {"id":"deepcool-ak400","category":"cooler","manufacturer":"DeepCool","model":"AK400 (LGA1851/LGA1700/AM5 edition)","sourceUrl":"https://global.deepcool.com/products/Cooling/cpuaircoolers/AK400-Performance-CPU-Cooler-1851-1700-AM5/2024/15222.shtml","specs":{"sockets":["LGA1851","LGA1700","LGA1200","LGA1151","LGA1150","LGA1155","AM5","AM4"]}},
+  {"id":"noctua-nh-d15-g2","category":"cooler","manufacturer":"Noctua","model":"NH-D15 G2","sourceUrl":"https://noctua.at/en/nh-d15-g2","specs":{"sockets":["LGA1851","LGA1700","AM5","AM4"]}},
+
   {"id":"kingston-kf556c40bbk2-32","category":"memory","manufacturer":"Kingston","model":"FURY Beast KF556C40BBK2-32","sourceUrl":"https://www.kingston.com/datasheets/KF556C40BBK2-32.pdf","specs":{"memory":"DDR5"}},
-  {"id":"asus-dual-rtx4060-o8g","category":"graphics","manufacturer":"ASUS","model":"DUAL-RTX4060-O8G","sourceUrl":"https://www.asus.com/motherboards-components/graphics-cards/dual/dual-rtx4060-o8g/","specs":{}},
+  {"id":"gskill-f5-6000j3038f16gx2-tz5rk","category":"memory","manufacturer":"G.SKILL","model":"Trident Z5 RGB F5-6000J3038F16GX2-TZ5RK","sourceUrl":"https://www.gskill.com/product/165/390/1665020865/F5-6000J3038F16GX2-TZ5RK","specs":{"memory":"DDR5"}},
+  {"id":"corsair-cmk16gx4m2b3200c16","category":"memory","manufacturer":"Corsair","model":"VENGEANCE LPX CMK16GX4M2B3200C16","sourceUrl":"https://www.corsair.com/us/en/p/memory/cmk16gx4m2b3200c16/vengeance-lpx-16gb-2-x-8gb-ddr4-dram-3200mhz-c16-memory-kit-black-cmk16gx4m2b3200c16","specs":{"memory":"DDR4"}},
+
   {"id":"wd-black-sn850x","category":"storage","manufacturer":"Western Digital","model":"WD_BLACK SN850X 1TB No Heatsink (WDS100T2X0E)","sourceUrl":"https://documents.sandisk.com/content/dam/asset-library/en_us/assets/public/sandisk/product/internal-drives/wd-black-ssd/data-sheet-wd-black-sn850x-nvme-ssd.pdf#page=2","specs":{}},
-  {"id":"corsair-cp-9020262-na","category":"power","manufacturer":"Corsair","model":"RM750e CP-9020262-NA","sourceUrl":"https://www.corsair.com/us/en/p/psu/cp-9020262-na/rm750e-fully-modular-low-noise-atx-power-supply-cp-9020262-na","specs":{}},
-  {"id":"fractal-pop-air-rgb-black-tg","category":"case","manufacturer":"Fractal Design","model":"Pop Air RGB Black TG Clear Tint","sourceUrl":"https://www.fractal-design.com/products/cases/pop-series/pop-air/pop-air-rgb-black-tg-clear-tint/","specs":{}}
+  {"id":"samsung-990-pro-2tb","category":"storage","manufacturer":"Samsung","model":"990 PRO 2TB MZ-V9P2T0BW","sourceUrl":"https://www.samsung.com/us/computing/memory-storage/solid-state-drives/990-pro-pcie-4-0-nvme-ssd-2tb-mz-v9p2t0bw/","specs":{}},
+  {"id":"crucial-p3-plus-1tb","category":"storage","manufacturer":"Crucial","model":"P3 Plus 1TB CT1000P3PSSD8","sourceUrl":"https://www.crucial.com/ssd/p3-plus/ct1000p3pssd8","specs":{}},
+
+  {"id":"asus-dual-rtx4060-o8g","category":"graphics","manufacturer":"ASUS","model":"DUAL-RTX4060-O8G","sourceUrl":"https://www.asus.com/motherboards-components/graphics-cards/dual/dual-rtx4060-o8g/","specs":{"powerWatts":115}},
+  {"id":"nvidia-rtx-4070-super-fe","category":"graphics","manufacturer":"NVIDIA","model":"GeForce RTX 4070 SUPER Founders Edition","sourceUrl":"https://www.nvidia.com/en-us/geforce/graphics-cards/40-series/rtx-4070-family/","specs":{"powerWatts":220}},
+  {"id":"amd-radeon-rx-7800-xt","category":"graphics","manufacturer":"AMD","model":"Radeon RX 7800 XT","sourceUrl":"https://www.amd.com/en/products/graphics/desktops/radeon/7000-series/amd-radeon-rx-7800-xt.html","specs":{"powerWatts":263}},
+
+  {"id":"corsair-cp-9020262-na","category":"power","manufacturer":"Corsair","model":"RM750e CP-9020262-NA","sourceUrl":"https://www.corsair.com/us/en/p/psu/cp-9020262-na/rm750e-fully-modular-low-noise-atx-power-supply-cp-9020262-na","specs":{"wattage":750}},
+  {"id":"seasonic-focus-gx-850-atx3","category":"power","manufacturer":"Seasonic","model":"FOCUS GX-850 ATX 3 (2024)","sourceUrl":"https://seasonic.com/focus-gx-atx-3/","specs":{"wattage":850}}
 ]

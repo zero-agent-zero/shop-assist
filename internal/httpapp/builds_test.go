@@ -136,6 +136,32 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	if len(loaded.Selections) != 2 || loaded.Selections[0].CustomName != loaded.Name || loaded.Selections[1].CustomName != loaded.Name {
 		t.Fatalf("partial build after concurrent updates: %+v", loaded)
 	}
+	expectStatus(call("POST", path+"/share", "", other), 404)
+	shared := call("POST", path+"/share", "", owner)
+	expectStatus(shared, 200)
+	var link struct{ ShareToken string }
+	if err := json.Unmarshal(shared.Body.Bytes(), &link); err != nil || len(link.ShareToken) != 24 {
+		t.Fatalf("share response %s", shared.Body)
+	}
+	again := call("POST", path+"/share", "", owner)
+	if !strings.Contains(again.Body.String(), link.ShareToken) {
+		t.Fatal("sharing twice should keep the same link")
+	}
+	public := call("GET", "/api/shared/"+link.ShareToken, "", nil)
+	expectStatus(public, 200)
+	if strings.Contains(public.Body.String(), build.ID) || strings.Contains(public.Body.String(), "09120000001") || !strings.Contains(public.Body.String(), loaded.Name) {
+		t.Fatalf("public view leaks private data or misses the build: %s", public.Body)
+	}
+	expectStatus(call("DELETE", path+"/share", "", owner), 204)
+	expectStatus(call("GET", "/api/shared/"+link.ShareToken, "", nil), 404)
+
+	expectStatus(call("POST", "/api/builds", `{"name":"Budget","budgetTomans":-1,"selections":[]}`, owner), 400)
+	budgeted := decodeBuild(call("POST", "/api/builds", `{"name":"Budget","budgetTomans":45000000,"selections":[]}`, owner), 201)
+	if budgeted.BudgetTomans == nil || *budgeted.BudgetTomans != 45000000 {
+		t.Fatalf("budget not stored: %+v", budgeted)
+	}
+	expectStatus(call("GET", "/api/presets", "", nil), 200)
+
 	expectStatus(call("DELETE", path, "", owner), 204)
 	expectStatus(call("GET", path, "", owner), 404)
 }

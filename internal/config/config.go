@@ -16,6 +16,7 @@ type Config struct {
 	OTPSecret      string
 	ExposeOTP      bool
 	SecureCookies  bool
+	MCPHTTP        bool
 }
 
 func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
@@ -33,6 +34,13 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 		cfg.ExposeOTP, err = strconv.ParseBool(value)
 		if err != nil {
 			return Config{}, errors.New("EXPOSE_OTP must be a boolean")
+		}
+	}
+	if value := get("MCP_HTTP"); value != "" {
+		var err error
+		cfg.MCPHTTP, err = strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, errors.New("MCP_HTTP must be a boolean")
 		}
 	}
 	mode := get("APP_ENV")

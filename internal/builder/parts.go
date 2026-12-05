@@ -2,6 +2,7 @@ package builder
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -11,19 +12,33 @@ import (
 type Category string
 
 const (
-	CPU            Category = "cpu"
-	Motherboard    Category = "motherboard"
-	Memory         Category = "memory"
-	Graphics       Category = "graphics"
-	Storage        Category = "storage"
-	Power          Category = "power"
 	Case           Category = "case"
+	Motherboard    Category = "motherboard"
+	CPU            Category = "cpu"
+	Cooler         Category = "cooler"
+	Memory         Category = "memory"
+	Storage        Category = "storage"
+	Graphics       Category = "graphics"
+	Power          Category = "power"
 	MaxPriceTomans          = 1_000_000_000_000
 )
 
+// Categories lists every supported category in physical assembly order: the
+// order a builder would install parts into an empty case.
+var Categories = []Category{Case, Motherboard, CPU, Cooler, Memory, Storage, Graphics, Power}
+
+func ValidCategory(category Category) bool { return slices.Contains(Categories, category) }
+
+// Specs holds the normalized fields that compatibility rules read. Each field
+// belongs to specific categories; see specFields.
 type Specs struct {
-	Socket string `json:"socket,omitempty"`
-	Memory string `json:"memory,omitempty"`
+	Socket      string   `json:"socket,omitempty"`      // cpu, motherboard
+	Memory      string   `json:"memory,omitempty"`      // motherboard, memory
+	FormFactor  string   `json:"formFactor,omitempty"`  // motherboard
+	FormFactors []string `json:"formFactors,omitempty"` // case: supported motherboard sizes
+	Sockets     []string `json:"sockets,omitempty"`     // cooler: supported CPU sockets
+	PowerWatts  int      `json:"powerWatts,omitempty"`  // cpu (peak package power), graphics (board power)
+	Wattage     int      `json:"wattage,omitempty"`     // power supply rated output
 }
 
 type Selection struct {
@@ -35,18 +50,18 @@ type Selection struct {
 	PriceUpdatedAt *time.Time `json:"priceUpdatedAt,omitempty"`
 }
 
-func knownSocket(socket string) bool {
-	switch socket {
-	case "AM2", "AM2+", "AM3", "AM3+", "AM4", "AM5", "FM1", "FM2", "FM2+",
-		"TR4", "STRX4", "SWRX8", "STR5", "SP3", "SP5", "SP6",
-		"LGA775", "LGA1150", "LGA1151", "LGA1155", "LGA1156", "LGA1200",
-		"LGA1366", "LGA1700", "LGA1851", "LGA2011", "LGA2011-3", "LGA2066",
-		"LGA3647", "LGA4189", "LGA4677":
-		return true
-	}
-	return false
+var knownSockets = []string{
+	"AM2", "AM2+", "AM3", "AM3+", "AM4", "AM5", "FM1", "FM2", "FM2+",
+	"TR4", "STRX4", "SWRX8", "STR5", "SP3", "SP5", "SP6",
+	"LGA775", "LGA1150", "LGA1151", "LGA1155", "LGA1156", "LGA1200",
+	"LGA1366", "LGA1700", "LGA1851", "LGA2011", "LGA2011-3", "LGA2066",
+	"LGA3647", "LGA4189", "LGA4677",
 }
 
+var knownFormFactors = []string{"EATX", "ATX", "MATX", "ITX"}
+
+func knownSocket(socket string) bool     { return slices.Contains(knownSockets, socket) }
+func knownFormFactor(value string) bool  { return slices.Contains(knownFormFactors, value) }
 func knownMemory(memory string) bool {
 	switch memory {
 	case "DDR1", "DDR2", "DDR3", "DDR4", "DDR5":
@@ -55,11 +70,50 @@ func knownMemory(memory string) bool {
 	return false
 }
 
-func NormalizeSpecs(specs Specs) Specs {
-	clean := func(value string) string {
-		return strings.ToUpper(strings.Join(strings.Fields(value), ""))
+var formFactorAliases = map[string]string{
+	"E-ATX": "EATX", "EXTENDEDATX": "EATX",
+	"MICROATX": "MATX", "MICRO-ATX": "MATX", "M-ATX": "MATX", "UATX": "MATX", "µATX": "MATX",
+	"MINIITX": "ITX", "MINI-ITX": "ITX", "MITX": "ITX",
+}
+
+func cleanToken(value string) string {
+	return strings.ToUpper(strings.Join(strings.Fields(value), ""))
+}
+
+func cleanFormFactor(value string) string {
+	value = cleanToken(value)
+	if alias, ok := formFactorAliases[value]; ok {
+		return alias
 	}
-	return Specs{Socket: clean(specs.Socket), Memory: clean(specs.Memory)}
+	return value
+}
+
+func cleanList(values []string, clean func(string) string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(values))
+	for _, value := range values {
+		if value = clean(value); value != "" && !slices.Contains(result, value) {
+			result = append(result, value)
+		}
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+func NormalizeSpecs(specs Specs) Specs {
+	return Specs{
+		Socket:      cleanToken(specs.Socket),
+		Memory:      cleanToken(specs.Memory),
+		FormFactor:  cleanFormFactor(specs.FormFactor),
+		FormFactors: cleanList(specs.FormFactors, cleanFormFactor),
+		Sockets:     cleanList(specs.Sockets, cleanToken),
+		PowerWatts:  specs.PowerWatts,
+		Wattage:     specs.Wattage,
+	}
 }
 
 // ValidateSpecs requires known specification values for curated catalog records.
@@ -71,25 +125,53 @@ func ValidateSpecs(category Category, specs Specs) error {
 	if specs.Socket != "" && !knownSocket(specs.Socket) {
 		return fmt.Errorf("unknown catalog socket %q", specs.Socket)
 	}
+	for _, socket := range specs.Sockets {
+		if !knownSocket(socket) {
+			return fmt.Errorf("unknown catalog cooler socket %q", socket)
+		}
+	}
 	if specs.Memory != "" && !knownMemory(specs.Memory) {
 		return fmt.Errorf("unknown catalog memory generation %q", specs.Memory)
+	}
+	for _, value := range append([]string{specs.FormFactor}, specs.FormFactors...) {
+		if value != "" && !knownFormFactor(value) {
+			return fmt.Errorf("unknown catalog form factor %q", value)
+		}
 	}
 	return nil
 }
 
 func validateSpecFields(category Category, specs Specs) error {
-	switch category {
-	case CPU, Motherboard, Memory, Graphics, Storage, Power, Case:
-	default:
+	if !ValidCategory(category) {
 		return fmt.Errorf("unknown category %q", category)
 	}
-	if specs.Socket != "" && category != CPU && category != Motherboard {
-		return fmt.Errorf("unexpected socket field for %s", category)
+	allowed := func(field string, present bool, categories ...Category) error {
+		if present && !slices.Contains(categories, category) {
+			return fmt.Errorf("unexpected %s field for %s", field, category)
+		}
+		return nil
 	}
-	if specs.Memory != "" && category != Memory && category != Motherboard {
-		return fmt.Errorf("unexpected memory field for %s", category)
+	for _, err := range []error{
+		allowed("socket", specs.Socket != "", CPU, Motherboard),
+		allowed("memory", specs.Memory != "", Memory, Motherboard),
+		allowed("formFactor", specs.FormFactor != "", Motherboard),
+		allowed("formFactors", len(specs.FormFactors) > 0, Case),
+		allowed("sockets", len(specs.Sockets) > 0, Cooler),
+		allowed("powerWatts", specs.PowerWatts != 0, CPU, Graphics),
+		allowed("wattage", specs.Wattage != 0, Power),
+	} {
+		if err != nil {
+			return err
+		}
 	}
-	for _, value := range []string{specs.Socket, specs.Memory} {
+	if specs.PowerWatts < 0 || specs.PowerWatts > 2000 || specs.Wattage < 0 || specs.Wattage > 5000 {
+		return fmt.Errorf("invalid power specification for %s", category)
+	}
+	if len(specs.FormFactors) > 8 || len(specs.Sockets) > 24 {
+		return fmt.Errorf("too many specification values for %s", category)
+	}
+	texts := append([]string{specs.Socket, specs.Memory, specs.FormFactor}, specs.FormFactors...)
+	for _, value := range append(texts, specs.Sockets...) {
 		if utf8.RuneCountInString(value) > 40 || strings.ContainsFunc(value, unicode.IsControl) {
 			return fmt.Errorf("invalid specification for %s", category)
 		}

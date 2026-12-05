@@ -1,0 +1,6 @@
+# Local development only: publishes PostgreSQL on the loopback interface so
+# `make dev-api` can reach it. Do not use this file on a server.
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-5432}:5432"

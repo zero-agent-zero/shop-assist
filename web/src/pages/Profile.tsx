@@ -1,91 +1,123 @@
 import { useEffect, useState } from 'react'
-import { ApiError, api, dateFormat, message, numberFormat, type Account, type BuildSummary } from '../api'
+import { useI18n } from '../i18n'
+import { api, categories, errorCode, isUnauthenticated, type Account, type BuildSummary } from '../lib/api'
+import { Link, navigate } from '../lib/router'
 
 export function Profile() {
+  const { t, tp, formatToman, formatDate } = useI18n()
   const [account, setAccount] = useState<Account | null>()
   const [builds, setBuilds] = useState<BuildSummary[]>([])
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [pendingDelete, setPendingDelete] = useState('')
   const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState('')
+  const [pendingDelete, setPendingDelete] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
-    async function load() {
-      try {
-        const current = await api.me(controller.signal)
-        const saved = await api.builds(controller.signal)
-        setAccount(current)
-        setBuilds(saved)
-      } catch (failure) {
+    Promise.all([api.me(controller.signal), api.builds(controller.signal)])
+      .then(([current, saved]) => { setAccount(current); setBuilds(saved) })
+      .catch(failure => {
         if (controller.signal.aborted) return
-        if (failure instanceof ApiError && failure.status === 401) setAccount(null)
-        else setError(message(failure))
-      }
-    }
-    void load()
+        if (isUnauthenticated(failure)) setAccount(null)
+        else setError(t(`errors.${errorCode(failure)}`))
+      })
     return () => controller.abort()
   }, [])
 
-  async function logout() {
-    setBusy(true)
+  async function run(id: string, action: () => Promise<void>) {
+    setBusy(id)
     setError('')
+    setStatus('')
     try {
-      await api.logout()
-      location.assign('/signin')
+      await action()
     } catch (failure) {
-      setError(message(failure))
-      setBusy(false)
-    }
-  }
-
-  async function remove(build: BuildSummary) {
-    setBusy(true)
-    setError('')
-    try {
-      await api.remove(build.id)
-      setBuilds(current => current.filter(item => item.id !== build.id))
-      setPendingDelete('')
-      setStatus('بیلد حذف شد.')
-    } catch (failure) {
-      setError(message(failure))
+      setError(t(`errors.${errorCode(failure)}`))
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
-  return <section className="page-section">
-    <div className="page-heading heading-actions">
-      <div><h1>بیلدهای من</h1>{account && <p className="muted"><bdi>{account.phone}</bdi></p>}</div>
-      {account && <button type="button" className="button quiet" onClick={logout} disabled={busy}>خروج از حساب</button>}
-    </div>
-    {error && <p className="error" role="alert">{error}</p>}
-    {status && <p className="notice" role="status">{status}</p>}
-    {account === undefined && !error && <p role="status">در حال بارگیری بیلدها…</p>}
-    {account === null && <div className="panel empty">
-      <h2>بیلدها در حساب شما ذخیره می‌شوند</h2>
-      <p className="muted">برای دیدن یا ویرایش بیلدهای خصوصی وارد شوید.</p>
-      <a className="button primary" href="/signin">ورود به حساب</a>
-    </div>}
-    {account && <>
-      <div className="profile-actions"><a className="button primary" href="/builder">ساخت بیلد جدید</a></div>
-      {builds.length === 0 && <p className="panel empty muted">هنوز بیلدی ذخیره نشده است.</p>}
-      <div className="build-list">
-        {builds.map(build => <article className="panel saved-build" key={build.id}>
-          <div>
-            <h2><a href={'/builder?id=' + encodeURIComponent(build.id)}><bdi>{build.name}</bdi></a></h2>
-            <p className="muted">
-              {numberFormat.format(build.totalTomans)} تومان
-              {build.missingPrices > 0 && <> · {numberFormat.format(build.missingPrices)} قطعه بدون قیمت</>}
-            </p>
-            <time className="muted" dateTime={build.updatedAt}>{dateFormat.format(new Date(build.updatedAt))}</time>
-          </div>
-          {pendingDelete === build.id ? <div className="delete-actions">
-            <button type="button" className="button danger" onClick={() => remove(build)} disabled={busy}>حذف قطعی</button>
-            <button type="button" className="button quiet" onClick={() => setPendingDelete('')} disabled={busy}>انصراف</button>
-          </div> : <button type="button" className="button quiet" onClick={() => setPendingDelete(build.id)} disabled={busy}>حذف بیلد</button>}
-        </article>)}
+  const logout = () => run('logout', async () => {
+    await api.logout()
+    navigate('/signin')
+  })
+
+  const remove = (build: BuildSummary) => run(build.id, async () => {
+    await api.remove(build.id)
+    setBuilds(current => current.filter(item => item.id !== build.id))
+    setPendingDelete('')
+    setStatus(t('profile.deleted'))
+  })
+
+  const duplicate = (build: BuildSummary) => run(build.id, async () => {
+    const full = await api.build(build.id)
+    const copy = await api.save('', {
+      name: t('profile.duplicateName', { name: full.name }).slice(0, 100),
+      budgetTomans: full.budgetTomans,
+      selections: full.selections.map(selection => ({ ...selection, priceEdited: true })),
+    })
+    setBuilds(current => [copy, ...current])
+    setStatus(t('profile.duplicated'))
+  })
+
+  return <section className="container page">
+    <div className="page-head">
+      <div>
+        <h1>{t('profile.title')}</h1>
+        {account && <p className="muted">{t('profile.signedInAs', { phone: '⁦' + account.phone + '⁩' })}</p>}
       </div>
-    </>}
+      {account && <div className="actions">
+        <Link className="button primary" href="/builder">{t('profile.newBuild')}</Link>
+        <button type="button" className="button ghost" onClick={logout} disabled={Boolean(busy)}>{t('profile.signOut')}</button>
+      </div>}
+    </div>
+
+    {error && <p className="field-error" role="alert">{error}</p>}
+    {status && <p className="notice" role="status">{status}</p>}
+    {account === undefined && !error && <p role="status" className="loading">{t('profile.loading')}</p>}
+
+    {account === null && <div className="empty-state panel">
+      <h2>{t('profile.guestTitle')}</h2>
+      <p>{t('profile.guestBody')}</p>
+      <Link className="button primary" href="/signin">{t('profile.guestCta')}</Link>
+    </div>}
+
+    {account && builds.length === 0 && <div className="empty-state panel">
+      <h2>{t('profile.emptyTitle')}</h2>
+      <p>{t('profile.emptyBody')}</p>
+      <Link className="button primary" href="/builder">{t('profile.emptyCta')}</Link>
+    </div>}
+
+    {account && builds.length > 0 && <ul className="build-grid">
+      {builds.map(build => {
+        const over = build.budgetTomans !== null && build.budgetTomans > 0 && build.totalTomans > build.budgetTomans
+        return <li key={build.id} className="build-card">
+          <div className="build-card-top">
+            <h2><Link href={'/builder?id=' + encodeURIComponent(build.id)}><bdi>{build.name}</bdi></Link></h2>
+            {build.shared && <span className="pill">{t('profile.shared')}</span>}
+          </div>
+          <div className="build-progress" aria-label={t('profile.parts', { count: build.partCount, total: categories.length })}>
+            {categories.map((category, index) => <i key={category} className={index < build.partCount ? 'on' : undefined} />)}
+          </div>
+          <p className="money">{formatToman(build.totalTomans)}</p>
+          <p className="build-meta">
+            <span>{t('profile.parts', { count: build.partCount, total: categories.length })}</span>
+            {build.missingPrices > 0 && <span>{tp('profile.noPrice', build.missingPrices)}</span>}
+            {over && <span className="is-over">{t('profile.overBudget')}</span>}
+          </p>
+          <time className="build-meta" dateTime={build.updatedAt}>{t('profile.updated', { date: formatDate(build.updatedAt) })}</time>
+          <div className="build-actions">
+            <Link className="button secondary small" href={'/builder?id=' + encodeURIComponent(build.id)}>{t('profile.open')}</Link>
+            <button type="button" className="button ghost small" disabled={Boolean(busy)} onClick={() => duplicate(build)}>{t('profile.duplicate')}</button>
+            {pendingDelete === build.id
+              ? <>
+                <button type="button" className="button danger small" disabled={Boolean(busy)} onClick={() => remove(build)}>{t('profile.deleteConfirm')}</button>
+                <button type="button" className="button ghost small" onClick={() => setPendingDelete('')}>{t('common.cancel')}</button>
+              </>
+              : <button type="button" className="text-button danger" disabled={Boolean(busy)} onClick={() => setPendingDelete(build.id)}>{t('profile.delete')}</button>}
+          </div>
+        </li>
+      })}
+    </ul>}
   </section>
 }

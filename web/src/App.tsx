@@ -1,43 +1,37 @@
+import { useEffect } from 'react'
+import { Layout } from './components/Layout'
+import { useI18n } from './i18n'
+import { Link, useLocation } from './lib/router'
 import { Builder } from './pages/Builder'
 import { Landing } from './pages/Landing'
 import { Profile } from './pages/Profile'
+import { Shared } from './pages/Shared'
 import { SignIn } from './pages/SignIn'
 
-const routes = [
-  { href: '/', text: 'خانه' },
-  { href: '/builder', text: 'اسمبل' },
-  { href: '/profile', text: 'بیلدهای من' },
-]
+function NotFound() {
+  const { t } = useI18n()
+  return <section className="container page narrow empty-state">
+    <h1>{t('notFound.title')}</h1>
+    <p>{t('notFound.body')}</p>
+    <Link className="button primary" href="/">{t('notFound.cta')}</Link>
+  </section>
+}
+
+function Page() {
+  const { path } = useLocation()
+  if (path === '/') return <Landing />
+  if (path === '/builder') return <Builder />
+  if (path === '/profile') return <Profile />
+  if (path === '/signin') return <SignIn />
+  if (path.startsWith('/share/')) return <Shared token={decodeURIComponent(path.slice('/share/'.length))} />
+  return <NotFound />
+}
 
 export function App() {
-  const path = location.pathname
-  return (
-    <>
-      <a className="skip" href="#content">رفتن به محتوا</a>
-      <header className="site-header">
-        <div className="container header-inner">
-          <a className="brand" href="/" aria-label="شاپ اسیست">
-            <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-            <span>شاپ<span className="brand-accent">‌اسیست</span></span>
-          </a>
-          <nav aria-label="ناوبری اصلی">
-            {routes.map(route => (
-              <a key={route.href} href={route.href} aria-current={path === route.href ? 'page' : undefined}>
-                {route.text}
-              </a>
-            ))}
-          </nav>
-        </div>
-      </header>
-      <main id="content" className="container">
-        {path === '/builder' ? <Builder /> : path === '/profile' ? <Profile /> : path === '/signin' ? <SignIn /> : <Landing />}
-      </main>
-      <footer className="site-footer">
-        <div className="container footer-inner">
-          <span>شاپ اسیست</span>
-          <a href="/builder">ابزار اسمبل کامپیوتر</a>
-        </div>
-      </footer>
-    </>
-  )
+  const { path } = useLocation()
+  useEffect(() => {
+    // Move focus to the new page for keyboard and screen reader users.
+    if (!location.hash) document.getElementById('content')?.focus({ preventScroll: true })
+  }, [path])
+  return <Layout><Page key={path} /></Layout>
 }
