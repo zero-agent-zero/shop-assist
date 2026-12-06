@@ -3,6 +3,7 @@ package digikala
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,10 @@ import (
 	"shop-assist/internal/pricing"
 )
 
-var _ pricing.PriceSource = (*Client)(nil)
+var (
+	_ pricing.PriceSource = (*Client)(nil)
+	_ pricing.SpecSource  = (*Client)(nil)
+)
 
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
@@ -218,10 +222,115 @@ func TestLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(ps) > 0 {
+		sp, err := c.Specs(context.Background(), ps[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("specs for %d: %d rows", ps[0].ID, len(sp.Rows))
+	}
 	for _, p := range ps {
 		if p.PriceTomans != nil {
 			return
 		}
 	}
 	t.Fatalf("no priced product among %d", len(ps))
+}
+
+func TestSpecsReadsSpecificationTable(t *testing.T) {
+	c, _ := newClient(t, serve(fixture(t, "product.json")), Options{})
+	sp, err := c.Specs(context.Background(), 12345678)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(sp.Title, "پردازنده") || !strings.Contains(sp.Title, "AMD Ryzen 5 7600 Processor") {
+		t.Errorf("title %q", sp.Title)
+	}
+	if len(sp.Rows) != 4 {
+		t.Fatalf("rows %+v", sp.Rows)
+	}
+	if want := (pricing.SpecRow{Group: "مشخصات فنی", Title: "سوکت", Value: "AM5"}); sp.Rows[0] != want {
+		t.Errorf("row0 %+v", sp.Rows[0])
+	}
+}
+
+func TestSpecsSharesProductFetch(t *testing.T) {
+	var n atomic.Int32
+	body := fixture(t, "product.json")
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		n.Add(1)
+		w.Write(body)
+	}, Options{})
+	if _, err := c.Product(context.Background(), 12345678); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Specs(context.Background(), 12345678); err != nil {
+		t.Fatal(err)
+	}
+	if n.Load() != 1 {
+		t.Errorf("server saw %d requests", n.Load())
+	}
+}
+
+func TestMalformedSpecificationsStillPrice(t *testing.T) {
+	cases := []struct {
+		spec string
+		rows int
+		val  string
+	}{
+		{`null`, 0, ""},
+		{`"oops"`, 0, ""},
+		{`{"a":1}`, 0, ""},
+		{`[{"title":"g","attributes":[{"title":"x","values":[1, {"y":2}, "ok"]}]}]`, 1, "1, ok"},
+	}
+	for _, tc := range cases {
+		body := fmt.Sprintf(`{"data":{"product":{"id":7,"title_fa":"a","status":"marketable","default_variant":{"price":{"selling_price":50000}},"specifications":%s}}}`, tc.spec)
+		c, _ := newClient(t, serve([]byte(body)), Options{})
+		p, err := c.Product(context.Background(), 7)
+		if err != nil || p.PriceTomans == nil || *p.PriceTomans != 5000 {
+			t.Fatalf("%s: product %+v err %v", tc.spec, p, err)
+		}
+		sp, err := c.Specs(context.Background(), 7)
+		if err != nil {
+			t.Fatalf("%s: specs err %v", tc.spec, err)
+		}
+		if len(sp.Rows) != tc.rows || (tc.rows == 1 && sp.Rows[0].Value != tc.val) {
+			t.Errorf("%s: rows %+v", tc.spec, sp.Rows)
+		}
+	}
+}
+
+func TestSpecsWithoutTableIsTitleOnly(t *testing.T) {
+	c, _ := newClient(t, serve(fixture(t, "product_out_of_stock.json")), Options{})
+	sp, err := c.Specs(context.Background(), 12345679)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sp.Rows) != 0 || sp.Title == "" {
+		t.Errorf("%+v", sp)
+	}
+}
+
+func TestSpecsNotFound(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, Options{})
+	_, err := c.Specs(context.Background(), 1)
+	if !errors.Is(err, pricing.ErrNotFound) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSpecsAreCapped(t *testing.T) {
+	var attrs []string
+	for i := 0; i < 100; i++ {
+		attrs = append(attrs, fmt.Sprintf(`{"title":"t%d","values":["%s"]}`, i, strings.Repeat("ب", 400)))
+	}
+	body := fmt.Sprintf(`{"data":{"product":{"id":7,"title_fa":"a","specifications":[{"title":"g","attributes":[%s]}]}}}`, strings.Join(attrs, ","))
+	c, _ := newClient(t, serve([]byte(body)), Options{})
+	sp, err := c.Specs(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sp.Rows) != 80 || len([]rune(sp.Rows[0].Value)) != 300 {
+		t.Errorf("rows %d, value runes %d", len(sp.Rows), len([]rune(sp.Rows[0].Value)))
+	}
 }

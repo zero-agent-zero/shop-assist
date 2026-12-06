@@ -80,3 +80,17 @@ func Gone(previous builder.DigikalaQuote, now time.Time) builder.DigikalaQuote {
 	q.CheckedAt = now
 	return q
 }
+
+// SpecRow is one line of a product's specification table.
+type SpecRow struct{ Group, Title, Value string }
+
+// ProductSpecs is a product's title and its specification table.
+type ProductSpecs struct {
+	Title string    // title_fa, plus " / "+title_en when both exist and differ
+	Rows  []SpecRow // empty when the table is missing or unreadable
+}
+
+// SpecSource is optional: handlers type-assert a PriceSource for it.
+type SpecSource interface {
+	Specs(ctx context.Context, id int64) (ProductSpecs, error)
+}

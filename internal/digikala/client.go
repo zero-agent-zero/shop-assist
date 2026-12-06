@@ -47,6 +47,7 @@ type Client struct {
 type cacheEntry struct {
 	at       time.Time
 	products []pricing.Product
+	specs    pricing.ProductSpecs // set on product entries ("p:" keys)
 }
 
 // New builds a Client.
@@ -95,6 +96,7 @@ type item struct {
 			URL []string `json:"url"`
 		} `json:"main"`
 	} `json:"images"`
+	Specifications json.RawMessage `json:"specifications"`
 	DefaultVariant struct {
 		Price struct {
 			SellingPrice int64 `json:"selling_price"`
@@ -155,17 +157,29 @@ func (c *Client) get(ctx context.Context, path string, v any) error {
 }
 
 func (c *Client) cached(key string) ([]pricing.Product, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	e, ok := c.cache[key]
-	if !ok || time.Since(e.at) > c.ttl {
-		delete(c.cache, key)
+	e, ok := c.cachedEntry(key)
+	if !ok {
 		return nil, false
 	}
 	return append([]pricing.Product(nil), e.products...), true
 }
 
+func (c *Client) cachedEntry(key string) (cacheEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.cache[key]
+	if !ok || time.Since(e.at) > c.ttl {
+		delete(c.cache, key)
+		return cacheEntry{}, false
+	}
+	return e, true
+}
+
 func (c *Client) store(key string, ps []pricing.Product) {
+	c.storeEntry(key, cacheEntry{products: ps})
+}
+
+func (c *Client) storeEntry(key string, entry cacheEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.cache) >= maxCacheItems {
@@ -178,7 +192,9 @@ func (c *Client) store(key string, ps []pricing.Product) {
 			c.cache = map[string]cacheEntry{}
 		}
 	}
-	c.cache[key] = cacheEntry{at: time.Now(), products: append([]pricing.Product(nil), ps...)}
+	entry.at = time.Now()
+	entry.products = append([]pricing.Product(nil), entry.products...)
+	c.cache[key] = entry
 }
 
 // Search returns up to 12 products matching query.
@@ -213,11 +229,12 @@ func (c *Client) Search(ctx context.Context, query string) ([]pricing.Product, e
 	return out, nil
 }
 
-// Product returns one product by Digikala id.
-func (c *Client) Product(ctx context.Context, id int64) (pricing.Product, error) {
+// fetchProduct returns one product and its spec table, sharing one cached
+// fetch between Product and Specs.
+func (c *Client) fetchProduct(ctx context.Context, id int64) (pricing.Product, pricing.ProductSpecs, error) {
 	key := "p:" + strconv.FormatInt(id, 10)
-	if ps, ok := c.cached(key); ok && len(ps) == 1 {
-		return ps[0], nil
+	if e, ok := c.cachedEntry(key); ok && len(e.products) == 1 {
+		return e.products[0], e.specs, nil
 	}
 	var body struct {
 		Data struct {
@@ -225,12 +242,91 @@ func (c *Client) Product(ctx context.Context, id int64) (pricing.Product, error)
 		} `json:"data"`
 	}
 	if err := c.get(ctx, "/v2/product/"+strconv.FormatInt(id, 10)+"/", &body); err != nil {
-		return pricing.Product{}, err
+		return pricing.Product{}, pricing.ProductSpecs{}, err
 	}
-	if body.Data.Product.ID <= 0 {
-		return pricing.Product{}, pricing.ErrNotFound
+	it := body.Data.Product
+	if it.ID <= 0 {
+		return pricing.Product{}, pricing.ProductSpecs{}, pricing.ErrNotFound
 	}
-	p := body.Data.Product.toProduct()
-	c.store(key, []pricing.Product{p})
-	return p, nil
+	p := it.toProduct()
+	sp := it.toSpecs()
+	c.storeEntry(key, cacheEntry{products: []pricing.Product{p}, specs: sp})
+	return p, sp, nil
+}
+
+// Product returns one product by Digikala id.
+func (c *Client) Product(ctx context.Context, id int64) (pricing.Product, error) {
+	p, _, err := c.fetchProduct(ctx, id)
+	return p, err
+}
+
+// Specs returns a product's title and specification table. A missing or
+// unreadable table yields no rows, not an error.
+func (c *Client) Specs(ctx context.Context, id int64) (pricing.ProductSpecs, error) {
+	_, sp, err := c.fetchProduct(ctx, id)
+	return sp, err
+}
+
+const (
+	maxSpecRows  = 80
+	maxSpecValue = 300
+)
+
+func (it item) toSpecs() pricing.ProductSpecs {
+	sp := pricing.ProductSpecs{Title: it.TitleFa}
+	switch {
+	case sp.Title == "":
+		sp.Title = it.TitleEn
+	case it.TitleEn != "" && it.TitleEn != it.TitleFa:
+		sp.Title += " / " + it.TitleEn
+	}
+	sp.Rows = parseSpecRows(it.Specifications)
+	return sp
+}
+
+// parseSpecRows reads the specification table, returning nothing when it is
+// absent or malformed so a bad table never breaks pricing.
+func parseSpecRows(raw json.RawMessage) []pricing.SpecRow {
+	var groups []struct {
+		Title      string `json:"title"`
+		Attributes []struct {
+			Title  string            `json:"title"`
+			Values []json.RawMessage `json:"values"`
+		} `json:"attributes"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &groups) != nil {
+		return nil
+	}
+	var rows []pricing.SpecRow
+	for _, g := range groups {
+		for _, a := range g.Attributes {
+			var vals []string
+			for _, rv := range a.Values {
+				var v string
+				var num json.Number
+				if json.Unmarshal(rv, &v) != nil {
+					if json.Unmarshal(rv, &num) != nil {
+						continue
+					}
+					v = num.String()
+				}
+				if v = strings.TrimSpace(v); v != "" {
+					vals = append(vals, v)
+				}
+			}
+			title := strings.TrimSpace(a.Title)
+			if title == "" || len(vals) == 0 {
+				continue
+			}
+			value := strings.Join(vals, ", ")
+			if r := []rune(value); len(r) > maxSpecValue {
+				value = string(r[:maxSpecValue])
+			}
+			rows = append(rows, pricing.SpecRow{Group: strings.TrimSpace(g.Title), Title: title, Value: value})
+			if len(rows) == maxSpecRows {
+				return rows
+			}
+		}
+	}
+	return rows
 }
