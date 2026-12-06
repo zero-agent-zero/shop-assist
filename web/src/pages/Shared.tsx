@@ -86,7 +86,7 @@ export function Shared({ token }: { token: string }) {
               <span className="money small">{price != null ? formatToman(price) : '—'}</span>
               {quote
                 ? <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
-                : price != null && <span className="source-tag">{t('builder.price.enteredAt')}</span>}
+                : price != null && <span className="source-tag">{t('share.enteredByOwner')}</span>}
               {quote && !quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
               {quote
                 ? <span className="field-hint">{quote.priceTomans !== null

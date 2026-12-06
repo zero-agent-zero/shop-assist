@@ -199,10 +199,15 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
             {busy ? t('builder.price.updating') : t('builder.price.update')}
           </button>
           <button type="button" className="button ghost small" disabled={busy} onClick={() => setPickerOpen(true)}>{t('builder.price.changeProduct')}</button>
-        </> : <button type="button" className="text-button" onClick={chooseManual}>{t('builder.price.manual')}</button>} />
-        : <button type="button" className="button secondary dk-search" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}>
-          <Icon name="search" size="sm" />{t('builder.price.searchDigikala')}
-        </button>}
+        </> : <button type="button" className="text-button" onClick={chooseManual}>{t('builder.price.useManual')}</button>} />
+        : <>
+          {/* Until a product is picked the part is still priced manually, so that price stays visible and editable. */}
+          <button type="button" className="button secondary dk-search" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}>
+            <Icon name="search" size="sm" />{t('builder.price.searchDigikala')}
+          </button>
+          <AmountField label={t('builder.price.label')} hint={t('builder.price.manualUntilPicked')} value={selected.price} onChange={onPrice}
+            id={category + '-price'} />
+        </>}
     <p className={message ? 'field-error' : 'visually-hidden'} role="status">{message}</p>
 
     {pickerOpen && <DigikalaPicker open initialQuery={label} onPick={pick} onClose={() => setPickerOpen(false)} />}

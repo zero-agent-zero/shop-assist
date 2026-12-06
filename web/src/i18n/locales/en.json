@@ -301,7 +301,9 @@
       "viewOnDigikala": "View on Digikala",
       "updateFailed_one": "Couldn't update {{count}} price. The saved price stays.",
       "updateFailed_other": "Couldn't update {{count}} prices. The saved prices stay.",
-      "results": "Digikala results"
+      "results": "Digikala results",
+      "manualUntilPicked": "Your price counts until you pick a Digikala product.",
+      "useManual": "Enter the price myself instead"
     },
     "caseLabel": "{{count}} of {{total}} parts installed",
     "caseComplete": "All parts installed",
@@ -425,11 +427,12 @@
   },
   "share": {
     "title": "Shared build",
-    "note": "This is a read-only copy. Prices are what the owner entered.",
+    "note": "This is a read-only copy. Prices are either entered by the owner or fetched from Digikala, with the time shown.",
     "useThis": "Build from this",
     "notFoundTitle": "This link doesn't work",
     "notFoundBody": "The owner may have turned it off. Ask them for a new link, or start your own build.",
-    "notFoundCta": "Open the builder"
+    "notFoundCta": "Open the builder",
+    "enteredByOwner": "Entered by the owner"
   },
   "notFound": {
     "title": "Page not found",

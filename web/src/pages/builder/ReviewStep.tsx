@@ -147,6 +147,9 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
                 {updating === category ? t('builder.price.updating') : t('builder.price.update')}
                 <span className="visually-hidden"> — {t(`categories.${category}.name`)}</span>
               </button>}
+              {!digikala.enabled && <button type="button" className="text-button" onClick={() => digikala.onManual(category)}>
+                {t('builder.price.useManual')}<span className="visually-hidden"> — {t(`categories.${category}.name`)}</span>
+              </button>}
             </div>
               : <AmountField id={'review-price-' + category} hideLabel label={`${t('builder.price.label')} — ${t(`categories.${category}.name`)}`} value={draft.parts[category]?.price ?? ''}
                 placeholder={t('builder.price.label')} onChange={value => onPrice(category, value)} />}

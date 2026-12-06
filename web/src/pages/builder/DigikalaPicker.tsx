@@ -33,6 +33,7 @@ export function DigikalaPicker({ open, initialQuery, onPick, onClose }: {
   const [query, setQuery] = useState(initialQuery.slice(0, maxQuery))
   const [state, setState] = useState<SearchState>({ kind: 'idle' })
   const [retry, setRetry] = useState(0)
+  const immediate = useRef(false)
 
   // Open as a modal so focus is trapped and Escape closes it; give focus back to the opener afterwards.
   useEffect(() => {
@@ -57,13 +58,21 @@ export function DigikalaPicker({ open, initialQuery, onPick, onClose }: {
     }
     const controller = new AbortController()
     setState({ kind: 'loading' })
+    // Enter and Retry search at once; typing waits for a pause.
+    const delay = immediate.current ? 0 : debounceMs
+    immediate.current = false
     const timer = window.setTimeout(() => {
       api.digikalaSearch(trimmed, controller.signal)
-        .then(result => setState({ kind: 'done', products: result.products }))
+        .then(result => { if (!controller.signal.aborted) setState({ kind: 'done', products: result.products }) })
         .catch(failure => { if (!controller.signal.aborted) setState({ kind: 'error', code: errorCode(failure) }) })
-    }, debounceMs)
+    }, delay)
     return () => { window.clearTimeout(timer); controller.abort() }
   }, [query, open, retry])
+
+  function searchNow() {
+    immediate.current = true
+    setRetry(value => value + 1)
+  }
 
   const status = state.kind === 'loading' ? t('common.loading')
     : state.kind === 'done' && state.products.length === 0 ? t('builder.price.noResults')
@@ -80,7 +89,7 @@ export function DigikalaPicker({ open, initialQuery, onPick, onClose }: {
         </button>
       </header>
 
-      <form className="field search-field" role="search" onSubmit={event => { event.preventDefault(); setRetry(value => value + 1) }}>
+      <form className="field search-field" role="search" onSubmit={event => { event.preventDefault(); searchNow() }}>
         <label htmlFor={base + '-query'} className="visually-hidden">{t('builder.price.searchPlaceholder')}</label>
         <Icon name="search" />
         <input ref={input} id={base + '-query'} type="search" dir="auto" value={query} maxLength={maxQuery} autoComplete="off"
@@ -94,7 +103,7 @@ export function DigikalaPicker({ open, initialQuery, onPick, onClose }: {
         {state.kind === 'error' && <div className={'alert' + (state.code === 'rate_limited' ? ' is-wait' : '')}>
           <Icon name={state.code === 'rate_limited' ? 'clock' : 'alert'} size="sm" />
           <span>{status}</span>
-          <button type="button" className="text-button" onClick={() => setRetry(value => value + 1)}>{t('common.retry')}</button>
+          <button type="button" className="text-button" onClick={searchNow}>{t('common.retry')}</button>
         </div>}
       </div>
 
