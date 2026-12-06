@@ -149,8 +149,8 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   await page.setViewportSize({ width: 1440, height: 1000 })
 
   async function pickFromDigikala(model: string) {
+    // Choosing Digikala for a part with no product opens the search right away.
     await page.getByTestId('price-source-digikala').click()
-    await page.getByRole('button', { name: dk.searchDigikala }).click()
     const picker = page.getByTestId('digikala-picker')
     await expect(picker.getByRole('searchbox')).toHaveValue(model)
     const results = picker.getByTestId('digikala-result')
@@ -187,7 +187,9 @@ test('price a part from Digikala, update it and see the split total', async ({ p
 
   // Updating every Digikala price keeps the same amounts and shows no error.
   const updateAll = page.getByTestId('digikala-update-all')
+  const updated = page.waitForResponse(response => response.url().includes('/api/prices/digikala/quote'))
   await updateAll.click()
+  expect((await updated).status()).toBe(200)
   await expect(updateAll).toHaveText(dk.updateAll)
   await expect(updateAll).toBeEnabled()
   await expect(page.locator('.review-prices .field-error')).toHaveCount(0)
@@ -242,4 +244,17 @@ test('price a part from Digikala, update it and see the split total', async ({ p
     await expect(manualSubtotal).toContainText(toman(3_000_000))
     await expect(total).toHaveText(toman(fixturePrice + 3_000_000))
   }
+
+  // Editing a custom part's specs under the same name keeps its Digikala price.
+  await rail.nth(6).click()
+  await page.getByRole('button', { name: en.builder.custom.toggle }).click()
+  await page.getByLabel(en.builder.custom.name).fill('My GPU')
+  await page.getByLabel(en.specs.powerWatts).fill('200')
+  await page.getByRole('button', { name: en.builder.custom.add }).click()
+  await pickFromDigikala('My GPU')
+  await page.getByLabel(en.specs.powerWatts).fill('250')
+  await page.getByRole('button', { name: en.builder.custom.update }).click()
+  await expect(page.getByLabel(en.specs.powerWatts)).toHaveValue('250')
+  await expect(page.getByTestId('digikala-card')).toContainText(toman(fixturePrice))
+  await expect(page.getByRole('radio', { name: dk.digikala })).toBeChecked()
 })

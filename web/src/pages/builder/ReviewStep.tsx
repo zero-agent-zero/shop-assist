@@ -125,6 +125,7 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
       {categories.map(category => {
         const part = resolved.get(category)
         const signed = signedQuote(category)
+        const priceUpdatedAt = draft.parts[category]?.priceUpdatedAt
         return <li key={category} className={part ? 'is-filled' : 'is-missing'}>
           <div className="review-part">
             <span className="review-category">{t(`categories.${category}.name`)}</span>
@@ -152,7 +153,8 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
               </button>}
             </div>
               : <AmountField id={'review-price-' + category} hideLabel label={`${t('builder.price.label')} — ${t(`categories.${category}.name`)}`} value={draft.parts[category]?.price ?? ''}
-                placeholder={t('builder.price.label')} onChange={value => onPrice(category, value)} />}
+                placeholder={t('builder.price.label')} onChange={value => onPrice(category, value)}
+                note={priceUpdatedAt ? t('builder.price.updated', { date: formatDate(priceUpdatedAt) }) : undefined} />}
           </div>}
           <button type="button" className="text-button" onClick={() => onEdit(category)}
             aria-label={(part ? t('builder.change') : t('builder.choose')) + ' — ' + t(`categories.${category}.name`)}>

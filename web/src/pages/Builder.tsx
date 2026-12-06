@@ -217,12 +217,8 @@ export function Builder() {
   function addCustom(target: Category, name: string, specs: Specs) {
     const current = draft.parts[target]
     const sameName = current?.source === 'custom' && current.name.trim() === name
-    setPart(target, {
-      source: 'custom', name, specs,
-      price: sameName ? current.price : '',
-      priceEdited: sameName ? current.priceEdited : undefined,
-      priceUpdatedAt: sameName ? current.priceUpdatedAt : undefined,
-    })
+    // Editing specs under the same name keeps the whole price, Digikala source included.
+    setPart(target, sameName ? { ...current, name, specs } : { source: 'custom', name, specs, price: '' })
   }
 
   function setPrice(target: Category, price: string) {

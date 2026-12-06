@@ -86,4 +86,4 @@ The reply reports `cpu_socket` as a `mismatch` (LGA1700 processor, AM5 board).
 
 ## Digikala prices
 
-The web app can now price a part from Digikala: the Go server searches Digikala's (unofficial) API, signs each quote, and saves the price with its source and time. See the Digikala section of [deployment.md](deployment.md) for the settings. The MCP server is unchanged: it serves only the curated catalog and does not look up or return Digikala prices.
+The web app can now price a part from Digikala: the Go server searches Digikala's (unofficial) API, signs each quote, and saves the price with its source and time. See the Digikala section of [deployment.md](deployment.md) for the settings. The MCP server is unchanged: it serves only the curated catalog and does not look up or return Digikala prices. The reviews that `check_build` and `get_presets` return include a `prices` breakdown, and every price in it is manual: MCP never returns Digikala prices.

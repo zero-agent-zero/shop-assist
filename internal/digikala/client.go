@@ -68,7 +68,7 @@ func New(o Options) (*Client, error) {
 			return nil, errors.New("digikala: invalid proxy URL")
 		}
 		switch pu.Scheme {
-		case "http", "https", "socks5", "socks5h":
+		case "http", "https":
 		default:
 			return nil, errors.New("digikala: unsupported proxy scheme")
 		}

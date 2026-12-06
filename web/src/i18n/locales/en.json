@@ -294,7 +294,6 @@
       "updating": "Updating…",
       "changeProduct": "Change product",
       "fetchedAt": "Digikala price from {{date}}",
-      "enteredAt": "Entered by you",
       "unavailable": "No price on Digikala",
       "checkedAt": "Checked {{date}}",
       "outOfStock": "Out of stock",

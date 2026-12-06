@@ -155,6 +155,13 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
     if (signed) digikala.onManual(category)
   }
 
+  /** Switching to Digikala with no product picked yet opens the search right away. */
+  function chooseDigikala() {
+    setWantDigikala(true)
+    setMessage('')
+    if (!signed) setPickerOpen(true)
+  }
+
   function pick(quote: SignedQuote) {
     digikala.onPick(category, quote)
     setPickerOpen(false)
@@ -183,7 +190,7 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
         </label>
         <label data-testid="price-source-digikala">
           <input type="radio" name={base + '-source'} value="digikala" checked={mode === 'digikala'}
-            onChange={() => { setWantDigikala(true); setMessage('') }} />
+            onChange={chooseDigikala} />
           <span>{t('builder.price.digikala')}</span>
         </label>
       </div>
