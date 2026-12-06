@@ -26,6 +26,9 @@ services:
       EXPOSE_OTP: ${EXPOSE_OTP:-false}
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
       MCP_HTTP: ${MCP_HTTP:-false}
+      DIGIKALA_ENABLED: ${DIGIKALA_ENABLED:-true}
+      DIGIKALA_BASE_URL: ${DIGIKALA_BASE_URL:-}
+      DIGIKALA_PROXY_URL: ${DIGIKALA_PROXY_URL:-}
       LISTEN_ADDR: ":3000"
     depends_on:
       db:

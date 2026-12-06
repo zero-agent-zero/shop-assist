@@ -13,13 +13,13 @@ function randomPhone(prefix: string) {
   return prefix + String(Math.floor(Math.random() * 10_000_000)).padStart(7, '0')
 }
 
-async function signIn(page: Page, phone: string) {
-  await page.getByLabel(t.signin.phone).fill(phone)
-  await page.getByRole('button', { name: t.signin.getCode }).click()
+async function signIn(page: Page, phone: string, copy: typeof en = t) {
+  await page.getByLabel(copy.signin.phone).fill(phone)
+  await page.getByRole('button', { name: copy.signin.getCode }).click()
   const staging = page.getByTestId('staging-code')
   await expect(staging).toBeVisible()
-  await page.getByLabel(t.signin.code).fill((await staging.textContent())!.trim())
-  await page.getByRole('button', { name: t.signin.verify }).click()
+  await page.getByLabel(copy.signin.code).fill((await staging.textContent())!.trim())
+  await page.getByRole('button', { name: copy.signin.verify }).click()
 }
 
 for (const [locale, copy, dir] of [['fa', fa, 'rtl'], ['en', en, 'ltr']] as const) {
@@ -136,4 +136,110 @@ test('editing a saved build survives an expired session', async ({ context, page
   await expect(page).toHaveURL(/\/profile$/)
   await expect(page.getByText('ویرایش ذخیره‌نشده')).toHaveCount(0)
   expect((await page.request.get('/api/builds/' + id)).status()).toBe(404)
+})
+
+// Digikala answers from cmd/fake-digikala, which serves the client's fixtures: every search returns
+// the Ryzen 5 7600 (105,000,000 rials, in stock) and an unpriced, out-of-stock 7600X; product 999 fails.
+test('price a part from Digikala, update it and see the split total', async ({ page, baseURL }) => {
+  const dk = en.builder.price
+  const toman = (amount: number) => en.common.toman.replace('{{amount}}', new Intl.NumberFormat('en-US').format(amount))
+  const fetchedPrefix = dk.fetchedAt.split('{{date}}')[0]
+  const fixturePrice = 10_500_000
+  await page.addInitScript(() => localStorage.setItem('shop-assist:locale', 'en'))
+  await page.setViewportSize({ width: 1440, height: 1000 })
+
+  async function pickFromDigikala(model: string) {
+    await page.getByTestId('price-source-digikala').click()
+    await page.getByRole('button', { name: dk.searchDigikala }).click()
+    const picker = page.getByTestId('digikala-picker')
+    await expect(picker.getByRole('searchbox')).toHaveValue(model)
+    const results = picker.getByTestId('digikala-result')
+    await expect(results).toHaveCount(2)
+    await expect(results.nth(1).getByRole('button', { name: dk.pick })).toBeDisabled()
+    await results.first().getByRole('button', { name: dk.pick }).click()
+    await expect(picker).toHaveCount(0)
+    const card = page.getByTestId('digikala-card')
+    await expect(card).toContainText(toman(fixturePrice))
+    await expect(card).toContainText(fetchedPrefix)
+  }
+
+  // An empty build with a CPU priced from Digikala and a case priced by hand.
+  await page.goto('/builder')
+  await page.getByRole('button', { name: en.builder.startEmpty }).click()
+  const rail = page.locator('.rail-step')
+  await rail.nth(2).click()
+  await page.locator('.part-option', { hasText: 'Ryzen 5 7600' }).click()
+  await pickFromDigikala('AMD Ryzen 5 7600')
+  await rail.nth(0).click()
+  await page.locator('.part-option', { hasText: 'H5 Flow' }).click()
+  await page.locator('#case-price').fill('3000000')
+
+  // Review splits the total by source.
+  await page.locator('.rail-step.is-review').click()
+  await expect(page.getByRole('heading', { name: en.builder.reviewStep })).toBeVisible()
+  const digikalaSubtotal = page.getByTestId('subtotal-digikala')
+  const manualSubtotal = page.getByTestId('subtotal-manual')
+  const total = page.locator('.builder-side .summary-total .money')
+  await expect(digikalaSubtotal).toContainText(toman(fixturePrice))
+  await expect(manualSubtotal).toContainText(toman(3_000_000))
+  await expect(total).toHaveText(toman(fixturePrice + 3_000_000))
+  await expect(page.locator('.review-dk')).toContainText(fetchedPrefix)
+
+  // Updating every Digikala price keeps the same amounts and shows no error.
+  const updateAll = page.getByTestId('digikala-update-all')
+  await updateAll.click()
+  await expect(updateAll).toHaveText(dk.updateAll)
+  await expect(updateAll).toBeEnabled()
+  await expect(page.locator('.review-prices .field-error')).toHaveCount(0)
+  await expect(digikalaSubtotal).toContainText(toman(fixturePrice))
+  await expect(total).toHaveText(toman(fixturePrice + 3_000_000))
+
+  // A product Digikala fails on is reported as failed, not priced.
+  const failing = await page.request.post('/api/prices/digikala/quote', {
+    headers: { Origin: new URL(baseURL!).origin },
+    data: { items: [{ productId: 999 }] },
+  })
+  expect(failing.status()).toBe(200)
+  expect(await failing.json()).toMatchObject({ quotes: [], failed: [999] })
+
+  // Switching to a typed price starts from the Digikala price.
+  await rail.nth(2).click()
+  await page.getByTestId('price-source-manual').click()
+  await expect(page.locator('#cpu-price')).toHaveValue(String(fixturePrice))
+  await expect(page.getByTestId('digikala-card')).toHaveCount(0)
+
+  // Another catalog part starts without a price or a Digikala product.
+  await page.locator('.part-option', { hasText: 'Ryzen 7 7800X3D' }).click()
+  await expect(page.locator('#cpu-price')).toHaveValue('')
+  await expect(page.getByRole('radio', { name: dk.manual })).toBeChecked()
+  await expect(page.getByTestId('digikala-card')).toHaveCount(0)
+  await pickFromDigikala('AMD Ryzen 7 7800X3D')
+
+  // Save as a guest, then reopen the build: the Digikala line and its time survive.
+  await page.locator('.rail-step.is-review').click()
+  await page.getByLabel(en.summary.name).fill('Digikala build')
+  await page.getByRole('button', { name: en.summary.signInToSave }).first().click()
+  await signIn(page, randomPhone('0913'), en)
+  await expect(page.getByText(en.summary.saved)).toBeVisible()
+  await expect(page).toHaveURL(/\/builder\?id=[0-9a-f]{32}$/)
+  const line = page.locator('.review-dk')
+  await expect(line).toContainText(toman(fixturePrice))
+  const fetchedAt = (await line.locator('.field-hint').textContent())!.trim()
+  expect(fetchedAt.startsWith(fetchedPrefix)).toBeTruthy()
+
+  await page.getByRole('link', { name: en.nav.builds }).click()
+  await expect(page.getByTestId('profile-price-split')).toContainText(toman(fixturePrice))
+  await expect(page.getByTestId('profile-price-split')).toContainText(toman(3_000_000))
+  await page.getByRole('link', { name: 'Digikala build' }).click()
+  await expect(page).toHaveURL(/\/builder\?id=[0-9a-f]{32}$/)
+  for (const reload of [false, true]) {
+    if (reload) await page.reload()
+    await expect(line).toHaveCount(1)
+    await expect(line).toContainText(toman(fixturePrice))
+    await expect(line).toContainText(dk.digikala)
+    await expect(line.locator('.field-hint')).toHaveText(fetchedAt)
+    await expect(digikalaSubtotal).toContainText(toman(fixturePrice))
+    await expect(manualSubtotal).toContainText(toman(3_000_000))
+    await expect(total).toHaveText(toman(fixturePrice + 3_000_000))
+  }
 })

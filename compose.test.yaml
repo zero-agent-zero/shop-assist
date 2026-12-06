@@ -49,6 +49,26 @@ services:
       - web-node-modules:/src/web/node_modules
     command: ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
 
+  # Serves Digikala's search and product endpoints from the client's fixtures
+  # (internal/digikala/testdata). Product 999 answers 500. Stdlib only and
+  # never built into the runtime image.
+  fake-digikala:
+    image: golang:1.26
+    working_dir: /src
+    environment:
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - .:/src:ro
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    command: ["go", "run", "./cmd/fake-digikala", "-addr", ":8081", "-data", "internal/digikala/testdata"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 120s
+
   migrate:
     image: shop-assist:test
     build:
@@ -61,6 +81,7 @@ services:
       PUBLIC_ORIGIN: http://127.0.0.1:3000
       OTP_SECRET: test-only-secret-never-deploy-0000000
       LISTEN_ADDR: ":3000"
+      DIGIKALA_BASE_URL: http://fake-digikala:8081
     command: ["migrate"]
     depends_on:
       db:
@@ -77,6 +98,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      fake-digikala:
+        condition: service_healthy
 
   # Playwright in Microsoft's image (browsers and system libraries included).
   # The tag must match @playwright/test in web/package.json. It shares the app

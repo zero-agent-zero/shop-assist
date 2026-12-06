@@ -12,6 +12,7 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 - **Saving as a guest** stays in the builder: after naming the build, the guest verifies their mobile number inline and the build saves straight away.
 - **Five compatibility rules**: CPU socket, memory generation, case/motherboard size, cooler mount and power supply headroom. When data is missing, the result says so instead of guessing.
 - **Budget and power**: an optional budget with a progress bar, plus a power estimate with a recommended PSU size.
+- **Digikala prices**: each part's price can be typed in or picked from a Digikala search. The server signs the quote, so the browser cannot change it. Prices update individually or all at once, and the total is split into Digikala and entered prices with the time of each Digikala price. Digikala's API is unofficial and may need an Iranian exit proxy; see [docs/deployment.md](docs/deployment.md).
 - **Custom parts** with optional specs, so off-catalog parts still take part in the checks.
 - **Accounts**: passwordless OTP sign-in by SMS, private saved builds, duplicate and delete, read-only share links that can be revoked, and a copy-to-clipboard parts list.
 - **MCP server** over stdio or HTTP. See [docs/mcp.md](docs/mcp.md).
@@ -86,11 +87,12 @@ On the host:
 ```sh
 make test                     # Go unit tests, i18n check, TypeScript
 TEST_DATABASE_URL=postgres://… go test ./...   # adds PostgreSQL integration tests
-make dev-api DEV_PUBLIC_ORIGIN=http://127.0.0.1:3000   # API on :3000 accepting its own origin
+go run ./cmd/fake-digikala -addr 127.0.0.1:8081 -data internal/digikala/testdata &   # fake Digikala for the e2e suite
+DIGIKALA_BASE_URL=http://127.0.0.1:8081 make dev-api DEV_PUBLIC_ORIGIN=http://127.0.0.1:3000   # API on :3000 accepting its own origin
 make test-e2e                 # Playwright against it (npx playwright install chromium first)
 ```
 
-The browser tests cover both locales at 390, 768 and 1440 px, conflict highlighting, the guest → sign-in → save → share flow, and editing a saved build after its session expires.
+The browser tests cover both locales at 390, 768 and 1440 px, conflict highlighting, the guest → sign-in → save → share flow, editing a saved build after its session expires, and pricing a part from Digikala. In `compose.test.yaml` the app talks to `cmd/fake-digikala`, a small stdlib server that answers from the client's fixtures in `internal/digikala/testdata` (product `999` returns 500). It is not part of the runtime image.
 
 ## Deploy
 
