@@ -12,9 +12,11 @@ import (
 
 	"shop-assist/internal/auth"
 	"shop-assist/internal/config"
+	"shop-assist/internal/digikala"
 	"shop-assist/internal/httpapp"
 	"shop-assist/internal/mcp"
 	"shop-assist/internal/postgres"
+	"shop-assist/internal/pricing"
 	"shop-assist/web"
 )
 
@@ -84,9 +86,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Quotes stay verifiable when Digikala is disabled, so saved snapshots
+	// can still be saved again; only search and refresh need the source.
+	signer := pricing.NewSigner(cfg.OTPSecret)
+	var source pricing.PriceSource
+	if cfg.DigikalaEnabled {
+		client, err := digikala.New(digikala.Options{BaseURL: cfg.DigikalaBaseURL, ProxyURL: cfg.DigikalaProxyURL})
+		if err != nil {
+			return err
+		}
+		source = client
+	}
 	api := http.NewServeMux()
 	httpapp.RegisterAuth(api, service, cfg.PublicOrigin, cfg.SecureCookies)
-	httpapp.RegisterBuilds(api, db, service, cfg.PublicOrigin, cfg.SecureCookies)
+	httpapp.RegisterBuilds(api, db, service, signer, cfg.PublicOrigin, cfg.SecureCookies)
+	httpapp.RegisterPrices(api, source, signer, cfg.PublicOrigin)
 	var handler http.Handler = httpapp.NewRouter(assets, api, db.Ready)
 	if cfg.MCPHTTP {
 		root := http.NewServeMux()

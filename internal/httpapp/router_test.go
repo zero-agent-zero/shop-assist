@@ -44,3 +44,19 @@ func TestRouterSeparatesApplicationRoutesFromMissingResources(t *testing.T) {
 		})
 	}
 }
+
+func TestRouterAllowsDigikalaImages(t *testing.T) {
+	handler := NewRouter(fstest.MapFS{"index.html": {Data: []byte("x")}}, http.NewServeMux(), func(context.Context) error { return nil })
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	csp := response.Header().Get("Content-Security-Policy")
+	for _, directive := range strings.Split(csp, ";") {
+		if fields := strings.Fields(directive); len(fields) > 0 && fields[0] == "img-src" {
+			if !strings.Contains(directive, " https://dkstatics-public.digikala.com") {
+				t.Fatalf("img-src %q", directive)
+			}
+			return
+		}
+	}
+	t.Fatalf("no img-src in %q", csp)
+}

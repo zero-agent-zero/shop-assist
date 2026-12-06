@@ -10,15 +10,17 @@ import (
 	"shop-assist/internal/builder"
 	"shop-assist/internal/catalog"
 	"shop-assist/internal/postgres"
+	"shop-assist/internal/pricing"
 )
 
 type builds struct {
 	*accounts
-	db *postgres.Store
+	db     *postgres.Store
+	signer pricing.Signer
 }
 
-func RegisterBuilds(mux *http.ServeMux, db *postgres.Store, service *auth.Service, origin string, secure bool) {
-	b := &builds{accounts: defaultAccounts(service, origin, secure), db: db}
+func RegisterBuilds(mux *http.ServeMux, db *postgres.Store, service *auth.Service, signer pricing.Signer, origin string, secure bool) {
+	b := &builds{accounts: defaultAccounts(service, origin, secure), db: db, signer: signer}
 	mux.HandleFunc("GET /api/catalog", b.catalog)
 	mux.HandleFunc("GET /api/presets", b.presets)
 	mux.HandleFunc("POST /api/compatibility", b.mutation(b.compatibility))
@@ -124,6 +126,7 @@ func (b *builds) shared(w http.ResponseWriter, r *http.Request) {
 		buildError(w, err)
 		return
 	}
+	b.signSnapshots(result.Selections)
 	sendJSON(w, http.StatusOK, result.Public())
 }
 
@@ -159,6 +162,7 @@ func (b *builds) get(w http.ResponseWriter, r *http.Request, owner int64) {
 		buildError(w, err)
 		return
 	}
+	b.signSnapshots(result.Selections)
 	sendJSON(w, http.StatusOK, result)
 }
 
@@ -191,6 +195,7 @@ func (b *builds) save(w http.ResponseWriter, r *http.Request, owner int64) {
 		buildError(w, err)
 		return
 	}
+	b.signSnapshots(result.Selections)
 	status := http.StatusOK
 	if id == "" {
 		status = http.StatusCreated
@@ -213,6 +218,10 @@ func (b *builds) resolve(w http.ResponseWriter, r *http.Request, inputs []builde
 		selection.CustomName = strings.TrimSpace(selection.CustomName)
 		selection.Specs = builder.NormalizeSpecs(selection.Specs)
 		selection.PriceUpdatedAt = nil
+		if !b.priceFromQuote(&selection) {
+			apiError(w, http.StatusBadRequest, "invalid_quote")
+			return nil, false
+		}
 		selections[i] = selection
 	}
 	if err := builder.ValidateSelections(selections); err != nil {
@@ -244,6 +253,41 @@ func (b *builds) resolve(w http.ResponseWriter, r *http.Request, inputs []builde
 		inputs[i].Selection = selection
 	}
 	return selections, true
+}
+
+// priceFromQuote makes the signed token the only source of a Digikala price:
+// the request's digikala object, priceTomans and priceUpdatedAt are replaced
+// by the verified quote. Manual selections lose any Digikala data. Unknown
+// sources are left for ValidateSelections to reject.
+func (b *builds) priceFromQuote(selection *builder.Selection) bool {
+	selection.Digikala = nil
+	switch selection.PriceSource {
+	case builder.PriceDigikala:
+		quote, err := b.signer.Verify(selection.DigikalaToken)
+		if err != nil {
+			return false
+		}
+		selection.Digikala = &quote
+		selection.PriceTomans = quote.PriceTomans
+		if quote.PriceTomans != nil {
+			fetched := quote.FetchedAt
+			selection.PriceUpdatedAt = &fetched
+		}
+	case "", builder.PriceManual:
+		selection.PriceSource = builder.PriceManual
+		selection.DigikalaToken = ""
+	}
+	return true
+}
+
+// signSnapshots gives each stored Digikala snapshot a fresh token, so a
+// reopened build or a copy of a shared one can be saved again.
+func (b *builds) signSnapshots(selections []builder.Selection) {
+	for i, selection := range selections {
+		if selection.PriceSource == builder.PriceDigikala && selection.Digikala != nil {
+			selections[i].DigikalaToken = b.signer.Sign(*selection.Digikala)
+		}
+	}
 }
 
 func buildError(w http.ResponseWriter, err error) {

@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// The built app loads only same-origin scripts and fonts. Inline styles are
+// The built app loads only same-origin scripts and fonts. Product images may
+// come from Digikala's image CDN. Inline styles are
 // allowed for the CSS custom properties that drive the case animation.
-const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' data: https://dkstatics-public.digikala.com; style-src 'self' 'unsafe-inline'; " +
 	"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error) http.Handler {

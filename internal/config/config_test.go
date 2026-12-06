@@ -53,6 +53,10 @@ func TestDigikalaSettings(t *testing.T) {
 	if err != nil || cfg.DigikalaBaseURL != "http://127.0.0.1:9000" || cfg.DigikalaProxyURL != "http://10.0.0.1:3128" {
 		t.Fatalf("custom: %+v, %v", cfg, err)
 	}
+	cfg, err = read(map[string]string{"DIGIKALA_PROXY_URL": "http://user:pa%40ss@10.0.0.1:3128"})
+	if err != nil || cfg.DigikalaProxyURL != "http://user:pa%40ss@10.0.0.1:3128" {
+		t.Fatalf("authenticated proxy rejected: %v", err)
+	}
 	for name, env := range map[string]map[string]string{
 		"bad boolean":  {"DIGIKALA_ENABLED": "maybe"},
 		"not a url":    {"DIGIKALA_BASE_URL": "not-a-url"},

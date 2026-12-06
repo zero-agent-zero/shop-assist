@@ -94,9 +94,11 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	if err != nil || base.Hostname() == "" || base.User != nil || base.Path != "" || base.ForceQuery || base.RawQuery != "" || strings.Contains(cfg.DigikalaBaseURL, "#") || (base.Scheme != "https" && base.Scheme != "http") {
 		return Config{}, errors.New("DIGIKALA_BASE_URL must be an HTTP(S) origin")
 	}
+	// The proxy URL may carry credentials (user:pass@host), so it is never
+	// logged or included in errors.
 	if cfg.DigikalaProxyURL = get("DIGIKALA_PROXY_URL"); cfg.DigikalaProxyURL != "" {
 		proxy, err := url.Parse(cfg.DigikalaProxyURL)
-		if err != nil || proxy.Hostname() == "" || proxy.User != nil || (proxy.Path != "" && proxy.Path != "/") || proxy.RawQuery != "" || strings.Contains(cfg.DigikalaProxyURL, "#") || (proxy.Scheme != "http" && proxy.Scheme != "https") {
+		if err != nil || proxy.Hostname() == "" || (proxy.Path != "" && proxy.Path != "/") || proxy.RawQuery != "" || strings.Contains(cfg.DigikalaProxyURL, "#") || (proxy.Scheme != "http" && proxy.Scheme != "https") {
 			return Config{}, errors.New("DIGIKALA_PROXY_URL must be an HTTP(S) proxy address")
 		}
 	}
