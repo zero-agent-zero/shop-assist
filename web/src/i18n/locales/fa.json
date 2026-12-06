@@ -300,7 +300,8 @@
       "outOfStock": "ناموجود",
       "viewOnDigikala": "دیدن در دیجی‌کالا",
       "updateFailed_one": "قیمت {{count}} قطعه به‌روز نشد. قیمت قبلی می‌ماند.",
-      "updateFailed_other": "قیمت {{count}} قطعه به‌روز نشد. قیمت‌های قبلی می‌مانند."
+      "updateFailed_other": "قیمت {{count}} قطعه به‌روز نشد. قیمت‌های قبلی می‌مانند.",
+      "results": "نتیجه‌های دیجی‌کالا"
     },
     "caseLabel": "{{count}} از {{total}} قطعه نصب شده",
     "caseComplete": "همهٔ قطعه‌ها نصب شده‌اند",
@@ -370,7 +371,10 @@
     "signInBody": "ثبت‌نام و ورود یک مسیر است. به محض تأیید کد، اسمبلت ذخیره می‌شود.",
     "digikalaSubtotal": "قیمت‌های دیجی‌کالا",
     "manualSubtotal": "قیمت‌های واردشده توسط تو",
-    "oldestUpdate": "قدیمی‌ترین قیمت دیجی‌کالا: {{date}}"
+    "oldestUpdate": "قدیمی‌ترین قیمت دیجی‌کالا: {{date}}",
+    "partCount_one": "{{count}} قطعه",
+    "partCount_other": "{{count}} قطعه",
+    "priceSplit": "قیمت‌ها به تفکیک منبع"
   },
   "signin": {
     "title": "ورود با شمارهٔ موبایل",
@@ -416,7 +420,8 @@
     "deleted": "اسمبل حذف شد.",
     "deleteQuestion": "«{{name}}» حذف شود؟ این کار برگشت‌پذیر نیست.",
     "deleteLabel": "حذف {{name}}",
-    "keep": "نگه داشتن"
+    "keep": "نگه داشتن",
+    "priceSplit": "دیجی‌کالا: {{digikala}} · دستی: {{manual}}"
   },
   "share": {
     "title": "اسمبل اشتراکی",

@@ -55,7 +55,8 @@ export function Profile() {
     const copy = await api.save('', {
       name: t('profile.duplicateName', { name: full.name }).slice(0, 100),
       budgetTomans: full.budgetTomans,
-      selections: full.selections.map(selection => ({ ...selection, priceEdited: true })),
+      // A Digikala price is the server's, not the owner's: only manual prices count as edited.
+      selections: full.selections.map(selection => selection.priceSource === 'digikala' ? selection : { ...selection, priceEdited: true }),
     })
     setBuilds(current => [copy, ...current])
     setStatus(t('profile.duplicated'))
@@ -108,6 +109,9 @@ export function Profile() {
             {build.shared && <span className="pill info"><Icon name="link" size="sm" />{t('profile.shared')}</span>}
           </div>
           <p className="money">{formatToman(build.totalTomans)}</p>
+          {build.prices?.digikalaCount > 0 && <p className="build-meta" data-testid="profile-price-split">
+            {t('profile.priceSplit', { digikala: formatToman(build.prices.digikalaTomans), manual: formatToman(build.prices.manualTomans) })}
+          </p>}
           <div className="build-progress" role="img" aria-label={t('profile.parts', { count: build.partCount, total: categories.length })}>
             {categories.map((category, index) => <i key={category} className={index < build.partCount ? 'on' : undefined} />)}
           </div>

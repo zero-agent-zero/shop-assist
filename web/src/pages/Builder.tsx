@@ -3,15 +3,15 @@ import { CaseVisual } from '../components/CaseVisual'
 import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import {
-  api, categories, errorCode, isUnauthenticated, ruleCategories,
-  type Account, type Category, type Part, type Preset, type Review, type Specs, type Suggestion,
+  api, categories, errorCode, isUnauthenticated, quoteFailed, ruleCategories,
+  type Account, type Category, type Part, type Preset, type Review, type SignedQuote, type Specs, type Suggestion,
 } from '../lib/api'
 import {
   amountValue, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, readDraft, rememberDraft,
-  resolvedParts, toSelections, withManualPrice, type Draft, type DraftPart,
+  resolvedParts, toSelections, withDigikalaPrice, withManualPrice, type Draft, type DraftPart,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
-import { PartStep } from './builder/PartStep'
+import { PartStep, type DigikalaActions } from './builder/PartStep'
 import { ReviewStep } from './builder/ReviewStep'
 import { StartScreen } from './builder/StartScreen'
 import { Summary } from './builder/Summary'
@@ -19,6 +19,8 @@ import { SignInForm } from './SignIn'
 
 const reviewIndex = categories.length
 const mobileQuery = '(max-width: 1023px)'
+/** The most items the quote endpoint accepts in one request. */
+const quoteBatch = 10
 
 export function Builder() {
   const { t, tp, formatToman } = useI18n()
@@ -36,6 +38,7 @@ export function Builder() {
   const [shareToken, setShareToken] = useState<string>()
   const [shareBusy, setShareBusy] = useState(false)
   const [catalog, setCatalog] = useState<Part[]>()
+  const [digikalaEnabled, setDigikalaEnabled] = useState(false)
   const [presets, setPresets] = useState<Preset[]>([])
   const [account, setAccount] = useState<Account | null>()
   const [loadError, setLoadError] = useState('')
@@ -74,7 +77,10 @@ export function Builder() {
         throw failure
       }),
       initialId ? api.build(initialId, controller.signal) : Promise.resolve(null),
-    ]).then(([parts, ready, current, saved]) => {
+      // Without the feature flag the builder still works: manual prices only.
+      api.features(controller.signal).catch(() => ({ digikala: false })),
+    ]).then(([parts, ready, current, saved, features]) => {
+      setDigikalaEnabled(features.digikala)
       setCatalog(parts)
       setPresets(ready)
       setAccount(current)
@@ -223,6 +229,63 @@ export function Builder() {
     const current = draft.parts[target]
     if (current) setPart(target, { ...withManualPrice(current), price })
   }
+
+  function pickDigikala(target: Category, signed: SignedQuote) {
+    const current = draft.parts[target]
+    if (current) setPart(target, withDigikalaPrice(current, signed))
+  }
+
+  function switchToManual(target: Category) {
+    const current = draft.parts[target]
+    if (current) setPart(target, withManualPrice(current))
+  }
+
+  /** Refreshes Digikala quotes in batches. A failed item keeps its current price. */
+  async function updateDigikala(targets: Category[]): Promise<string> {
+    const previous = new Map<number, string>()
+    for (const target of targets) {
+      const part = draft.parts[target]
+      if (part?.priceSource === 'digikala' && part.digikala) previous.set(part.digikala.quote.productId, part.digikala.token)
+    }
+    const items = [...previous].map(([productId, token]) => ({ productId, previous: token }))
+    const quotes: SignedQuote[] = []
+    const failed: number[] = []
+    try {
+      for (let start = 0; start < items.length; start += quoteBatch) {
+        const result = await api.digikalaQuote(items.slice(start, start + quoteBatch))
+        quotes.push(...result.quotes)
+        failed.push(...result.failed)
+        applyQuotes(result.quotes)
+      }
+    } catch (failure) {
+      const code = errorCode(failure)
+      if (code === 'digikala_disabled') setDigikalaEnabled(false)
+      return t(`errors.${code}`)
+    }
+    if (quoteFailed({ quotes, failed })) return t('errors.digikala_unavailable')
+    const failedParts = targets.filter(target => {
+      const id = draft.parts[target]?.digikala?.quote.productId
+      return id !== undefined && failed.includes(id)
+    }).length
+    return failedParts > 0 ? tp('builder.price.updateFailed', failedParts) : ''
+  }
+
+  function applyQuotes(quotes: SignedQuote[]) {
+    if (!quotes.length) return
+    const byId = new Map(quotes.map(signed => [signed.quote.productId, signed]))
+    edit(current => {
+      const parts = { ...current.parts }
+      for (const target of categories) {
+        const part = parts[target]
+        // Only parts still priced from the same product take the new quote.
+        const signed = part?.priceSource === 'digikala' && part.digikala ? byId.get(part.digikala.quote.productId) : undefined
+        if (part && signed) parts[target] = withDigikalaPrice(part, signed)
+      }
+      return { ...current, parts }
+    })
+  }
+
+  const digikala: DigikalaActions = { enabled: digikalaEnabled, onPick: pickDigikala, onManual: switchToManual, onUpdate: updateDigikala }
 
   function startEmpty() {
     setStarted(true)
@@ -458,11 +521,11 @@ export function Builder() {
         {category
           ? <PartStep key={category} category={category} parts={catalog.filter(part => part.category === category)}
             selected={selected} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
-            nextLabel={primaryLabel}
+            nextLabel={primaryLabel} digikala={digikala}
             onChoose={choose} onCustom={(name, specs) => addCustom(category, name, specs)}
             onRemove={() => setPart(category, undefined)} onPrice={price => setPrice(category, price)}
             onBack={() => goTo(step - 1)} onNext={() => goTo(step + 1)} />
-          : <ReviewStep draft={draft} catalog={catalog} review={review} stepLabel={stepLabel} nameInput={nameInput}
+          : <ReviewStep draft={draft} catalog={catalog} review={review} digikala={digikala} stepLabel={stepLabel} nameInput={nameInput}
             signedIn={Boolean(account)} signInOpen={signInOpen} saving={saving} savedId={buildId} dirty={dirty}
             share={{ token: shareToken, busy: shareBusy }} notice={saveNotice} error={saveError}
             onName={name => edit(current => ({ ...current, name }))} onPrice={setPrice}

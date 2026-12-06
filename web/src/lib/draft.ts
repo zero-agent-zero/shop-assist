@@ -96,7 +96,8 @@ export function fromSelections(name: string, budget: number | null, selections: 
       name: selection.customName ?? '',
       specs: selection.catalogId ? {} : selection.specs ?? {},
       price: signed || selection.priceTomans === null || selection.priceTomans === undefined ? '' : String(selection.priceTomans),
-      priceUpdatedAt: selection.priceUpdatedAt,
+      // A Digikala part shows its own fetched and checked times, never the manual "price saved" note.
+      priceUpdatedAt: signed ? undefined : selection.priceUpdatedAt,
       ...(signed ? { priceSource: 'digikala' as const, digikala: signed } : {}),
     }
   }

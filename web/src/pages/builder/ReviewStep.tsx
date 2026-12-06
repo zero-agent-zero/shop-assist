@@ -5,14 +5,17 @@ import { categories, requiredCategories, ruleCategories, type Category, type Par
 import { resolvedParts, type Draft } from '../../lib/draft'
 import { SignInForm } from '../SignIn'
 import { AmountField } from './fields'
+import type { DigikalaActions } from './PartStep'
+import { PriceBreakdown } from './PriceBreakdown'
 
 export type ShareState = { token?: string; busy: boolean }
 
-export function ReviewStep({ draft, catalog, review, stepLabel, nameInput, signedIn, signInOpen, saving, savedId, dirty, share, notice, error,
+export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameInput, signedIn, signInOpen, saving, savedId, dirty, share, notice, error,
   onName, onPrice, onEdit, onSave, onSignedIn, onCancelSignIn, onShare, onUnshare, onCopyList, onBack }: {
   draft: Draft
   catalog: Part[]
   review?: Review
+  digikala: DigikalaActions
   stepLabel: string
   nameInput: RefObject<HTMLInputElement | null>
   signedIn: boolean
@@ -34,13 +37,32 @@ export function ReviewStep({ draft, catalog, review, stepLabel, nameInput, signe
   onCopyList: () => void
   onBack: () => void
 }) {
-  const { t, tp } = useI18n()
+  const { t, tp, formatToman, formatDate } = useI18n()
   const [copied, setCopied] = useState(false)
+  const [updating, setUpdating] = useState<Category | 'all' | null>(null)
+  const [priceMessage, setPriceMessage] = useState('')
   const signInBox = useRef<HTMLDivElement>(null)
   const resolved = new Map(resolvedParts(draft, catalog).map(part => [part.category, part]))
   const shareUrl = share.token ? `${location.origin}/share/${share.token}` : ''
   const conflicts = review?.checks.filter(check => check.status === 'mismatch') ?? []
   const missing = requiredCategories.filter(category => !resolved.has(category))
+  const digikalaParts = categories.filter(category => resolved.has(category) && signedQuote(category))
+  const hasPrices = review ? review.prices.digikalaCount + review.prices.manualCount + review.missingPrices > 0 : false
+
+  function signedQuote(category: Category) {
+    const part = draft.parts[category]
+    return part?.priceSource === 'digikala' ? part.digikala : undefined
+  }
+
+  async function updatePrices(targets: Category[], key: Category | 'all') {
+    setUpdating(key)
+    setPriceMessage('')
+    try {
+      setPriceMessage(await digikala.onUpdate(targets))
+    } finally {
+      setUpdating(null)
+    }
+  }
 
   useEffect(() => {
     if (signInOpen) signInBox.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -90,17 +112,44 @@ export function ReviewStep({ draft, catalog, review, stepLabel, nameInput, signe
       <div><strong>{t('builder.readyTitle')}</strong><p>{t('builder.readyBody')}</p></div>
     </div>}
 
+    {(hasPrices || digikalaParts.length > 0) && <div className="review-prices card">
+      {review && <PriceBreakdown prices={review.prices} missing={review.missingPrices} />}
+      {digikala.enabled && digikalaParts.length > 0 && <button type="button" className="button secondary small" data-testid="digikala-update-all"
+        disabled={updating !== null} onClick={() => updatePrices(digikalaParts, 'all')}>
+        {updating === 'all' ? t('builder.price.updating') : t('builder.price.updateAll')}
+      </button>}
+      <p className={priceMessage ? 'field-error' : 'visually-hidden'} role="status">{priceMessage}</p>
+    </div>}
+
     <ul className="review-list card">
       {categories.map(category => {
         const part = resolved.get(category)
+        const signed = signedQuote(category)
         return <li key={category} className={part ? 'is-filled' : 'is-missing'}>
           <div className="review-part">
             <span className="review-category">{t(`categories.${category}.name`)}</span>
             {part ? <bdi className="review-name">{part.label}</bdi> : <span className="review-name muted">{t('builder.notChosen')}</span>}
           </div>
           {part && <div className="review-price">
-            <AmountField id={'review-price-' + category} hideLabel label={`${t('builder.price.label')} — ${t(`categories.${category}.name`)}`} value={draft.parts[category]?.price ?? ''}
-              placeholder={t('builder.price.label')} onChange={value => onPrice(category, value)} />
+            {signed ? <div className="review-dk">
+              <span className="review-dk-price">
+                {signed.quote.priceTomans !== null
+                  ? <strong className="money small">{formatToman(signed.quote.priceTomans)}</strong>
+                  : <span className="muted">{t('builder.price.unavailable')}</span>}
+                <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
+                {!signed.quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+              </span>
+              <span className="field-hint">{signed.quote.priceTomans !== null
+                ? t('builder.price.fetchedAt', { date: formatDate(signed.quote.fetchedAt) })
+                : t('builder.price.checkedAt', { date: formatDate(signed.quote.checkedAt) })}</span>
+              {digikala.enabled && <button type="button" className="text-button" data-testid="digikala-update" disabled={updating !== null}
+                onClick={() => updatePrices([category], category)}>
+                {updating === category ? t('builder.price.updating') : t('builder.price.update')}
+                <span className="visually-hidden"> — {t(`categories.${category}.name`)}</span>
+              </button>}
+            </div>
+              : <AmountField id={'review-price-' + category} hideLabel label={`${t('builder.price.label')} — ${t(`categories.${category}.name`)}`} value={draft.parts[category]?.price ?? ''}
+                placeholder={t('builder.price.label')} onChange={value => onPrice(category, value)} />}
           </div>}
           <button type="button" className="text-button" onClick={() => onEdit(category)}
             aria-label={(part ? t('builder.change') : t('builder.choose')) + ' — ' + t(`categories.${category}.name`)}>

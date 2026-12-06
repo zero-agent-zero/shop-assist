@@ -1,9 +1,10 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { SpecChips, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
-import { requiredCategories, type Category, type Part, type Specs, type Status, type Suggestion } from '../../lib/api'
+import { requiredCategories, type Category, type Part, type SignedQuote, type Specs, type Status, type Suggestion } from '../../lib/api'
 import type { DraftPart } from '../../lib/draft'
+import { DigikalaPicker, ProductImage } from './DigikalaPicker'
 import { AmountField } from './fields'
 
 type SpecField = 'socket' | 'memory' | 'formFactor' | 'formFactors' | 'sockets' | 'powerWatts' | 'wattage'
@@ -94,29 +95,129 @@ function CustomPartForm({ category, current, onSave }: {
   </form>
 }
 
-function PricePanel({ category, selected, onPrice, onRemove }: {
+/** What the builder can do with Digikala prices. When disabled, existing Digikala prices still show. */
+export type DigikalaActions = {
+  enabled: boolean
+  onPick: (category: Category, quote: SignedQuote) => void
+  onManual: (category: Category) => void
+  /** Refreshes the parts' quotes and resolves to an error message, or '' when every price updated. */
+  onUpdate: (categories: Category[]) => Promise<string>
+}
+
+function DigikalaCard({ signed, cardRef, actions }: {
+  signed: SignedQuote
+  cardRef: RefObject<HTMLDivElement | null>
+  actions?: ReactNode
+}) {
+  const { t, formatToman, formatDate } = useI18n()
+  const titleId = useId()
+  const { quote } = signed
+  return <div className="dk-card" data-testid="digikala-card" ref={cardRef} tabIndex={-1} role="group" aria-labelledby={titleId}>
+    <ProductImage src={quote.image} size={72} />
+    <div className="dk-info">
+      <a id={titleId} className="dk-title" href={quote.url} target="_blank" rel="noopener noreferrer">
+        <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
+      </a>
+      <div className="dk-meta" aria-live="polite">
+        {quote.priceTomans !== null
+          ? <strong className="money small">{formatToman(quote.priceTomans)}</strong>
+          : <span className="muted">{t('builder.price.unavailable')}</span>}
+        {!quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+        {quote.priceTomans !== null && <span className="field-hint">{t('builder.price.fetchedAt', { date: formatDate(quote.fetchedAt) })}</span>}
+        {!quote.inStock && <span className="field-hint">{t('builder.price.checkedAt', { date: formatDate(quote.checkedAt) })}</span>}
+      </div>
+    </div>
+    {actions && <div className="dk-actions">{actions}</div>}
+  </div>
+}
+
+function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: {
   category: Category
+  label: string
   selected: DraftPart
+  digikala: DigikalaActions
   onPrice: (price: string) => void
   onRemove: () => void
 }) {
   const { t, formatDate } = useI18n()
+  const base = useId()
+  const signed = selected.priceSource === 'digikala' ? selected.digikala : undefined
+  const [wantDigikala, setWantDigikala] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const card = useRef<HTMLDivElement>(null)
+  const mode = signed || (digikala.enabled && wantDigikala) ? 'digikala' : 'manual'
+
+  function chooseManual() {
+    setWantDigikala(false)
+    setMessage('')
+    if (signed) digikala.onManual(category)
+  }
+
+  function pick(quote: SignedQuote) {
+    digikala.onPick(category, quote)
+    setPickerOpen(false)
+    setMessage('')
+    window.requestAnimationFrame(() => card.current?.focus())
+  }
+
+  async function update() {
+    setBusy(true)
+    setMessage('')
+    try {
+      setMessage(await digikala.onUpdate([category]))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <div className="price-panel">
     {selected.source === 'custom' && <p className="byline"><Icon name="user" size="sm" />{t('builder.custom.byYou')}: <bdi>{selected.name}</bdi></p>}
-    <AmountField label={t('builder.price.label')} hint={t('builder.price.hint')} value={selected.price} onChange={onPrice}
-      id={category + '-price'}
-      note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
+    {digikala.enabled && <fieldset className="segmented">
+      <legend>{t('builder.price.source')}</legend>
+      <div className="segmented-options">
+        <label data-testid="price-source-manual">
+          <input type="radio" name={base + '-source'} value="manual" checked={mode === 'manual'} onChange={chooseManual} />
+          <span>{t('builder.price.manual')}</span>
+        </label>
+        <label data-testid="price-source-digikala">
+          <input type="radio" name={base + '-source'} value="digikala" checked={mode === 'digikala'}
+            onChange={() => { setWantDigikala(true); setMessage('') }} />
+          <span>{t('builder.price.digikala')}</span>
+        </label>
+      </div>
+    </fieldset>}
+
+    {mode === 'manual'
+      ? <AmountField label={t('builder.price.label')} hint={t('builder.price.hint')} value={selected.price} onChange={onPrice}
+        id={category + '-price'}
+        note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
+      : signed
+        ? <DigikalaCard signed={signed} cardRef={card} actions={digikala.enabled ? <>
+          <button type="button" className="button secondary small" data-testid="digikala-update" disabled={busy} onClick={update}>
+            {busy ? t('builder.price.updating') : t('builder.price.update')}
+          </button>
+          <button type="button" className="button ghost small" disabled={busy} onClick={() => setPickerOpen(true)}>{t('builder.price.changeProduct')}</button>
+        </> : <button type="button" className="text-button" onClick={chooseManual}>{t('builder.price.manual')}</button>} />
+        : <button type="button" className="button secondary dk-search" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}>
+          <Icon name="search" size="sm" />{t('builder.price.searchDigikala')}
+        </button>}
+    <p className={message ? 'field-error' : 'visually-hidden'} role="status">{message}</p>
+
+    {pickerOpen && <DigikalaPicker open initialQuery={label} onPick={pick} onClose={() => setPickerOpen(false)} />}
     <button type="button" className="text-button danger" onClick={onRemove}><Icon name="trash" size="sm" />{t('builder.remove')}</button>
   </div>
 }
 
-export function PartStep({ category, parts, selected, suggestions, stepLabel, nextLabel, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
+export function PartStep({ category, parts, selected, suggestions, stepLabel, nextLabel, digikala, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
   category: Category
   parts: Part[]
   selected?: DraftPart
   suggestions?: Suggestion[]
   stepLabel: string
   nextLabel: string
+  digikala: DigikalaActions
   onChoose: (part: Part) => void
   onCustom: (name: string, specs: Specs) => void
   onRemove: () => void
@@ -183,7 +284,8 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
             <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
               {t('common.manufacturerSpec')}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
             </a>
-            {isSelected && selected && <PricePanel category={category} selected={selected} onPrice={onPrice} onRemove={onRemove} />}
+            {isSelected && selected && <PricePanel category={category} label={`${part.manufacturer} ${part.model}`} selected={selected}
+              digikala={digikala} onPrice={onPrice} onRemove={onRemove} />}
           </div>
         </li>
       })}
@@ -196,7 +298,7 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
       </button>
       {customOpen && <CustomPartForm key={category + (selected?.source ?? '')} category={category} current={selected} onSave={onCustom} />}
       {selected?.source === 'custom' && <div className="part-card is-selected">
-        <PricePanel category={category} selected={selected} onPrice={onPrice} onRemove={onRemove} />
+        <PricePanel category={category} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} />
       </div>}
     </div>
 

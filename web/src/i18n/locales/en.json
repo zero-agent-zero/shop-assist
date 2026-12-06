@@ -300,7 +300,8 @@
       "outOfStock": "Out of stock",
       "viewOnDigikala": "View on Digikala",
       "updateFailed_one": "Couldn't update {{count}} price. The saved price stays.",
-      "updateFailed_other": "Couldn't update {{count}} prices. The saved prices stay."
+      "updateFailed_other": "Couldn't update {{count}} prices. The saved prices stay.",
+      "results": "Digikala results"
     },
     "caseLabel": "{{count}} of {{total}} parts installed",
     "caseComplete": "All parts installed",
@@ -370,7 +371,10 @@
     "signInBody": "New or returning, it is the same step. Your build saves as soon as the code is verified.",
     "digikalaSubtotal": "Digikala prices",
     "manualSubtotal": "Prices you entered",
-    "oldestUpdate": "Oldest Digikala price: {{date}}"
+    "oldestUpdate": "Oldest Digikala price: {{date}}",
+    "partCount_one": "{{count}} part",
+    "partCount_other": "{{count}} parts",
+    "priceSplit": "Prices by source"
   },
   "signin": {
     "title": "Sign in with your mobile",
@@ -416,7 +420,8 @@
     "deleted": "Build deleted.",
     "deleteQuestion": "Delete “{{name}}”? This cannot be undone.",
     "deleteLabel": "Delete {{name}}",
-    "keep": "Keep build"
+    "keep": "Keep build",
+    "priceSplit": "Digikala: {{digikala}} · Manual: {{manual}}"
   },
   "share": {
     "title": "Shared build",

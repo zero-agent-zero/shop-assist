@@ -430,3 +430,93 @@
 .vertical-card.is-soon { background: var(--bg); box-shadow: none; border-style: dashed; }
 .vertical-card.is-soon h3, .vertical-card.is-soon p { opacity: .75; }
 @media (prefers-reduced-motion: reduce) { .vertical-card.is-live { transition: none; } .vertical-card.is-live:hover { transform: none; } }
+
+/* ---------- Digikala pricing ---------- */
+.segmented { display: grid; gap: 6px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.segmented legend { padding: 0; margin-block-end: 6px; font-weight: 650; font-size: var(--text-sm); }
+.segmented-options {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
+}
+.segmented-options label {
+  position: relative; display: flex; align-items: center; justify-content: center; min-block-size: 40px; padding: 4px 10px;
+  border-radius: 6px; color: var(--muted); font-weight: 650; font-size: var(--text-sm); text-align: center; cursor: pointer;
+  transition: background-color var(--fast), color var(--fast), box-shadow var(--fast);
+}
+.segmented-options label:hover { color: var(--ink); }
+/* The native radio covers its label, so clicks, keyboard arrows and screen readers all use it directly. */
+.segmented-options input {
+  position: absolute; inset: 0; inline-size: 100%; block-size: 100%; min-block-size: 0;
+  margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer;
+}
+.segmented-options label:has(input:checked) { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+.segmented-options label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.dk-search { justify-self: start; }
+
+.source-tag {
+  display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; white-space: nowrap;
+  background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-xs); font-weight: 700;
+}
+.source-tag.is-digikala { background: var(--primary-soft); color: var(--primary); }
+
+.dk-image { flex: none; border-radius: var(--radius-sm); border: 1px solid var(--line); background: #fff; object-fit: contain; }
+.dk-image.is-empty { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+.dk-link {
+  display: inline-flex; align-items: center; gap: 4px; max-inline-size: 100%; min-block-size: 28px;
+  color: var(--muted); font-size: var(--text-xs); text-decoration: none;
+}
+.dk-link:hover { color: var(--primary); text-decoration: underline; }
+.dk-link bdi, .dk-title bdi { min-inline-size: 0; overflow-wrap: anywhere; }
+
+.dk-card {
+  display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--s3); align-items: start; padding: var(--s3);
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.dk-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.dk-info { display: grid; gap: 4px; min-inline-size: 0; }
+.dk-title { display: inline-flex; align-items: flex-start; gap: 4px; color: var(--ink); font-weight: 700; font-size: var(--text-sm); line-height: 1.5; text-decoration: none; }
+.dk-title .icon { margin-block-start: 3px; color: var(--muted); }
+.dk-title:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.dk-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s2); }
+.dk-meta .field-hint { flex-basis: 100%; }
+.dk-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+
+.picker .sheet-head { z-index: 1; padding-block: var(--s2); background: var(--bg); }
+.picker-body { gap: var(--s3); }
+.picker-status .alert { align-items: center; }
+.alert.is-wait { background: var(--warn-soft); color: var(--warn); }
+.picker-results { display: grid; gap: var(--s2); }
+.picker-result {
+  display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s2) var(--s3); align-items: start; padding: var(--s3);
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.picker-result > .button { grid-column: 1 / -1; justify-self: stretch; }
+.picker-result.is-unpriced .picker-title { color: var(--ink-soft); }
+.picker-info { display: grid; gap: 2px; min-inline-size: 0; }
+.picker-title { font-weight: 700; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.picker-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s2); }
+@media (min-width: 560px) {
+  .picker-result { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; }
+  .picker-result > .button { grid-column: auto; }
+}
+@media (min-width: 768px) {
+  .sheet.picker { max-inline-size: 640px; max-block-size: min(720px, 86dvh); margin: auto; border-radius: var(--radius-lg); }
+}
+
+.price-breakdown { display: grid; gap: var(--s2); }
+.price-breakdown dl { display: grid; gap: 6px; }
+.price-breakdown dl > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px var(--s3); }
+.price-breakdown dt { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-xs); }
+.price-breakdown-notes { display: grid; gap: 2px; color: var(--muted); font-size: var(--text-xs); }
+.price-breakdown-notes span { display: inline-flex; align-items: center; gap: 6px; }
+.review-prices { display: grid; gap: var(--s3); padding: var(--s4); }
+.review-prices > .button { justify-self: start; }
+.review-dk { display: grid; gap: 2px; justify-items: start; }
+.review-dk-price { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s2); }
+.review-dk .text-button { min-block-size: 32px; }
+.summary-split { display: flex; flex-wrap: wrap; gap: 2px var(--s3); color: var(--ink-soft); font-size: var(--text-xs); }
+.line-price { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px var(--s2); max-inline-size: 240px; text-align: end; }
+.line-price .field-hint { flex-basis: 100%; }
+@media (max-width: 599px) {
+  .review-list.compact > li .line-price { grid-column: 1 / -1; justify-content: flex-start; max-inline-size: none; text-align: start; }
+}
