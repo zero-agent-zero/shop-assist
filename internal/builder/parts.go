@@ -42,12 +42,15 @@ type Specs struct {
 }
 
 type Selection struct {
-	Category       Category   `json:"category"`
-	CatalogID      string     `json:"catalogId,omitempty"`
-	CustomName     string     `json:"customName,omitempty"`
-	Specs          Specs      `json:"specs"`
-	PriceTomans    *int64     `json:"priceTomans"`
-	PriceUpdatedAt *time.Time `json:"priceUpdatedAt,omitempty"`
+	Category       Category       `json:"category"`
+	CatalogID      string         `json:"catalogId,omitempty"`
+	CustomName     string         `json:"customName,omitempty"`
+	Specs          Specs          `json:"specs"`
+	PriceTomans    *int64         `json:"priceTomans"`
+	PriceUpdatedAt *time.Time     `json:"priceUpdatedAt,omitempty"`
+	PriceSource    string         `json:"priceSource,omitempty"` // "" == manual
+	Digikala       *DigikalaQuote `json:"digikala,omitempty"`
+	DigikalaToken  string         `json:"digikalaToken,omitempty"`
 }
 
 var knownSockets = []string{
@@ -60,8 +63,8 @@ var knownSockets = []string{
 
 var knownFormFactors = []string{"EATX", "ATX", "MATX", "ITX"}
 
-func knownSocket(socket string) bool     { return slices.Contains(knownSockets, socket) }
-func knownFormFactor(value string) bool  { return slices.Contains(knownFormFactors, value) }
+func knownSocket(socket string) bool    { return slices.Contains(knownSockets, socket) }
+func knownFormFactor(value string) bool { return slices.Contains(knownFormFactors, value) }
 func knownMemory(memory string) bool {
 	switch memory {
 	case "DDR1", "DDR2", "DDR3", "DDR4", "DDR5":
@@ -192,6 +195,15 @@ func ValidateSelections(selections []Selection) error {
 		name := strings.TrimSpace(selection.CustomName)
 		if (selection.CatalogID == "") == (name == "") || utf8.RuneCountInString(name) > 160 {
 			return fmt.Errorf("provide one catalog ID or a custom name of at most 160 characters")
+		}
+		switch selection.PriceSource {
+		case "", PriceManual:
+		case PriceDigikala:
+			if selection.Digikala == nil {
+				return fmt.Errorf("a Digikala price needs a product snapshot")
+			}
+		default:
+			return fmt.Errorf("unknown price source %q", selection.PriceSource)
 		}
 		if selection.PriceTomans != nil && (*selection.PriceTomans < 0 || *selection.PriceTomans > MaxPriceTomans) {
 			return fmt.Errorf("price must be between zero and %d tomans", MaxPriceTomans)

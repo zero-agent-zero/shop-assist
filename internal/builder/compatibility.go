@@ -43,6 +43,7 @@ type Review struct {
 	TotalTomans   int64          `json:"totalTomans"`
 	MissingPrices int            `json:"missingPrices"`
 	Power         *PowerEstimate `json:"power,omitempty"`
+	Prices        PriceBreakdown `json:"prices"`
 }
 
 func ReviewSelections(selections []Selection) Review {
@@ -52,6 +53,7 @@ func ReviewSelections(selections []Selection) Review {
 		TotalTomans:   total,
 		MissingPrices: missing,
 		Power:         EstimatePower(selections),
+		Prices:        Breakdown(selections),
 	}
 }
 

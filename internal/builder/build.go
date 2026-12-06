@@ -14,14 +14,15 @@ type BuildInput struct {
 }
 
 type Summary struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	UpdatedAt     time.Time `json:"updatedAt"`
-	TotalTomans   int64     `json:"totalTomans"`
-	MissingPrices int       `json:"missingPrices"`
-	BudgetTomans  *int64    `json:"budgetTomans"`
-	PartCount     int       `json:"partCount"`
-	Shared        bool      `json:"shared"`
+	ID            string         `json:"id"`
+	Name          string         `json:"name"`
+	UpdatedAt     time.Time      `json:"updatedAt"`
+	TotalTomans   int64          `json:"totalTomans"`
+	MissingPrices int            `json:"missingPrices"`
+	BudgetTomans  *int64         `json:"budgetTomans"`
+	PartCount     int            `json:"partCount"`
+	Shared        bool           `json:"shared"`
+	Prices        PriceBreakdown `json:"prices"`
 }
 
 type Build struct {
@@ -43,11 +44,12 @@ type SharedBuild struct {
 	Selections    []Selection    `json:"selections"`
 	Checks        []Check        `json:"checks"`
 	Power         *PowerEstimate `json:"power,omitempty"`
+	Prices        PriceBreakdown `json:"prices"`
 }
 
 func (b Build) Public() SharedBuild {
 	return SharedBuild{
 		Name: b.Name, UpdatedAt: b.UpdatedAt, TotalTomans: b.TotalTomans, MissingPrices: b.MissingPrices,
-		BudgetTomans: b.BudgetTomans, Selections: b.Selections, Checks: b.Checks, Power: b.Power,
+		BudgetTomans: b.BudgetTomans, Selections: b.Selections, Checks: b.Checks, Power: b.Power, Prices: b.Prices,
 	}
 }

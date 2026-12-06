@@ -1,6 +1,9 @@
 package builder
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func statusOf(checks []Check, rule string) string {
 	for _, check := range checks {
@@ -128,5 +131,54 @@ func TestUnknownSocketDoesNotCountAsMatch(t *testing.T) {
 		if statusOf(checks, RuleCPUSocket) != StatusInsufficient {
 			t.Errorf("unknown socket %q check = %+v", socket, checks[0])
 		}
+	}
+}
+
+func TestBreakdownSplitsBySource(t *testing.T) {
+	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	older := at.Add(-time.Hour)
+	p := func(v int64) *int64 { return &v }
+	got := Breakdown([]Selection{
+		{Category: CPU, PriceTomans: p(9_800_000), PriceSource: PriceDigikala, Digikala: &DigikalaQuote{FetchedAt: at}},
+		{Category: Graphics, PriceTomans: p(30_000_000), PriceSource: PriceDigikala, Digikala: &DigikalaQuote{FetchedAt: older}},
+		{Category: Case, PriceTomans: p(4_200_000)},
+		{Category: Memory, PriceTomans: p(0), PriceSource: PriceManual},
+		{Category: Power},
+		{Category: Storage, PriceSource: PriceDigikala, Digikala: &DigikalaQuote{FetchedAt: older.Add(-time.Hour)}},
+	})
+	if got.ManualTomans != 4_200_000 || got.ManualCount != 2 || got.DigikalaTomans != 39_800_000 || got.DigikalaCount != 2 {
+		t.Fatalf("unexpected breakdown %+v", got)
+	}
+	if got.OldestDigikalaAt == nil || !got.OldestDigikalaAt.Equal(older) {
+		t.Fatalf("oldest = %v, want %v", got.OldestDigikalaAt, older)
+	}
+	if empty := Breakdown(nil); empty.OldestDigikalaAt != nil {
+		t.Fatalf("empty breakdown should have no oldest time: %+v", empty)
+	}
+}
+
+func TestValidateSelectionsPriceSource(t *testing.T) {
+	if err := ValidateSelections([]Selection{{Category: Case, CustomName: "x", PriceSource: "torob"}}); err == nil {
+		t.Fatal("unknown price source accepted")
+	}
+	if err := ValidateSelections([]Selection{{Category: Case, CustomName: "x", PriceSource: PriceDigikala}}); err == nil {
+		t.Fatal("digikala source without snapshot accepted")
+	}
+	for _, sel := range []Selection{
+		{Category: Case, CustomName: "x"},
+		{Category: Case, CustomName: "x", PriceSource: PriceManual},
+		{Category: Case, CustomName: "x", PriceSource: PriceDigikala, Digikala: &DigikalaQuote{}},
+	} {
+		if err := ValidateSelections([]Selection{sel}); err != nil {
+			t.Fatalf("%q rejected: %v", sel.PriceSource, err)
+		}
+	}
+}
+
+func TestReviewSelectionsIncludesPriceBreakdown(t *testing.T) {
+	price := int64(4_200_000)
+	review := ReviewSelections([]Selection{{Category: Case, PriceTomans: &price}})
+	if review.Prices.ManualCount != 1 || review.Prices.ManualTomans != price {
+		t.Fatalf("unexpected prices %+v", review.Prices)
 	}
 }
