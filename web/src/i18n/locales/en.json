@@ -281,7 +281,26 @@
       "label": "Price",
       "hint": "Whole tomans. Leave empty if you don't know yet.",
       "invalid": "Enter a whole number up to one trillion.",
-      "updated": "Price saved {{date}}"
+      "updated": "Price saved {{date}}",
+      "source": "Price source",
+      "manual": "Enter it myself",
+      "digikala": "Digikala",
+      "searchDigikala": "Find on Digikala",
+      "searchPlaceholder": "Search Digikala",
+      "noResults": "No products found. Try other words.",
+      "pick": "Use this price",
+      "update": "Update price",
+      "updateAll": "Update Digikala prices",
+      "updating": "Updating…",
+      "changeProduct": "Change product",
+      "fetchedAt": "Digikala price from {{date}}",
+      "enteredAt": "Entered by you",
+      "unavailable": "No price on Digikala",
+      "checkedAt": "Checked {{date}}",
+      "outOfStock": "Out of stock",
+      "viewOnDigikala": "View on Digikala",
+      "updateFailed_one": "Couldn't update {{count}} price. The saved price stays.",
+      "updateFailed_other": "Couldn't update {{count}} prices. The saved prices stay."
     },
     "caseLabel": "{{count}} of {{total}} parts installed",
     "caseComplete": "All parts installed",
@@ -348,7 +367,10 @@
     "saveTitle": "Name and save your build",
     "saveTitleSaved": "Build details",
     "signInTitle": "Confirm your mobile to save",
-    "signInBody": "New or returning, it is the same step. Your build saves as soon as the code is verified."
+    "signInBody": "New or returning, it is the same step. Your build saves as soon as the code is verified.",
+    "digikalaSubtotal": "Digikala prices",
+    "manualSubtotal": "Prices you entered",
+    "oldestUpdate": "Oldest Digikala price: {{date}}"
   },
   "signin": {
     "title": "Sign in with your mobile",
@@ -422,7 +444,12 @@
     "invalid_catalog_part": "That part isn't in the catalog for this category.",
     "build_not_found": "This build doesn't exist or isn't yours.",
     "internal_error": "Something failed on our side. Try again.",
-    "network": "Can't reach Shop Assist. Check your connection and try again."
+    "network": "Can't reach Shop Assist. Check your connection and try again.",
+    "invalid_query": "Enter a search of up to 100 characters.",
+    "invalid_quote": "That Digikala price couldn't be verified. Search for the product again.",
+    "invalid_request": "That request wasn't valid. Reload the page and try again.",
+    "digikala_unavailable": "Digikala is unavailable. Try again or enter the price manually.",
+    "digikala_disabled": "Digikala prices are turned off right now. Enter the price manually."
   },
   "theme": {
     "light": "Light",

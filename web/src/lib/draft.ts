@@ -1,4 +1,4 @@
-import { categories, type Category, type Part, type Preset, type Selection, type Specs } from './api'
+import { categories, type Category, type Part, type Preset, type PriceSource, type Selection, type SignedQuote, type Specs } from './api'
 
 /** One part slot as the builder edits it. Prices stay strings while typing. */
 export type DraftPart = {
@@ -8,6 +8,8 @@ export type DraftPart = {
   price: string
   priceEdited?: boolean
   priceUpdatedAt?: string
+  priceSource?: PriceSource // missing means manual
+  digikala?: SignedQuote
 }
 export type Draft = {
   name: string
@@ -17,11 +19,12 @@ export type Draft = {
 
 export const emptyDraft: Draft = { name: '', budget: '', parts: {} }
 export const maxTomans = 1_000_000_000_000
-const storageKey = 'shop-assist:draft:v2'
+const storageKey = 'shop-assist:draft:v3'
+const legacyStorageKey = 'shop-assist:draft:v2' // drafts from before price sources; they load as manual
 
 export function readDraft(): Draft | null {
   try {
-    const saved = localStorage.getItem(storageKey)
+    const saved = localStorage.getItem(storageKey) ?? localStorage.getItem(legacyStorageKey)
     if (!saved) return null
     const draft = JSON.parse(saved) as Draft
     return draft && typeof draft === 'object' && draft.parts ? { ...emptyDraft, ...draft } : null
@@ -37,6 +40,7 @@ export function rememberDraft(draft: Draft | null) {
     } else {
       localStorage.removeItem(storageKey)
     }
+    localStorage.removeItem(legacyStorageKey)
   } catch {
     // The draft remains editable in memory.
   }
@@ -66,13 +70,17 @@ export function isCustomIncomplete(part?: DraftPart) {
 }
 
 export function toSelections(draft: Draft): Selection[] {
-  return categories.flatMap(category => {
+  return categories.flatMap((category): Selection[] => {
     const part = draft.parts[category]
     if (!part || isCustomIncomplete(part)) return []
     const price = amountValue(part.price)
     const source = part.source === 'custom'
       ? { customName: part.name.trim(), specs: part.specs }
       : { catalogId: part.source, specs: {} }
+    if (part.priceSource === 'digikala' && part.digikala) {
+      // The server owns a Digikala price: send the signed token, never an amount.
+      return [{ category, ...source, priceSource: 'digikala' as const, digikalaToken: part.digikala.token, priceTomans: null }]
+    }
     return [{ category, ...source, priceTomans: price === null || Number.isNaN(price) ? null : price, priceEdited: part.priceEdited }]
   })
 }
@@ -80,15 +88,37 @@ export function toSelections(draft: Draft): Selection[] {
 export function fromSelections(name: string, budget: number | null, selections: Selection[]): Draft {
   const parts: Draft['parts'] = {}
   for (const selection of selections) {
+    const signed = selection.priceSource === 'digikala' && selection.digikala && selection.digikalaToken
+      ? { quote: selection.digikala, token: selection.digikalaToken }
+      : undefined
     parts[selection.category] = {
       source: selection.catalogId ?? 'custom',
       name: selection.customName ?? '',
       specs: selection.catalogId ? {} : selection.specs ?? {},
-      price: selection.priceTomans === null || selection.priceTomans === undefined ? '' : String(selection.priceTomans),
+      price: signed || selection.priceTomans === null || selection.priceTomans === undefined ? '' : String(selection.priceTomans),
       priceUpdatedAt: selection.priceUpdatedAt,
+      ...(signed ? { priceSource: 'digikala' as const, digikala: signed } : {}),
     }
   }
   return { name, budget: budget === null || budget === undefined ? '' : String(budget), parts }
+}
+
+/** Uses a Digikala product as the part's price. The price field stays empty: the server reads it from the token. */
+export function withDigikalaPrice(part: DraftPart, signed: SignedQuote): DraftPart {
+  return { ...part, priceSource: 'digikala', digikala: signed, price: '', priceEdited: undefined, priceUpdatedAt: undefined }
+}
+
+/** Switches to a typed price, starting from the last Digikala price if there was one. */
+export function withManualPrice(part: DraftPart): DraftPart {
+  const last = part.digikala?.quote.priceTomans
+  const { digikala: _digikala, ...rest } = part
+  return {
+    ...rest,
+    priceSource: 'manual',
+    price: last === null || last === undefined ? part.priceSource === 'digikala' ? '' : part.price : String(last),
+    priceEdited: true,
+    priceUpdatedAt: undefined,
+  }
 }
 
 export function fromPreset(preset: Preset, current: Draft): Draft {
@@ -112,7 +142,7 @@ export function resolvedParts(draft: Draft, catalog: Part[]) {
       label: catalogPart ? `${catalogPart.manufacturer} ${catalogPart.model}` : part.name.trim(),
       specs: catalogPart?.specs ?? part.specs,
       catalogPart,
-      price: amountValue(part.price),
+      price: part.priceSource === 'digikala' && part.digikala ? part.digikala.quote.priceTomans : amountValue(part.price),
     }]
   })
 }

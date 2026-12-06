@@ -8,7 +8,7 @@ import {
 } from '../lib/api'
 import {
   amountValue, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, readDraft, rememberDraft,
-  resolvedParts, toSelections, type Draft, type DraftPart,
+  resolvedParts, toSelections, withManualPrice, type Draft, type DraftPart,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
 import { PartStep } from './builder/PartStep'
@@ -221,7 +221,7 @@ export function Builder() {
 
   function setPrice(target: Category, price: string) {
     const current = draft.parts[target]
-    if (current) setPart(target, { ...current, price, priceEdited: true, priceUpdatedAt: undefined })
+    if (current) setPart(target, { ...withManualPrice(current), price })
   }
 
   function startEmpty() {

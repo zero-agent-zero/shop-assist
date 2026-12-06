@@ -19,6 +19,26 @@ export type Part = {
   sourceUrl: string
   specs: Specs
 }
+export type PriceSource = 'manual' | 'digikala'
+export type DigikalaQuote = {
+  productId: number
+  title: string
+  url: string
+  image?: string
+  priceTomans: number | null
+  fetchedAt: string
+  inStock: boolean
+  checkedAt: string
+}
+/** A quote plus the server's signature. The server trusts the price only through this token. */
+export type SignedQuote = { quote: DigikalaQuote; token: string }
+export type PriceBreakdown = {
+  manualTomans: number
+  manualCount: number
+  digikalaTomans: number
+  digikalaCount: number
+  oldestDigikalaAt?: string
+}
 export type Selection = {
   category: Category
   catalogId?: string
@@ -27,6 +47,9 @@ export type Selection = {
   priceTomans: number | null
   priceUpdatedAt?: string
   priceEdited?: boolean
+  priceSource?: PriceSource
+  digikala?: DigikalaQuote
+  digikalaToken?: string
 }
 export const rules = ['cpu_socket', 'memory_generation', 'case_form_factor', 'cooler_socket', 'power_supply'] as const
 export type Rule = (typeof rules)[number]
@@ -41,7 +64,7 @@ export const ruleCategories: Record<Rule, Category[]> = {
 }
 export type Check = { rule: Rule; status: Status; actual?: string; expected?: string }
 export type PowerEstimate = { estimatedWatts: number; recommendedWatts: number }
-export type Review = { totalTomans: number; missingPrices: number; checks: Check[]; power?: PowerEstimate }
+export type Review = { totalTomans: number; missingPrices: number; prices: PriceBreakdown; checks: Check[]; power?: PowerEstimate }
 export type Suggestion = { partId: string; status: Status; checks: Check[] }
 export const presetIds = ['starter', 'compact', 'gaming', 'enthusiast'] as const
 export type PresetId = (typeof presetIds)[number]
@@ -51,6 +74,7 @@ export type BuildSummary = {
   name: string
   totalTomans: number
   missingPrices: number
+  prices: PriceBreakdown
   budgetTomans: number | null
   partCount: number
   shared: boolean
@@ -65,8 +89,16 @@ export const errorCodes = [
   'invalid_phone', 'invalid_code', 'rate_limited', 'delivery_unavailable', 'sign_in_required', 'invalid_origin',
   'invalid_build_name', 'invalid_budget', 'invalid_selections', 'invalid_catalog_part', 'build_not_found',
   'internal_error', 'network',
+  'invalid_query', 'invalid_quote', 'invalid_request', 'digikala_unavailable', 'digikala_disabled',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
+
+export type QuoteResult = { quotes: SignedQuote[]; failed: number[] }
+
+/** The server answers 200 even when Digikala fails for every item; that means it is unavailable. */
+export function quoteFailed(result: QuoteResult): boolean {
+  return result.quotes.length === 0 && result.failed.length > 0
+}
 
 export class ApiError extends Error {
   readonly code: ErrorCode
@@ -121,6 +153,11 @@ export const api = {
   remove: (buildId: string) => request('/builds/' + id(buildId), 'DELETE'),
   share: (buildId: string) => request<{ shareToken: string }>('/builds/' + id(buildId) + '/share', 'POST'),
   unshare: (buildId: string) => request('/builds/' + id(buildId) + '/share', 'DELETE'),
+  features: (signal?: AbortSignal) => request<{ digikala: boolean }>('/features', 'GET', undefined, signal),
+  digikalaSearch: (query: string, signal?: AbortSignal) =>
+    request<{ products: SignedQuote[] }>('/prices/digikala/search?q=' + encodeURIComponent(query), 'GET', undefined, signal),
+  digikalaQuote: (items: { productId: number; previous?: string }[]) =>
+    request<QuoteResult>('/prices/digikala/quote', 'POST', { items }),
   shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),
 }
 
