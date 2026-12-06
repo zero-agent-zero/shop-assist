@@ -1,0 +1,420 @@
+package specread
+
+import (
+	"context"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"shop-assist/internal/builder"
+	"shop-assist/internal/llm"
+	"shop-assist/internal/pricing"
+)
+
+var testNow = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+
+type fakeChat struct {
+	reply   string
+	err     error
+	calls   atomic.Int32
+	started chan struct{} // optional: receives once per call
+	release chan struct{} // optional: Chat blocks until closed
+}
+
+func (f *fakeChat) Chat(ctx context.Context, _ []llm.Message) (string, error) {
+	f.calls.Add(1)
+	if f.started != nil {
+		f.started <- struct{}{}
+	}
+	if f.release != nil {
+		<-f.release
+	}
+	return f.reply, f.err
+}
+
+type memStore struct {
+	mu    sync.Mutex
+	rows  map[string]Cached
+	saves int
+	saved chan Cached // optional: receives every save
+}
+
+func newMemStore() *memStore { return &memStore{rows: map[string]Cached{}} }
+
+func storeKey(id int64, c builder.Category) string { return flightKey(id, c) }
+
+func (s *memStore) CachedSpecRead(_ context.Context, id int64, c builder.Category) (Cached, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[storeKey(id, c)]
+	return row, ok, nil
+}
+
+func (s *memStore) SaveSpecRead(_ context.Context, read Cached) error {
+	s.mu.Lock()
+	s.rows[storeKey(read.ProductID, read.Category)] = read
+	s.saves++
+	s.mu.Unlock()
+	if s.saved != nil {
+		s.saved <- read
+	}
+	return nil
+}
+
+func (s *memStore) row(id int64, c builder.Category) (Cached, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	row, ok := s.rows[storeKey(id, c)]
+	return row, ok
+}
+
+func (s *memStore) saveCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saves
+}
+
+var ryzenSpecs = pricing.ProductSpecs{
+	Title: "پردازنده ای ام دی Ryzen 5 7600 / AMD Ryzen 5 7600",
+	Rows: []pricing.SpecRow{
+		{Group: "مشخصات کلی", Title: "سوکت", Value: "AM5"},
+		{Group: "مشخصات کلی", Title: "توان مصرفی", Value: "65 وات (PPT 88 وات)"},
+	},
+}
+
+type counter struct{ n atomic.Int32 }
+
+func (c *counter) load(specs pricing.ProductSpecs, err error) func(context.Context) (pricing.ProductSpecs, error) {
+	return func(context.Context) (pricing.ProductSpecs, error) {
+		c.n.Add(1)
+		return specs, err
+	}
+}
+
+func allowWith(ok bool, n *atomic.Int32) func() bool {
+	return func() bool {
+		n.Add(1)
+		return ok
+	}
+}
+
+func newTestReader(chat Chatter, store Store) *Reader {
+	return NewReader(Options{Chat: chat, Store: store, Model: "m", Now: func() time.Time { return testNow }})
+}
+
+func TestPromptListsOnlyCategoryFields(t *testing.T) {
+	msgs := Prompt(builder.CPU, ryzenSpecs)
+	if len(msgs) != 2 || msgs[0].Role != "system" || msgs[1].Role != "user" {
+		t.Fatalf("messages = %+v", msgs)
+	}
+	system := msgs[0].Content
+	if !strings.Contains(system, "\nCategory: cpu\n") && !strings.HasPrefix(system, "Category: cpu\n") {
+		t.Errorf("system lacks the Category line:\n%s", system)
+	}
+	for _, want := range []string{"socket", "powerWatts", "matchesCategory", "null", "PPT", "Max Turbo Power"} {
+		if !strings.Contains(system, want) {
+			t.Errorf("system lacks %q:\n%s", want, system)
+		}
+	}
+	for _, bad := range []string{"wattage", "formFactors"} {
+		if strings.Contains(system, bad) {
+			t.Errorf("system mentions %q:\n%s", bad, system)
+		}
+	}
+	board := Prompt(builder.Motherboard, ryzenSpecs)[0].Content
+	for _, want := range []string{"EATX", "ATX", "MATX", "ITX", "Category: motherboard"} {
+		if !strings.Contains(board, want) {
+			t.Errorf("motherboard system lacks %q", want)
+		}
+	}
+	user := msgs[1].Content
+	for _, want := range []string{ryzenSpecs.Title, "\nسوکت: AM5"} {
+		if !strings.Contains(user, want) {
+			t.Errorf("user lacks %q:\n%s", want, user)
+		}
+	}
+	bare := Prompt(builder.CPU, pricing.ProductSpecs{Title: "Ryzen"})[1].Content
+	if bare != "Product: Ryzen" {
+		t.Errorf("title-only user = %q", bare)
+	}
+	long := pricing.ProductSpecs{Title: "T"}
+	for range 1000 {
+		long.Rows = append(long.Rows, pricing.SpecRow{Title: "عنوان", Value: "مقدار طولانی"})
+	}
+	if n := len([]rune(Prompt(builder.CPU, long)[1].Content)); n > 6000 {
+		t.Errorf("user message has %d runes", n)
+	}
+}
+
+func TestParse(t *testing.T) {
+	cases := []struct {
+		name     string
+		category builder.Category
+		reply    string
+		specs    builder.Specs
+		fields   []string
+		matches  bool
+	}{
+		{"fenced", builder.CPU, "```json\n{\"matchesCategory\":true,\"socket\":\"AM5\",\"powerWatts\":88}\n```",
+			builder.Specs{Socket: "AM5", PowerWatts: 88}, []string{"socket", "powerWatts"}, true},
+		{"prose", builder.CPU, "Sure! {\"socket\":\"Socket AM5\",\"powerWatts\":\"88 W\"} Hope it helps {x}",
+			builder.Specs{Socket: "AM5", PowerWatts: 88}, []string{"socket", "powerWatts"}, true},
+		{"persian digits", builder.CPU, `{"socket":"AM5","powerWatts":"۸۸ وات"}`,
+			builder.Specs{Socket: "AM5", PowerWatts: 88}, []string{"socket", "powerWatts"}, true},
+		{"unknown values", builder.CPU, `{"socket":"AM9","powerWatts":9999,"wattage":650}`,
+			builder.Specs{}, nil, true},
+		{"nulls", builder.CPU, `{"socket":null,"powerWatts":null}`, builder.Specs{}, nil, true},
+		{"not a cpu", builder.CPU, `{"matchesCategory":false,"socket":"AM5"}`, builder.Specs{}, nil, false},
+		{"case", builder.Case, `{"formFactors":["ATX","mini-itx"]}`,
+			builder.Specs{FormFactors: []string{"ATX", "ITX"}}, []string{"formFactors"}, true},
+		{"motherboard", builder.Motherboard, `{"formFactor":"Micro-ATX","memory":"ddr5","socket":"LGA 1700"}`,
+			builder.Specs{Socket: "LGA1700", Memory: "DDR5", FormFactor: "MATX"}, []string{"socket", "memory", "formFactor"}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Parse(tc.category, tc.reply)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if !reflect.DeepEqual(got.Specs, tc.specs) || !reflect.DeepEqual(got.AIFields, tc.fields) || got.MatchesCategory != tc.matches {
+				t.Errorf("Parse = %+v, want specs %+v fields %v matches %v", got, tc.specs, tc.fields, tc.matches)
+			}
+		})
+	}
+	for _, reply := range []string{"no json here", "{broken"} {
+		if _, err := Parse(builder.CPU, reply); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("Parse(%q) err = %v, want ErrUnavailable", reply, err)
+		}
+	}
+}
+
+func TestReadUsesFreshCache(t *testing.T) {
+	store := newMemStore()
+	store.rows[storeKey(7, builder.CPU)] = Cached{
+		ProductID: 7, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5"}, AIFields: []string{"socket"},
+		MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow.Add(-89 * 24 * time.Hour),
+	}
+	chat := &fakeChat{reply: `{}`}
+	var loads counter
+	var allows atomic.Int32
+	got, err := newTestReader(chat, store).Read(context.Background(), 7, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Result{Specs: builder.Specs{Socket: "AM5"}, AIFields: []string{"socket"}, MatchesCategory: true, Cached: true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Read = %+v, want %+v", got, want)
+	}
+	if loads.n.Load() != 0 || allows.Load() != 0 || chat.calls.Load() != 0 {
+		t.Errorf("load %d allow %d chat %d, want none", loads.n.Load(), allows.Load(), chat.calls.Load())
+	}
+}
+
+func TestReadRereadsStaleCache(t *testing.T) {
+	stale := []Cached{
+		{ParserVersion: 0, ReadAt: testNow},
+		{ParserVersion: ParserVersion, ReadAt: testNow.Add(-91 * 24 * time.Hour)},
+	}
+	for _, row := range stale {
+		store := newMemStore()
+		row.ProductID, row.Category, row.Specs = 7, builder.CPU, builder.Specs{Socket: "AM4"}
+		store.rows[storeKey(7, builder.CPU)] = row
+		chat := &fakeChat{reply: `{"socket":"AM5","powerWatts":88}`}
+		var loads counter
+		var allows atomic.Int32
+		got, err := newTestReader(chat, store).Read(context.Background(), 7, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Cached || got.Specs.Socket != "AM5" || chat.calls.Load() != 1 {
+			t.Errorf("Read = %+v, chat calls %d", got, chat.calls.Load())
+		}
+		if saved, _ := store.row(7, builder.CPU); saved.Specs.Socket != "AM5" || saved.ParserVersion != ParserVersion || !saved.ReadAt.Equal(testNow) {
+			t.Errorf("row not replaced: %+v", saved)
+		}
+	}
+}
+
+func TestReadCachesOnlyWithSpecTable(t *testing.T) {
+	store := newMemStore()
+	chat := &fakeChat{reply: `{"matchesCategory":true,"socket":"AM5","powerWatts":88}`}
+	var loads counter
+	var allows atomic.Int32
+	r := newTestReader(chat, store)
+	got, err := r.Read(context.Background(), 1, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRow := Cached{ProductID: 1, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
+		AIFields: []string{"socket", "powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: 1, ReadAt: testNow}
+	if row, ok := store.row(1, builder.CPU); !ok || !reflect.DeepEqual(row, wantRow) {
+		t.Errorf("saved %+v, want %+v", row, wantRow)
+	}
+	if got.Cached || !reflect.DeepEqual(got.Specs, wantRow.Specs) {
+		t.Errorf("Read = %+v", got)
+	}
+
+	got, err = r.Read(context.Background(), 2, builder.CPU, loads.load(pricing.ProductSpecs{Title: "Ryzen 5 7600"}, nil), allowWith(true, &allows))
+	if err != nil || got.Specs.Socket != "AM5" {
+		t.Fatalf("title-only Read = %+v, %v", got, err)
+	}
+	if _, ok := store.row(2, builder.CPU); ok {
+		t.Error("title-only read was saved")
+	}
+
+	chat.reply = `{"matchesCategory":false}`
+	got, err = r.Read(context.Background(), 3, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil || got.MatchesCategory {
+		t.Fatalf("Read = %+v, %v", got, err)
+	}
+	if row, ok := store.row(3, builder.CPU); !ok || row.MatchesCategory {
+		t.Errorf("non-matching read saved = %+v, %v", row, ok)
+	}
+}
+
+func TestReadCollapsesConcurrentReads(t *testing.T) {
+	const readers = 5
+	chat := &fakeChat{reply: `{"socket":"AM5","powerWatts":88}`, started: make(chan struct{}, 1), release: make(chan struct{})}
+	store := newMemStore()
+	r := newTestReader(chat, store)
+	joined := make(chan struct{}, readers)
+	r.onWait = func() { joined <- struct{}{} }
+	var loads counter
+	var allows atomic.Int32
+	results := make([]Result, readers)
+	errs := make([]error, readers)
+	var wg sync.WaitGroup
+	for i := range readers {
+		wg.Go(func() {
+			results[i], errs[i] = r.Read(context.Background(), 9, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+		})
+	}
+	for range readers - 1 { // every reader but the leader joins the flight
+		<-joined
+	}
+	<-chat.started
+	close(chat.release)
+	wg.Wait()
+	if chat.calls.Load() != 1 || allows.Load() != 1 || loads.n.Load() != 1 {
+		t.Errorf("chat %d allow %d load %d, want 1 each", chat.calls.Load(), allows.Load(), loads.n.Load())
+	}
+	for i := range readers {
+		if errs[i] != nil || !reflect.DeepEqual(results[i], results[0]) {
+			t.Errorf("reader %d = %+v, %v; reader 0 = %+v", i, results[i], errs[i], results[0])
+		}
+	}
+	if results[0].Specs.Socket != "AM5" {
+		t.Errorf("result = %+v", results[0])
+	}
+}
+
+func TestReadMapsFailures(t *testing.T) {
+	ctx := context.Background()
+	store := newMemStore()
+
+	chat := &fakeChat{reply: `{"socket":"AM5"}`}
+	var loads counter
+	var allows atomic.Int32
+	_, err := newTestReader(chat, store).Read(ctx, 1, builder.CPU, loads.load(pricing.ProductSpecs{}, errors.New("boom")), allowWith(true, &allows))
+	if !errors.Is(err, ErrSourceUnavailable) || allows.Load() != 0 || chat.calls.Load() != 0 {
+		t.Errorf("load failure: err %v, allow %d, chat %d", err, allows.Load(), chat.calls.Load())
+	}
+
+	_, err = newTestReader(chat, store).Read(ctx, 1, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(false, &allows))
+	if !errors.Is(err, ErrRateLimited) || chat.calls.Load() != 0 {
+		t.Errorf("rate limit: err %v, chat %d", err, chat.calls.Load())
+	}
+
+	failing := &fakeChat{err: llm.ErrUnavailable}
+	_, err = newTestReader(failing, store).Read(ctx, 1, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if !errors.Is(err, ErrUnavailable) {
+		t.Errorf("chat failure: err %v", err)
+	}
+
+	garbled := &fakeChat{reply: "I cannot help with that"}
+	_, err = newTestReader(garbled, store).Read(ctx, 1, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if !errors.Is(err, ErrUnavailable) {
+		t.Errorf("unparsable reply: err %v", err)
+	}
+	if n := store.saveCount(); n != 0 {
+		t.Errorf("%d rows saved after failures", n)
+	}
+}
+
+func TestReadKeepsResultWhenCallerLeaves(t *testing.T) {
+	chat := &fakeChat{reply: `{"socket":"AM5","powerWatts":88}`, started: make(chan struct{}, 1), release: make(chan struct{})}
+	store := newMemStore()
+	store.saved = make(chan Cached, 1)
+	r := newTestReader(chat, store)
+	ctx, cancel := context.WithCancel(context.Background())
+	var loads counter
+	var allows atomic.Int32
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Read(ctx, 5, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+		done <- err
+	}()
+	<-chat.started
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("Read err = %v, want context.Canceled", err)
+	}
+	close(chat.release)
+	if row := <-store.saved; row.Specs.Socket != "AM5" || row.ProductID != 5 {
+		t.Errorf("saved %+v", row)
+	}
+}
+
+func TestStorageNeedsNoCall(t *testing.T) {
+	chat := &fakeChat{reply: `{}`}
+	store := newMemStore()
+	var loads counter
+	var allows atomic.Int32
+	got, err := newTestReader(chat, store).Read(context.Background(), 1, builder.Storage, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil || !got.MatchesCategory || !reflect.DeepEqual(got.Specs, builder.Specs{}) || got.AIFields != nil {
+		t.Errorf("Read = %+v, %v", got, err)
+	}
+	if loads.n.Load() != 0 || allows.Load() != 0 || chat.calls.Load() != 0 || store.saveCount() != 0 {
+		t.Error("storage read called a dependency")
+	}
+}
+
+func TestLive(t *testing.T) {
+	if os.Getenv("OPENAI_LIVE") != "1" {
+		t.Skip("set OPENAI_LIVE=1 with OPENAI_BASE_URL, OPENAI_API_KEY and OPENAI_MODEL to run")
+	}
+	client, err := llm.New(llm.Options{
+		BaseURL: os.Getenv("OPENAI_BASE_URL"),
+		APIKey:  os.Getenv("OPENAI_API_KEY"),
+		Model:   os.Getenv("OPENAI_MODEL"),
+	})
+	if err != nil {
+		t.Fatal("llm settings rejected") // the error could echo a setting
+	}
+	table := pricing.ProductSpecs{
+		Title: "پردازنده ای ام دی مدل Ryzen 5 7600 / AMD Ryzen 5 7600 Processor",
+		Rows: []pricing.SpecRow{
+			{Group: "مشخصات کلی", Title: "سری پردازنده", Value: "Ryzen 5"},
+			{Group: "مشخصات کلی", Title: "سوکت", Value: "AM5"},
+			{Group: "مشخصات کلی", Title: "تعداد هسته", Value: "6"},
+			{Group: "مشخصات کلی", Title: "فرکانس پایه", Value: "3.8 گیگاهرتز"},
+			{Group: "مشخصات کلی", Title: "توان طراحی حرارتی (TDP)", Value: "65 وات"},
+			{Group: "مشخصات کلی", Title: "حداکثر توان مصرفی (PPT)", Value: "88 وات"},
+			{Group: "حافظه", Title: "نوع حافظه پشتیبانی شده", Value: "DDR5"},
+		},
+	}
+	r := NewReader(Options{Chat: client, Model: client.Model()})
+	got, err := r.Read(context.Background(), 1, builder.CPU,
+		func(context.Context) (pricing.ProductSpecs, error) { return table, nil }, func() bool { return true })
+	if err != nil {
+		t.Fatalf("Read: %v", err) // llm errors never carry the key or URL
+	}
+	if got.Specs.Socket != "AM5" || got.Specs.PowerWatts != 88 {
+		t.Errorf("Read = %+v, want Socket AM5 and PowerWatts 88", got)
+	}
+}

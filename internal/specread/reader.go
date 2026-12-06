@@ -1,0 +1,226 @@
+package specread
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"sync"
+	"time"
+
+	"shop-assist/internal/builder"
+	"shop-assist/internal/llm"
+	"shop-assist/internal/pricing"
+)
+
+// ParserVersion invalidates cached reads when the prompt or parser changes.
+const ParserVersion = 1
+
+// MaxAge is how long a cached read stays fresh.
+const MaxAge = 90 * 24 * time.Hour
+
+var (
+	ErrRateLimited       = errors.New("spec read rate limited")
+	ErrSourceUnavailable = errors.New("product specs unavailable") // the load func failed
+	ErrUnavailable       = errors.New("spec read unavailable")     // LLM failed or replied unusably
+)
+
+// Chatter sends chat messages to a language model.
+type Chatter interface {
+	Chat(ctx context.Context, messages []llm.Message) (string, error)
+}
+
+// Result is one product's specs for a category.
+type Result struct {
+	Specs           builder.Specs
+	AIFields        []string // PresentFields(Specs); empty when !MatchesCategory
+	MatchesCategory bool
+	Cached          bool
+}
+
+// Cached is a stored read.
+type Cached struct {
+	ProductID       int64
+	Category        builder.Category
+	Specs           builder.Specs
+	AIFields        []string
+	MatchesCategory bool
+	Model           string
+	ParserVersion   int
+	ReadAt          time.Time
+}
+
+// Store keeps reads per (product, category).
+type Store interface {
+	CachedSpecRead(ctx context.Context, productID int64, category builder.Category) (Cached, bool, error)
+	SaveSpecRead(ctx context.Context, read Cached) error
+}
+
+// Options configures a Reader.
+type Options struct {
+	Chat        Chatter
+	Store       Store // optional
+	Model       string
+	LoadTimeout time.Duration // default 6s
+	ChatTimeout time.Duration // default 12s
+	SaveTimeout time.Duration // default 2s
+	Now         func() time.Time
+}
+
+// Reader reads product specs through a cache, collapsing identical
+// concurrent reads into one.
+type Reader struct {
+	o       Options
+	mu      sync.Mutex
+	flights map[string]*flight
+	onWait  func() // test hook: called after a caller joins a flight
+}
+
+type flight struct {
+	done   chan struct{}
+	result Result
+	err    error
+}
+
+// NewReader builds a Reader.
+func NewReader(o Options) *Reader {
+	if o.LoadTimeout <= 0 {
+		o.LoadTimeout = 6 * time.Second
+	}
+	if o.ChatTimeout <= 0 {
+		o.ChatTimeout = 12 * time.Second
+	}
+	if o.SaveTimeout <= 0 {
+		o.SaveTimeout = 2 * time.Second
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	return &Reader{o: o, flights: map[string]*flight{}}
+}
+
+func flightKey(productID int64, category builder.Category) string {
+	return fmt.Sprintf("%d/%s", productID, category)
+}
+
+// Read returns the category's specs for a product. load fetches the spec
+// table on a miss; allow is asked once, after load and right before the LLM
+// call, and false gives ErrRateLimited.
+func (r *Reader) Read(ctx context.Context, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, error) {
+	if len(builder.CategoryFields(category)) == 0 {
+		return Result{MatchesCategory: true}, nil
+	}
+	if res, ok := r.cached(ctx, productID, category); ok {
+		return res, nil
+	}
+
+	key := flightKey(productID, category)
+	r.mu.Lock()
+	f, joined := r.flights[key]
+	if !joined {
+		f = r.start(ctx, productID, category, load, allow, func() {
+			r.mu.Lock()
+			delete(r.flights, key)
+			r.mu.Unlock()
+		})
+		r.flights[key] = f
+	}
+	r.mu.Unlock()
+	if joined && r.onWait != nil {
+		r.onWait()
+	}
+
+	res, err := wait(ctx, f)
+	if joined && errors.Is(err, ErrRateLimited) {
+		// The leader's caller ran out of budget; this caller may still have some.
+		res, err = wait(ctx, r.start(ctx, productID, category, load, allow, nil))
+	}
+	return res, err
+}
+
+func wait(ctx context.Context, f *flight) (Result, error) {
+	select {
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	case <-f.done:
+		return f.result, f.err
+	}
+}
+
+func (r *Reader) cached(ctx context.Context, productID int64, category builder.Category) (Result, bool) {
+	if r.o.Store == nil {
+		return Result{}, false
+	}
+	row, ok, err := r.o.Store.CachedSpecRead(ctx, productID, category)
+	if err != nil {
+		log.Printf("specread: cache lookup for product %d (%s): %v", productID, category, err)
+		return Result{}, false
+	}
+	if !ok || row.ParserVersion != ParserVersion || r.o.Now().Sub(row.ReadAt) >= MaxAge {
+		return Result{}, false
+	}
+	return Result{Specs: row.Specs, AIFields: row.AIFields, MatchesCategory: row.MatchesCategory, Cached: true}, true
+}
+
+// start runs one uncached read detached from the caller, so a result that is
+// already paid for still reaches the cache when the caller leaves.
+func (r *Reader) start(ctx context.Context, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool, finish func()) *flight {
+	f := &flight{done: make(chan struct{})}
+	base := context.WithoutCancel(ctx)
+	go func() {
+		f.result, f.err = r.read(base, productID, category, load, allow)
+		if finish != nil {
+			finish()
+		}
+		close(f.done)
+	}()
+	return f
+}
+
+func (r *Reader) read(ctx context.Context, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, error) {
+	loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
+	specs, err := load(loadCtx)
+	cancel()
+	if err != nil {
+		log.Printf("specread: load product %d (%s): %v", productID, category, err)
+		return Result{}, ErrSourceUnavailable
+	}
+	if !allow() {
+		return Result{}, ErrRateLimited
+	}
+
+	chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
+	reply, err := r.o.Chat.Chat(chatCtx, Prompt(category, specs))
+	cancel()
+	if err != nil {
+		log.Printf("specread: chat for product %d (%s): %v", productID, category, err)
+		return Result{}, ErrUnavailable
+	}
+	res, err := Parse(category, reply)
+	if err != nil {
+		log.Printf("specread: unusable reply for product %d (%s)", productID, category)
+		return Result{}, ErrUnavailable
+	}
+
+	if len(specs.Rows) > 0 && r.o.Store != nil {
+		saveCtx, cancel := context.WithTimeout(ctx, r.o.SaveTimeout)
+		err := r.o.Store.SaveSpecRead(saveCtx, Cached{
+			ProductID:       productID,
+			Category:        category,
+			Specs:           res.Specs,
+			AIFields:        res.AIFields,
+			MatchesCategory: res.MatchesCategory,
+			Model:           r.o.Model,
+			ParserVersion:   ParserVersion,
+			ReadAt:          r.o.Now(),
+		})
+		cancel()
+		if err != nil {
+			log.Printf("specread: save product %d (%s): %v", productID, category, err)
+		}
+	}
+	return res, nil
+}

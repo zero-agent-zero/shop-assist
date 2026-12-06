@@ -1,0 +1,94 @@
+// Package specread reads a Digikala product's spec table with a language
+// model and keeps only the values our own normalization accepts.
+package specread
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"shop-assist/internal/builder"
+	"shop-assist/internal/llm"
+	"shop-assist/internal/pricing"
+)
+
+const maxUserRunes = 6000
+
+var categoryNames = map[builder.Category]string{
+	builder.Case:        "PC case",
+	builder.Motherboard: "motherboard",
+	builder.CPU:         "CPU",
+	builder.Cooler:      "CPU cooler",
+	builder.Memory:      "memory (RAM) module",
+	builder.Storage:     "storage drive",
+	builder.Graphics:    "graphics card",
+	builder.Power:       "power supply",
+}
+
+const formFactorValues = "one of EATX, ATX, MATX, ITX"
+
+// fieldGuide describes one spec field for the model; powerWatts differs by category.
+func fieldGuide(category builder.Category, field string) string {
+	switch field {
+	case "socket":
+		return `"socket": the CPU socket as a string, e.g. "AM5", "AM4", "LGA1700", "LGA1851"`
+	case "sockets":
+		return `"sockets": a list of every supported CPU socket, e.g. ["AM5", "AM4", "LGA1700"]`
+	case "memory":
+		return `"memory": the memory type as a string, "DDR4" or "DDR5"`
+	case "formFactor":
+		return `"formFactor": the board size as a string, ` + formFactorValues
+	case "formFactors":
+		return `"formFactors": a list of every supported motherboard size, each ` + formFactorValues
+	case "powerWatts":
+		if category == builder.Graphics {
+			return `"powerWatts": total board power (TBP / TGP) in watts as an integer, e.g. 200`
+		}
+		return `"powerWatts": peak package power in watts as an integer (AMD PPT, Intel Max Turbo Power), not TDP, e.g. 88 for a Ryzen 5 7600`
+	case "wattage":
+		return `"wattage": the rated output in watts as an integer, e.g. 650`
+	}
+	return ""
+}
+
+// Prompt builds the system and user messages for reading a product's specs.
+func Prompt(category builder.Category, specs pricing.ProductSpecs) []llm.Message {
+	name := categoryNames[category]
+	var sys strings.Builder
+	sys.WriteString("You read PC part specifications from a Digikala product page.\n")
+	fmt.Fprintf(&sys, "Category: %s\n", category)
+	sys.WriteString("Reply with one JSON object only, no prose, with these keys:\n")
+	fmt.Fprintf(&sys, `- "matchesCategory": true, or false when the product is not a %s`+"\n", name)
+	for _, field := range builder.CategoryFields(category) {
+		fmt.Fprintf(&sys, "- %s\n", fieldGuide(category, field))
+	}
+	sys.WriteString("Use null for anything the page does not state. Never guess.")
+
+	return []llm.Message{
+		{Role: "system", Content: sys.String()},
+		{Role: "user", Content: userMessage(specs)},
+	}
+}
+
+func userMessage(specs pricing.ProductSpecs) string {
+	var b strings.Builder
+	b.WriteString(truncateRunes("Product: "+specs.Title, maxUserRunes))
+	used := utf8.RuneCountInString(b.String())
+	for _, row := range specs.Rows {
+		line := "\n" + row.Title + ": " + row.Value
+		n := utf8.RuneCountInString(line)
+		if used+n > maxUserRunes {
+			break
+		}
+		b.WriteString(line)
+		used += n
+	}
+	return b.String()
+}
+
+func truncateRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
+}
