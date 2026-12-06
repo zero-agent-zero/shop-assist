@@ -17,6 +17,10 @@ type Config struct {
 	ExposeOTP      bool
 	SecureCookies  bool
 	MCPHTTP        bool
+
+	DigikalaEnabled  bool
+	DigikalaBaseURL  string
+	DigikalaProxyURL string
 }
 
 func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
@@ -72,6 +76,28 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 				return Config{}, errors.New("TRUSTED_PROXY_CIDRS must contain specific CIDR prefixes")
 			}
 			cfg.TrustedProxies = append(cfg.TrustedProxies, network.Masked())
+		}
+	}
+	cfg.DigikalaEnabled = true
+	if value := get("DIGIKALA_ENABLED"); value != "" {
+		var err error
+		cfg.DigikalaEnabled, err = strconv.ParseBool(value)
+		if err != nil {
+			return Config{}, errors.New("DIGIKALA_ENABLED must be a boolean")
+		}
+	}
+	cfg.DigikalaBaseURL = strings.TrimSuffix(get("DIGIKALA_BASE_URL"), "/")
+	if cfg.DigikalaBaseURL == "" {
+		cfg.DigikalaBaseURL = "https://api.digikala.com"
+	}
+	base, err := url.Parse(cfg.DigikalaBaseURL)
+	if err != nil || base.Hostname() == "" || base.User != nil || base.Path != "" || base.ForceQuery || base.RawQuery != "" || strings.Contains(cfg.DigikalaBaseURL, "#") || (base.Scheme != "https" && base.Scheme != "http") {
+		return Config{}, errors.New("DIGIKALA_BASE_URL must be an HTTP(S) origin")
+	}
+	if cfg.DigikalaProxyURL = get("DIGIKALA_PROXY_URL"); cfg.DigikalaProxyURL != "" {
+		proxy, err := url.Parse(cfg.DigikalaProxyURL)
+		if err != nil || proxy.Hostname() == "" || proxy.User != nil || (proxy.Path != "" && proxy.Path != "/") || proxy.RawQuery != "" || strings.Contains(cfg.DigikalaProxyURL, "#") || (proxy.Scheme != "http" && proxy.Scheme != "https") {
+			return Config{}, errors.New("DIGIKALA_PROXY_URL must be an HTTP(S) proxy address")
 		}
 	}
 	cfg.SecureCookies = origin.Scheme == "https"

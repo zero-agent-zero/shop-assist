@@ -41,7 +41,12 @@ func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary,
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.id,b.name,b.updated_at,coalesce(sum(s.price_tomans),0)::bigint,
 		       count(s.category) FILTER (WHERE s.price_tomans IS NULL),
-		       b.budget_tomans,count(s.category),b.share_token IS NOT NULL
+		       b.budget_tomans,count(s.category),b.share_token IS NOT NULL,
+		       coalesce(sum(s.price_tomans) FILTER (WHERE s.price_source='manual'),0)::bigint,
+		       count(s.price_tomans) FILTER (WHERE s.price_source='manual'),
+		       coalesce(sum(s.price_tomans) FILTER (WHERE s.price_source='digikala'),0)::bigint,
+		       count(s.price_tomans) FILTER (WHERE s.price_source='digikala'),
+		       min(s.price_updated_at) FILTER (WHERE s.price_source='digikala' AND s.price_tomans IS NOT NULL)
 		FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
 		WHERE b.owner_id=$1 GROUP BY b.id ORDER BY b.updated_at DESC,b.id
 	`, owner)
@@ -53,7 +58,9 @@ func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary,
 	for rows.Next() {
 		var build builder.Summary
 		if err := rows.Scan(&build.ID, &build.Name, &build.UpdatedAt, &build.TotalTomans, &build.MissingPrices,
-			&build.BudgetTomans, &build.PartCount, &build.Shared); err != nil {
+			&build.BudgetTomans, &build.PartCount, &build.Shared,
+			&build.Prices.ManualTomans, &build.Prices.ManualCount, &build.Prices.DigikalaTomans, &build.Prices.DigikalaCount,
+			&build.Prices.OldestDigikalaAt); err != nil {
 			return nil, err
 		}
 		result = append(result, build)
@@ -78,7 +85,7 @@ const buildQuery = `
 	       coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
 	           'category',s.category,'catalogId',s.catalog_id,'customName',s.custom_name,
 	           'specs',coalesce(c.specs,s.specs),'priceTomans',s.price_tomans,
-	           'priceUpdatedAt',s.price_updated_at
+	           'priceUpdatedAt',s.price_updated_at,'priceSource',s.price_source,'digikala',s.digikala
 	       )) ORDER BY s.category) FILTER (WHERE s.category IS NOT NULL),'[]'::jsonb)
 	FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
 	LEFT JOIN catalog_parts c ON c.id=s.catalog_id`
@@ -98,7 +105,7 @@ func scanBuild(row pgx.Row) (builder.Build, error) {
 	}
 	review := builder.ReviewSelections(build.Selections)
 	build.TotalTomans, build.MissingPrices = review.TotalTomans, review.MissingPrices
-	build.Checks, build.Power = review.Checks, review.Power
+	build.Checks, build.Power, build.Prices = review.Checks, review.Power, review.Prices
 	build.PartCount = len(build.Selections)
 	build.Shared = build.ShareToken != ""
 	return build, nil
@@ -179,12 +186,22 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 	}
 	for _, requested := range input.Selections {
 		selection := requested.Selection
-		if old, exists := byCategory[selection.Category]; exists {
+		source, snapshot := builder.PriceManual, any(nil)
+		if selection.PriceSource == builder.PriceDigikala && selection.Digikala != nil {
+			// The handler has already verified the quote; store it as given.
+			source, snapshot = builder.PriceDigikala, selection.Digikala
+			selection.PriceTomans = selection.Digikala.PriceTomans
+			selection.PriceUpdatedAt = nil
+			if selection.PriceTomans != nil {
+				fetched := selection.Digikala.FetchedAt
+				selection.PriceUpdatedAt = &fetched
+			}
+		} else if old, exists := byCategory[selection.Category]; exists {
 			if old.CatalogID != selection.CatalogID || old.CustomName != selection.CustomName {
 				if !requested.PriceEdited {
 					selection.PriceTomans = nil
 				}
-			} else if old.PriceTomans != nil && selection.PriceTomans != nil && *old.PriceTomans == *selection.PriceTomans {
+			} else if old.PriceSource == builder.PriceManual && old.PriceTomans != nil && selection.PriceTomans != nil && *old.PriceTomans == *selection.PriceTomans {
 				selection.PriceUpdatedAt = old.PriceUpdatedAt
 			}
 		}
@@ -197,9 +214,9 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 			customSpecs = builder.Specs{}
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at)
-			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7)
-		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt); err != nil {
+			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at,price_source,digikala)
+			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9)
+		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt, source, snapshot); err != nil {
 			return builder.Build{}, err
 		}
 	}
