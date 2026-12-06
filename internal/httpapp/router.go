@@ -66,7 +66,7 @@ func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error
 // treated as a static asset so missing files return 404 instead of HTML.
 func isClientRoute(path string) bool {
 	switch path {
-	case "/", "/builder", "/profile", "/signin":
+	case "/", "/pc", "/builder", "/profile", "/signin":
 		return true
 	}
 	token, ok := strings.CutPrefix(path, "/share/")

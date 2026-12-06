@@ -3,7 +3,8 @@ import { Layout } from './components/Layout'
 import { useI18n } from './i18n'
 import { Link, useLocation } from './lib/router'
 import { Builder } from './pages/Builder'
-import { Landing } from './pages/Landing'
+import { Home } from './pages/Home'
+import { PcLanding } from './pages/PcLanding'
 import { Profile } from './pages/Profile'
 import { Shared } from './pages/Shared'
 import { SignIn } from './pages/SignIn'
@@ -21,7 +22,8 @@ function NotFound() {
 
 function Page() {
   const { path } = useLocation()
-  if (path === '/') return <Landing />
+  if (path === '/') return <Home />
+  if (path === '/pc') return <PcLanding />
   if (path === '/builder') return <Builder />
   if (path === '/profile') return <Profile />
   if (path === '/signin') return <SignIn />

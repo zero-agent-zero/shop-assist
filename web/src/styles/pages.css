@@ -60,11 +60,20 @@
 .hero-stage { position: relative; justify-self: center; inline-size: min(100%, 460px); }
 .hero-frame { padding: var(--s6); }
 .hero-float {
-  position: absolute; inset-block-end: 18px; inset-inline-start: -12px; display: flex; gap: 10px; align-items: center;
+  position: absolute; inset-block-start: 18px; inset-inline-start: -12px; display: flex; gap: 10px; align-items: center;
   padding: 10px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
   opacity: 0; transform: translateY(8px); transition: opacity var(--base) var(--ease), transform var(--base) var(--ease);
 }
 .hero-float.is-shown { opacity: 1; transform: none; }
+.hero-caption { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-block-start: var(--s3); min-block-size: 28px; color: #c3c9df; font-size: var(--text-xs); }
+.hero-steps { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.hero-steps li { inline-size: 14px; block-size: 4px; border-radius: 2px; background: #222b42; transition: background .4s var(--ease), inline-size .4s var(--ease); }
+.hero-steps li.is-done { background: color-mix(in srgb, var(--argb-a) 55%, #222b42); }
+.hero-steps li.is-current { inline-size: 24px; background: var(--argb-a); }
+.hero-caption-text { animation: caption-in .35s var(--ease) both; }
+.hero-replay { margin-inline-start: auto; color: #c3c9df; font-size: var(--text-xs); animation: caption-in .35s .6s var(--ease) both; }
+.hero-replay:hover { color: #fff; }
+@keyframes caption-in { from { opacity: 0; transform: translateY(4px); } }
 .hero-float div { display: grid; line-height: 1.35; }
 .hero-float strong { font-size: var(--text-sm); }
 .hero-float span { color: var(--muted); font-size: var(--text-xs); }
@@ -396,3 +405,28 @@
 .shared-grid { display: grid; gap: var(--s6); align-items: start; }
 .shared-side { display: grid; gap: var(--s4); }
 @media (min-width: 900px) { .shared-grid { grid-template-columns: 360px 1fr; } .shared-side { position: sticky; inset-block-start: calc(var(--header-h) + 20px); } }
+
+/* ---------- Home ---------- */
+.home-hero-inner { display: grid; gap: var(--s5); justify-items: center; text-align: center; padding-block: clamp(48px, 8vw, 104px); }
+.home-hero h1 { max-width: 18ch; }
+.home-hero .lede { max-width: 60ch; }
+.home-hero .actions { justify-content: center; }
+
+.vertical-grid { display: grid; gap: var(--s4); list-style: none; margin: 0; padding: 0; }
+@media (min-width: 640px) { .vertical-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1040px) { .vertical-grid { grid-template-columns: repeat(4, 1fr); } }
+.vertical-grid li { display: grid; }
+.vertical-card { position: relative; display: grid; gap: var(--s2); align-content: start; padding: var(--s6); color: inherit; text-decoration: none; }
+.vertical-card h3 { font-size: var(--text-lg); }
+.vertical-card p { color: var(--ink-soft); font-size: var(--text-sm); }
+.vertical-icon { display: grid; place-items: center; inline-size: 56px; block-size: 56px; border-radius: var(--radius); background: var(--surface-sunken); color: var(--muted); margin-block-end: var(--s2); }
+.vertical-status { position: absolute; inset-block-start: var(--s5); inset-inline-end: var(--s5); display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; background: var(--surface-sunken); color: var(--muted); font-size: var(--text-xs); font-weight: 700; }
+.vertical-status.is-live { background: var(--ok-soft); color: var(--ok); }
+.vertical-card.is-live { border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); transition: transform .2s var(--ease), box-shadow .2s var(--ease), border-color .2s var(--ease); }
+.vertical-card.is-live .vertical-icon { background: var(--showcase); color: var(--argb-a); }
+.vertical-card.is-live:hover { transform: translateY(-2px); border-color: var(--primary); }
+.vertical-card.is-live:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+.vertical-cta { display: inline-flex; align-items: center; gap: 6px; margin-block-start: var(--s2); color: var(--primary); font-weight: 700; font-size: var(--text-sm); }
+.vertical-card.is-soon { background: var(--bg); box-shadow: none; border-style: dashed; }
+.vertical-card.is-soon h3, .vertical-card.is-soon p { opacity: .75; }
+@media (prefers-reduced-motion: reduce) { .vertical-card.is-live { transition: none; } .vertical-card.is-live:hover { transform: none; } }

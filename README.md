@@ -1,12 +1,13 @@
 # Shop Assist
 
-Shop Assist is a shopping assistant for people who build their own PCs. A visitor picks parts in the order they go into the case. Each choice is checked against the rest of the build, and the total stays visible in tomans. Signing in with an Iranian mobile number is needed only to save, and saved builds can be shared as read-only links. The interface is bilingual, Persian (RTL) by default and English (LTR), and the same engine is available to AI assistants through an MCP server.
+Shop Assist is a shopping assistant organised into verticals. PC assembly is the first one, and laptops, mobile phones and home appliances are announced as coming soon. In the PC vertical, a visitor picks parts in the order they go into the case. Each choice is checked against the rest of the build, and the total stays visible in tomans. Signing in with an Iranian mobile number is needed only to save, and saved builds can be shared as read-only links. The interface is bilingual, Persian (RTL) by default and English (LTR), and the same engine is available to AI assistants through an MCP server.
 
 > شاپ اسیست دستیار خرید برای اسمبل کامپیوتر است. قطعه‌ها به ترتیب نصب انتخاب می‌شوند، سازگاری هر قطعه همان لحظه بررسی می‌شود و جمع هزینه به تومان نمایش داده می‌شود. رابط کاربری فارسی و انگلیسی است و همین موتور از طریق سرور MCP در دسترس دستیارهای هوش مصنوعی قرار دارد.
 
 ## What's in the box
 
-- **Landing page** with ready builds, an explanation of the checks, and a direct route into the builder.
+- **Home page** (`/`) that introduces Shop Assist as a general shopping assistant, with a grid of verticals (PC assembly live, others marked "coming soon").
+- **PC assembly page** (`/pc`) with an animated case, ready builds, an explanation of the checks, and a direct route into the builder.
 - **Step-by-step builder**: start empty or from a ready build, then case → motherboard → CPU → cooler → memory → storage → graphics → power supply → review. Options that fit are listed first, and conflicts are grouped last. An animated SVG case fills in as parts are chosen, and conflicting parts pulse red. On phones the summary opens as a bottom sheet from a sticky total bar.
 - **Saving as a guest** stays in the builder: after naming the build, the guest verifies their mobile number inline and the build saves straight away.
 - **Five compatibility rules**: CPU socket, memory generation, case/motherboard size, cooler mount and power supply headroom. When data is missing, the result says so instead of guessing.

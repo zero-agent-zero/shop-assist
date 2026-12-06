@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react'
 import { locales, useI18n } from '../i18n'
-import { Link, useLocation } from '../lib/router'
+import { Link } from '../lib/router'
+import { themes, useTheme } from '../lib/theme'
 import { Icon } from './Icon'
 
-/** A motherboard with a check mark: parts that fit together. */
+/** A shopping bag with a check mark: the right thing, bought with confidence. */
 export function BrandMark() {
   return <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
     <rect width="32" height="32" rx="9" className="brand-bg" />
-    <path d="M9 8.5h14a.5.5 0 0 1 .5.5v14a.5.5 0 0 1-.5.5H9a.5.5 0 0 1-.5-.5V9a.5.5 0 0 1 .5-.5z" className="brand-board" />
-    <rect x="12" y="12" width="8" height="8" rx="1.5" className="brand-chip" />
-    <path d="M13.8 16.1l1.6 1.6 2.9-3.2" className="brand-check" />
+    <path d="M12.5 12V10.5a3.5 3.5 0 0 1 7 0V12" className="brand-board" />
+    <path d="M9 12h14l-1 11.2a1 1 0 0 1-1 .8H11a1 1 0 0 1-1-.8z" className="brand-chip" />
+    <path d="M13.2 17.6l2 2 3.6-4" className="brand-check" />
   </svg>
 }
 
@@ -24,13 +25,19 @@ function LanguageSwitch() {
   </div>
 }
 
+function ThemeSwitch() {
+  const { t } = useI18n()
+  const { theme, setTheme } = useTheme()
+  return <div className="lang-switch theme-switch" role="group" aria-label={t('nav.theme')}>
+    {themes.map(option => <button key={option} type="button" aria-label={t(`theme.${option}`)} title={t(`theme.${option}`)}
+      aria-pressed={option === theme} onClick={() => setTheme(option)}>
+      <Icon name={option === 'light' ? 'sun' : 'moon'} size="sm" />
+    </button>)}
+  </div>
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const { t } = useI18n()
-  const { path } = useLocation()
-  const routes = [
-    { href: '/builder', icon: 'wrench' as const, label: t('nav.builder'), short: t('nav.builderShort') },
-    { href: '/profile', icon: 'folder' as const, label: t('nav.builds'), short: t('nav.buildsShort') },
-  ]
   return <>
     <a className="skip-link" href="#content">{t('nav.skip')}</a>
     <header className="site-header">
@@ -39,14 +46,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <BrandMark />
           <span className="brand-name">{t('brand.name')}</span>
         </Link>
-        <nav aria-label={t('nav.main')} className="main-nav">
-          {routes.map(route => <Link key={route.href} href={route.href} aria-label={route.label}
-            aria-current={path === route.href ? 'page' : undefined}>
-            <Icon name={route.icon} size="sm" />
-            <span className="nav-label-long">{route.label}</span>
-            <span className="nav-label-short" aria-hidden="true">{route.short}</span>
-          </Link>)}
-        </nav>
+        <ThemeSwitch />
         <LanguageSwitch />
       </div>
     </header>
@@ -61,9 +61,11 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </div>
         <nav className="footer-links" aria-label={t('nav.footer')}>
+          <Link href="/pc">{t('footer.pc')}</Link>
           <Link href="/builder">{t('footer.builder')}</Link>
-          <Link href="/#presets">{t('footer.presets')}</Link>
-          <Link href="/#checks">{t('footer.checks')}</Link>
+          <Link href="/profile">{t('nav.builds')}</Link>
+          <Link href="/pc#presets">{t('footer.presets')}</Link>
+          <Link href="/pc#checks">{t('footer.checks')}</Link>
           <Link href="/#mcp">{t('footer.mcp')}</Link>
         </nav>
         <p className="footer-note">{t('footer.disclaimer')}</p>

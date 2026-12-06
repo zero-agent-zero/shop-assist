@@ -384,6 +384,7 @@ export function Builder() {
     <div className="case-frame">
       <CaseVisual installed={installed} conflicts={conflicts} active={category} label={caseLabel}
         partLabel={(item, isIn) => isIn ? t('builder.editPart', { name: t(`categories.${item}.name`) }) : t('builder.emptySlot', { name: t(`categories.${item}.name`) })}
+        slotName={item => t(`categories.${item}.name`)}
         onSelect={item => goTo(categories.indexOf(item))} />
     </div>
     <Summary idPrefix={idPrefix} review={review} reviewError={reviewError} budget={draft.budget}

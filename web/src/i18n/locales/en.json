@@ -1,23 +1,20 @@
 {
   "meta": {
-    "title": "Shop Assist — plan your PC one part at a time",
-    "description": "Pick PC parts in install order, check compatibility as you go, keep the total in tomans and share your build."
+    "title": "Shop Assist — your shopping assistant",
+    "description": "A shopping assistant that checks the details: compatibility, budget in tomans and shareable lists. Start with PC assembly."
   },
   "brand": {
     "name": "Shop Assist",
     "home": "Shop Assist home"
   },
   "nav": {
-    "main": "Main navigation",
     "skip": "Skip to content",
     "home": "Home",
-    "builder": "PC builder",
     "builds": "My builds",
     "signIn": "Sign in",
     "language": "Language",
-    "builderShort": "Build",
-    "buildsShort": "Builds",
-    "footer": "Site links"
+    "footer": "Site links",
+    "theme": "Theme"
   },
   "lang": {
     "fa": "فارسی",
@@ -26,12 +23,13 @@
     "enShort": "EN"
   },
   "footer": {
-    "tagline": "A shopping assistant for people who build their own PCs.",
+    "tagline": "A shopping assistant that checks the details before you buy.",
     "builder": "Open the builder",
     "checks": "What we check",
     "mcp": "Use from your AI assistant",
     "disclaimer": "Compatibility covers the five rules listed on this site. Confirm details on the manufacturer page before you buy.",
-    "presets": "Ready builds"
+    "presets": "Ready builds",
+    "pc": "PC assembly"
   },
   "common": {
     "toman": "{{amount}} tomans",
@@ -178,7 +176,49 @@
     "trustNoSignup": "Sign in only to save",
     "floatTitle": "All parts fit",
     "floatBody": "{{rules}} of {{rules}} checks passed",
-    "presetChecks": "All checks pass"
+    "presetChecks": "All checks pass",
+    "assembling": "Installing the {{name}}…",
+    "assembled": "Built and powered on",
+    "replay": "Watch again"
+  },
+  "home": {
+    "badge": "Free · No sign-up to start",
+    "heroTitle": "Shop with an assistant that checks the details",
+    "heroBody": "Shop Assist helps you choose what to buy, one decision at a time. It checks that things work together, keeps your budget in tomans and lets you share your list.",
+    "heroCta": "Start with PC assembly",
+    "heroSecondary": "See all categories",
+    "verticalsTitle": "What can I help you buy?",
+    "verticalsBody": "PC assembly is ready today. More categories are on the way.",
+    "live": "Available now",
+    "comingSoon": "Coming soon",
+    "verticalOpen": "Open",
+    "verticals": {
+      "pc": {
+        "name": "PC assembly",
+        "body": "Pick parts in install order, with compatibility checked as you go."
+      },
+      "laptops": {
+        "name": "Laptops",
+        "body": "Compare laptops by what you'll actually use them for."
+      },
+      "phones": {
+        "name": "Mobile phones",
+        "body": "Narrow down phones by budget, camera, battery and storage."
+      },
+      "appliances": {
+        "name": "Home appliances",
+        "body": "Choose appliances that fit your space, power and budget."
+      }
+    },
+    "valuesTitle": "Why shop with Shop Assist",
+    "value1Title": "Checks, not guesses",
+    "value1Body": "We check what fits together, and say so when we don't have enough data.",
+    "value2Title": "Prices in tomans",
+    "value2Body": "Set a budget and keep the running total in view the whole time.",
+    "value3Title": "No account to start",
+    "value3Body": "Browse and plan freely. Sign in with your mobile number only when you want to save.",
+    "finalTitle": "Start with your next PC",
+    "finalBody": "PC assembly is live now. Other categories will appear here as they launch."
   },
   "presets": {
     "starter": {
@@ -383,5 +423,9 @@
     "build_not_found": "This build doesn't exist or isn't yours.",
     "internal_error": "Something failed on our side. Try again.",
     "network": "Can't reach Shop Assist. Check your connection and try again."
+  },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark"
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CaseVisual } from '../components/CaseVisual'
 import { StatusIcon } from '../components/Checks'
 import { Icon, type IconName } from '../components/Icon'
@@ -9,26 +9,54 @@ import { PresetCard } from './builder/StartScreen'
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Installs one part every few hundred milliseconds, once, as the page's opening moment. */
+// How long a builder lingers on each part before reaching for the next one:
+// long enough for the part to seat and its screws, latches or paste to finish,
+// so big, fiddly parts take longer than a drive that clicks into its slot.
+const pace: Record<Category, number> = {
+  case: 1000, motherboard: 1500, cpu: 1000, cooler: 1250, memory: 1200, storage: 1150, graphics: 1350, power: 1600,
+}
+
+/** Installs the parts one by one, as the page's opening moment, once the case is on screen. */
 function useAutoAssemble() {
+  const stage = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
   const [count, setCount] = useState(() => prefersReducedMotion() ? categories.length : 0)
+  const [run, setRun] = useState(0)
+
   useEffect(() => {
-    if (count >= categories.length) return
-    const timer = window.setTimeout(() => setCount(value => value + 1), count === 0 ? 500 : 420)
+    const element = stage.current
+    if (!element || !('IntersectionObserver' in window)) { setVisible(true); return }
+    // Start at once when the hero is already on screen; the observer then pauses and resumes it.
+    const box = element.getBoundingClientRect()
+    if (box.top < window.innerHeight && box.bottom > 0) setVisible(true)
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: .35 })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!visible || count >= categories.length) return
+    const delay = count === 0 ? 400 : pace[categories[count - 1]]
+    const timer = window.setTimeout(() => setCount(value => value + 1), delay)
     return () => window.clearTimeout(timer)
-  }, [count])
+  }, [count, visible])
+
   const installed: Partial<Record<Category, string>> = {}
-  categories.slice(0, count).forEach(category => { installed[category] = 'demo' })
-  return { installed, done: count >= categories.length }
+  categories.slice(0, count).forEach(category => { installed[category] = 'demo-' + run })
+  return {
+    stage, installed, count, done: count >= categories.length,
+    current: count > 0 ? categories[count - 1] : undefined,
+    replay: () => { setRun(value => value + 1); setCount(0) },
+  }
 }
 
 const ruleIcons: Record<(typeof rules)[number], IconName> = {
   cpu_socket: 'cpu', memory_generation: 'cpu', case_form_factor: 'folder', cooler_socket: 'wrench', power_supply: 'bolt',
 }
 
-export function Landing() {
+export function PcLanding() {
   const { t, formatNumber } = useI18n()
-  const { installed, done } = useAutoAssemble()
+  const { stage, installed, count, done, current, replay } = useAutoAssemble()
   const [catalog, setCatalog] = useState<Part[]>([])
   const [presets, setPresets] = useState<Preset[]>([])
 
@@ -60,15 +88,29 @@ export function Landing() {
           <p className="lede">{t('landing.heroBody')}</p>
           <div className="actions">
             <Link className="button primary large" href="/builder?start=1">{t('landing.heroCta')}<Icon name="arrow" /></Link>
-            <Link className="button secondary large" href="/#presets">{t('landing.heroSecondary')}</Link>
+            <Link className="button secondary large" href="/pc#presets">{t('landing.heroSecondary')}</Link>
           </div>
           <ul className="trust-list">
             {trust.map(item => <li key={item.text}><Icon name={item.icon} size="sm" />{item.text}</li>)}
           </ul>
         </div>
-        <div className="hero-stage">
+        <div className="hero-stage" ref={stage}>
           <div className="case-frame hero-frame">
-            <CaseVisual installed={installed} label={t('landing.heroCaseLabel')} />
+            <CaseVisual installed={installed} label={t('landing.heroCaseLabel')}
+              callout={current && current !== 'case' ? { category: current, text: t(`categories.${current}.name`) } : undefined} />
+            <div className="hero-caption">
+              <ol className="hero-steps" aria-hidden="true">
+                {categories.map((category, index) => <li key={category}
+                  className={index < count - 1 || done ? 'is-done' : index === count - 1 ? 'is-current' : undefined}
+                  title={t(`categories.${category}.name`)} />)}
+              </ol>
+              <span key={done ? 'done' : current} className="hero-caption-text" aria-hidden="true">
+                {done ? t('landing.assembled') : current ? t('landing.assembling', { name: t(`categories.${current}.name`) }) : ' '}
+              </span>
+              {done && <button type="button" className="text-button quiet hero-replay" onClick={replay}>
+                <Icon name="sparkle" size="sm" />{t('landing.replay')}
+              </button>}
+            </div>
           </div>
           <div className={'hero-float' + (done ? ' is-shown' : '')} aria-hidden="true">
             <StatusIcon status="match" />

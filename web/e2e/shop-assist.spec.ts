@@ -28,7 +28,8 @@ for (const [locale, copy, dir] of [['fa', fa, 'rtl'], ['en', en, 'ltr']] as cons
       await page.addInitScript(value => localStorage.setItem('shop-assist:locale', value), locale)
       await page.setViewportSize({ width, height: 900 })
       for (const [path, heading] of [
-        ['/', copy.landing.heroTitle],
+        ['/', copy.home.heroTitle],
+        ['/pc', copy.landing.heroTitle],
         ['/builder', copy.builder.startTitle],
         ['/builder?start=1', copy.categories.case.prompt],
         ['/signin', copy.signin.title],
@@ -47,7 +48,7 @@ test('language switch changes direction and copy', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: en.lang.en }).click()
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
-  await expect(page.getByRole('heading', { name: en.landing.heroTitle })).toBeVisible()
+  await expect(page.getByRole('heading', { name: en.home.heroTitle })).toBeVisible()
 })
 
 test('a conflict shows on the part card and in the checks', async ({ page }) => {
@@ -66,7 +67,7 @@ test('a conflict shows on the part card and in the checks', async ({ page }) => 
 
 test('guest preset becomes a saved, shared build', async ({ page, browser }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
+  await page.goto('/pc')
   await page.getByRole('link', { name: t.landing.presetUse }).first().click()
   await expect(page.getByRole('heading', { name: t.builder.reviewStep })).toBeVisible()
   await page.locator('#review-price-cpu').fill('۱۲٬۵۰۰٬۰۰۰')
@@ -75,7 +76,7 @@ test('guest preset becomes a saved, shared build', async ({ page, browser }) => 
   await page.getByRole('button', { name: t.summary.signInToSave }).first().click()
   await expect(page.getByText(t.summary.nameRequired)).toBeVisible()
   await expect(page.getByLabel(t.summary.name)).toBeFocused()
-  await page.getByLabel(t.summary.name).fill('بیلد مرورگر')
+  await page.getByLabel(t.summary.name).fill('اسمبل مرورگر')
   await page.getByRole('button', { name: t.summary.signInToSave }).first().click()
   await expect(page.getByRole('heading', { name: t.summary.signInTitle })).toBeVisible()
   await signIn(page, randomPhone('0912'))
@@ -89,7 +90,7 @@ test('guest preset becomes a saved, shared build', async ({ page, browser }) => 
   const link = await page.locator('.share-row input').inputValue()
   const visitor = await browser.newPage()
   await visitor.goto(link)
-  await expect(visitor.getByRole('heading', { name: 'بیلد مرورگر' })).toBeVisible()
+  await expect(visitor.getByRole('heading', { name: 'اسمبل مرورگر' })).toBeVisible()
   await visitor.close()
 
   await page.getByRole('button', { name: t.summary.shareRevoke }).click()
@@ -99,7 +100,7 @@ test('guest preset becomes a saved, shared build', async ({ page, browser }) => 
   await stranger.close()
 
   await page.getByRole('link', { name: t.nav.builds }).click()
-  await expect(page.getByRole('heading', { name: 'بیلد مرورگر' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'اسمبل مرورگر' })).toBeVisible()
   await page.getByRole('button', { name: t.profile.signOut }).click()
   await expect(page).toHaveURL(/\/signin/)
 })

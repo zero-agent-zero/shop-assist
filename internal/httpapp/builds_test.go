@@ -87,7 +87,7 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	if savedUnknown.Checks[0].Status != "insufficient" || savedUnknown.Checks[1].Status != "match" || savedUnknown.TotalTomans != 45 || savedUnknown.Selections[0].Specs.Socket != "LGA9999" {
 		t.Fatalf("unexpected reopened build: %+v", savedUnknown)
 	}
-	draft := `{"name":"بیلد اول","selections":[{"category":"cpu","customName":"Test CPU","specs":{"socket":"am5"},"priceTomans":0},{"category":"memory","catalogId":"kingston-kf556c40bbk2-32","priceTomans":null}]}`
+	draft := `{"name":"اسمبل اول","selections":[{"category":"cpu","customName":"Test CPU","specs":{"socket":"am5"},"priceTomans":0},{"category":"memory","catalogId":"kingston-kf556c40bbk2-32","priceTomans":null}]}`
 	build := decodeBuild(call("POST", "/api/builds", draft, owner), 201)
 	path := "/api/builds/" + build.ID
 	expectStatus(call("GET", path, "", nil), 401)
@@ -114,7 +114,7 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	if updated.Selections[0].PriceTomans != nil || updated.MissingPrices != 2 {
 		t.Fatalf("price was not reset: %+v", updated)
 	}
-	replacement := `{"name":"بیلد اول","selections":[{"category":"cpu","customName":"Third CPU","priceTomans":0,"priceEdited":true}]}`
+	replacement := `{"name":"اسمبل اول","selections":[{"category":"cpu","customName":"Third CPU","priceTomans":0,"priceEdited":true}]}`
 	updated = decodeBuild(call("PUT", path, replacement, owner), 200)
 	if updated.Selections[0].PriceTomans == nil || *updated.Selections[0].PriceTomans != 0 {
 		t.Fatal("explicit replacement price was dropped")

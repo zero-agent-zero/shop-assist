@@ -1,89 +1,260 @@
 /* The assembling case. Each part slot shows a ghost outline until a part is
-   installed; installed parts travel in from where a builder would fit them. */
+   installed. A part is handled the way a person would: lifted (larger, with a
+   soft, distant shadow), carried in from where a builder fits it, lowered onto
+   its seat and pressed home. Then the small things happen: screws turn in,
+   RAM latches snap shut, cables run and plug in. A removed part lifts back out
+   instead of vanishing. When every part is in, the build powers on: the button
+   ripples, fans spin up until their blades blur, and light runs through the
+   RGB strips. */
 .case-visual { inline-size: 100%; block-size: auto; overflow: visible; }
 .cv-slot { outline: none; }
 .cv-slot[role='button'] { cursor: pointer; }
-.cv-slot[role='button']:focus-visible .cv-ghost,
-.cv-slot[role='button']:focus-visible .cv-body > :first-child { stroke: var(--argb-a); stroke-width: 2.5; }
+/* Empty outlines catch clicks across their whole area, not just the dashed edge. */
+.cv-slot[role='button'] .cv-ghost { pointer-events: all; }
 
-.cv-ghost { fill: none; stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 5 5; opacity: .8; }
+/* Ghost outlines */
+.cv-ghost { fill: none; stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 5 5; opacity: .8; transition: opacity .3s, stroke .2s, fill .2s; }
 .cv-slot.is-in .cv-ghost { opacity: 0; }
 .slot-case .cv-ghost { stroke-dasharray: 8 6; }
 .cv-slot.is-active.is-empty .cv-ghost {
   stroke: var(--argb-a); opacity: 1; stroke-width: 2;
-  animation: cv-march 1.2s linear infinite;
+  fill: color-mix(in srgb, var(--argb-a) 8%, transparent);
+  animation: cv-march 1.2s linear infinite, cv-breathe 2.4s ease-in-out infinite;
 }
-.cv-slot.is-active.is-in .cv-body { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--argb-a) 55%, transparent)); }
-.cv-slot[role='button']:hover.is-empty .cv-ghost { stroke: var(--muted); opacity: 1; }
+.cv-slot[role='button']:hover.is-empty .cv-ghost { stroke: var(--muted); opacity: 1; fill: rgb(255 255 255 / .03); }
+.cv-slot[role='button']:focus-visible .cv-ghost { stroke: var(--argb-a); stroke-width: 2.5; opacity: 1; }
+.cv-slot[role='button']:focus-visible .cv-seat rect { opacity: 1; stroke-dasharray: none; animation: none; }
 
+/* Next-part hint inside the active empty slot */
+.cv-hint rect { fill: color-mix(in srgb, var(--argb-a) 22%, #0d1322); stroke: var(--argb-a); stroke-width: 1; filter: drop-shadow(0 2px 6px rgb(0 0 0 / .5)); }
+.cv-hint text { fill: #e6faff; font: 700 17px var(--font); }
+.cv-hint { animation: cv-hint-in .4s var(--ease) both; }
+
+/* Install motion. The body rests with a close, tight shadow; while it is held
+   above the board the shadow grows wide and soft. */
 .cv-body {
-  transform-box: fill-box;
-  animation: cv-install .55s var(--ease) both;
+  transform-box: view-box; transform-origin: var(--ox, 50%) var(--oy, 50%);
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / .4));
+  animation: cv-install var(--dur, .8s) backwards;
+  transition: transform .25s var(--ease), filter .25s var(--ease);
 }
-.slot-case .cv-body { animation-name: cv-frame; }
+.slot-case .cv-body { filter: none; animation: cv-frame var(--dur, .8s) backwards; }
+.cv-body.is-leaving { pointer-events: none; animation: cv-remove .4s cubic-bezier(.4, 0, 1, 1) forwards; }
+.cv-fit { transition: transform .25s var(--ease); }
+
+/* Pick-up feedback: an installed part lifts a little under the pointer, as if
+   it were about to be taken out and swapped. */
+.cv-slot[role='button']:hover.is-in:not(.slot-case) :is(.cv-body:not(.is-leaving), .cv-fit) { transform: translateY(-3px); }
+.cv-slot[role='button']:hover.is-in:not(.slot-case) .cv-body:not(.is-leaving) { filter: brightness(1.15) drop-shadow(0 7px 6px rgb(0 0 0 / .5)); }
+.cv-slot[role='button']:hover.slot-case.is-in .cv-chassis { stroke: #4a5584; }
+.cv-slot.is-active.is-in:not(.slot-case) .cv-body:not(.is-leaving) { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--argb-a) 55%, transparent)); }
+
+.cv-seat rect { fill: none; stroke: var(--argb-a); stroke-width: 2; opacity: 0; animation: cv-seat .7s calc(var(--dur, .8s) * .8) ease-out both; }
+
+/* Fittings play once the part has seated. */
+.cv-screw-drive { transform-box: view-box; animation: cv-screw .5s cubic-bezier(.3, .7, .4, 1) calc(var(--dur, .8s) * .82 + var(--at, 0s)) both; }
+.cv-screw { fill: #3d4876; stroke: #0e1326; }
+.cv-screw-slot { stroke: #0e1326; stroke-width: .9; stroke-linecap: round; }
+.cv-paste { fill: #c9cfdf; transform-box: fill-box; transform-origin: center; animation: cv-paste .35s ease-out .05s both; }
+.cv-latch { fill: #4a5584; stroke: #0e1326; transform-box: view-box; }
+.cv-latch-top { --open: -42deg; }
+.cv-latch-bottom { --open: 42deg; }
+.cv-pcie-latch { --open: 34deg; }
+.cv-latch { animation: cv-latch .28s cubic-bezier(.3, 1.6, .5, 1) calc(var(--dur, .8s) * .8 + var(--at, 0s)) both; }
+.cv-cable { fill: none; stroke: #39436f; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 520; animation: cv-draw .9s calc(var(--dur, 1s) * .6 + var(--at, 0s)) cubic-bezier(.4, 0, .2, 1) both; }
+.cv-cable-wide { stroke-width: 6; stroke: #343d66; }
+.cv-cable-thin { stroke-width: 3; stroke: #333c66; }
+.cv-connector { fill: #20284a; stroke: #56628f; transform-box: fill-box; transform-origin: center; animation: cv-plug .3s cubic-bezier(.3, 1.5, .5, 1) calc(var(--dur, 1s) * .6 + var(--at, 0s)) both; }
 
 /* Case */
-.cv-chassis { fill: #12172a; stroke: #343d63; stroke-width: 2; }
+.cv-chassis { fill: #12172a; stroke: #343d63; stroke-width: 2; transition: stroke 1s; }
 .cv-cavity { fill: #0a0e1b; stroke: #1f2643; }
 .cv-front { fill: #161c31; stroke: #2a3255; }
+.cv-mesh { fill: #232b4a; }
+.cv-usb { fill: #0a0e1b; stroke: #343d63; stroke-width: .8; }
 .cv-shroud { fill: #12172a; stroke: #262e4d; }
-.cv-argb { stroke: url(#cv-argb); stroke-width: 3; stroke-linecap: round; fill: none; opacity: .25; transition: opacity .6s; }
-.cv-power-led { fill: #2a3255; transition: fill .4s; }
+.cv-vent { fill: #0a0e1b; }
+.cv-foot { fill: #1b2138; }
+.cv-thumbscrew { fill: #2a3255; stroke: #0a0e1b; }
+.cv-rear-cut { fill: #070a14; stroke: #262e4d; }
+.cv-slot-cover { fill: #1b2240; stroke: #2a3255; }
+.cv-grommet { fill: #070a14; stroke: #2a3255; }
+.cv-argb { stroke: url(#cv-argb); stroke-width: 3; stroke-linecap: round; fill: none; opacity: .2; transition: opacity .8s var(--wake, 0s); }
+.cv-argb-flow { stroke: #fff; stroke-width: 3; stroke-linecap: round; fill: none; stroke-dasharray: 22 264; opacity: 0; }
+.cv-power-btn { fill: #1b2240; stroke: #3a4470; }
+.cv-power-led { fill: #2a3255; transition: fill .3s var(--wake, .15s); }
+.cv-power-ripple { fill: none; stroke: var(--argb-a); stroke-width: 2; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.cv-hdd-led { fill: #2a3255; }
 
 /* Fans */
-.cv-fan-ring { fill: #0c1020; stroke: #3a4470; stroke-width: 1.5; transition: stroke .6s, filter .6s; }
+.cv-fan-ring { fill: #0c1020; stroke: #3a4470; stroke-width: 1.5; transition: stroke .6s var(--wake, 0s), filter .6s var(--wake, 0s); }
+.cv-fan-glow { fill: none; stroke: var(--argb-a); stroke-width: 1; opacity: 0; transition: opacity .8s var(--wake, 0s); }
+.cv-fan-blur { fill: color-mix(in srgb, #2b3459 75%, var(--argb-a)); opacity: 0; }
 .cv-blade { fill: #2b3459; }
 .cv-hub { fill: #3a4470; }
-.cv-spin { animation: cv-spin 1.1s linear infinite; }
+.cv-hub-cap { fill: #55608f; }
+/* Fans spin up from rest, then settle into a steady speed. */
+.cv-spin { animation: cv-spin-up 1.4s cubic-bezier(.5, 0, 1, 1) var(--wake, 0s) both, cv-spin .45s linear calc(var(--wake, 0s) + 1.4s) infinite; }
 
-/* Board and parts */
+/* Board */
 .cv-board { fill: #141b33; stroke: #2f3a66; stroke-width: 1.5; }
 .cv-traces { fill: none; stroke: #24305a; stroke-width: 1.4; stroke-linecap: round; }
-.cv-io { fill: #232b4a; }
+.cv-io { fill: #232b4a; stroke: #3a4572; }
+.cv-port { fill: #0e1326; stroke: #46517f; stroke-width: .6; }
 .cv-vrm { fill: #2a3358; stroke: #3a4572; }
+.cv-vrm-fin { stroke: #1a2140; stroke-width: 2.4; stroke-linecap: round; }
+.cv-cap { fill: #3b4370; stroke: #56628f; stroke-width: .8; }
 .cv-socket { fill: #0e1326; stroke: #3d4876; stroke-dasharray: 3 2; }
+.cv-pin1 { fill: #d6b25e; }
 .cv-dimm-slot { fill: #0e1326; stroke: #2f3a66; }
+.cv-atx { fill: #0e1326; stroke: #3d4876; }
+.cv-atx-pin { stroke: #2a3358; stroke-width: 2; }
+.cv-m2-slot { fill: none; stroke: #2a3358; stroke-dasharray: 2 3; }
+.cv-standoff { fill: #d6b25e; opacity: .7; }
 .cv-pcie { fill: #0e1326; stroke: #3d4876; }
+.cv-pcie-armor { stroke: #7d87ab; }
 .cv-chipset { fill: #232b4a; stroke: #3a4572; }
+.cv-chipset-mark { stroke: #3a4572; stroke-width: 1.2; }
+.cv-cmos { fill: #8e97b8; stroke: #56628f; }
+.cv-sata { fill: #0e1326; stroke: #3a4572; }
+.cv-audio { fill: #1c2442; stroke: #3a4572; }
+.cv-header { fill: #0e1326; stroke: #3a4572; }
+
+/* Parts */
 .cv-cpu { fill: #1c2442; stroke: #56628f; }
 .cv-cpu-ihs { fill: #8e97b8; }
 .cv-cooler { fill: #1a2140; stroke: #46517f; stroke-width: 1.5; }
+.cv-cooler-cap { fill: #2d3760; }
+.cv-mount { fill: #0c1020; }
+.cv-heatpipe { fill: none; stroke: #b07a4a; stroke-width: 5; stroke-linecap: round; }
 .cv-fin { stroke: #2d3760; stroke-width: 3; }
 .cv-ram { fill: #222a4a; stroke: #4a5584; }
-.cv-ram-light { fill: url(#cv-argb); opacity: .35; transition: opacity .6s; }
+.cv-ram-chip { fill: #12172a; }
+.cv-ram-notch { stroke: #0a0e1b; stroke-width: 2; }
+.cv-ram-light { fill: url(#cv-argb); opacity: .3; transition: opacity .8s var(--wake, 0s); }
 .cv-m2 { fill: #18452f; stroke: #2b6b4b; }
+.cv-gold { stroke: #d6b25e; stroke-width: .8; }
+.cv-gold-thick { stroke-width: 3; }
 .cv-chip { fill: #0f1424; }
+.cv-label { fill: #e9edf5; opacity: .5; }
 .cv-gpu { fill: #1d2443; stroke: #4a5584; stroke-width: 1.5; }
+.cv-backplate { stroke: #2d3760; stroke-width: 2; fill: none; stroke-linecap: round; }
+.cv-bracket { fill: #8e97b8; stroke: #56628f; }
+.cv-bracket-port { fill: #2a3358; }
+.cv-power-plug { fill: #0e1326; stroke: #4a5584; }
+.cv-plug-pin { stroke: #2a3358; stroke-width: 2; }
 .cv-psu { fill: #1a2038; stroke: #3f4a78; stroke-width: 1.5; }
-.cv-cable { fill: none; stroke: #39436f; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 260; animation: cv-draw .9s .25s var(--ease) both; }
+.cv-psu-grill { stroke: #0c1020; stroke-width: 3; stroke-linecap: round; }
+.cv-modular { fill: #0c1020; stroke: #3f4a78; }
+.cv-rocker { fill: #0c1020; stroke: #56628f; }
+.cv-inlet { fill: #070a14; stroke: #3f4a78; }
 .cv-tag { fill: #c3c9df; font: 700 11px var(--font); letter-spacing: .06em; }
 .cv-tag-sm { font-size: 8px; fill: #9fe7c3; }
 .slot-cpu .cv-tag { fill: #1c2442; }
 
-/* Conflicts pulse in rose */
-.cv-slot.is-conflict .cv-body > rect:first-child { stroke: var(--bad); stroke-width: 2.5; animation: cv-alert 1.4s ease-in-out infinite; }
+/* Callout naming the part that just went in */
+.cv-callout { animation: cv-callout-in .35s var(--ease) calc(var(--dur, .8s) * .75) both; }
+.cv-callout rect { fill: color-mix(in srgb, var(--argb-a) 18%, #0d1322); stroke: color-mix(in srgb, var(--argb-a) 70%, transparent); stroke-width: 1; filter: drop-shadow(0 2px 6px rgb(0 0 0 / .5)); }
+.cv-callout text { fill: #e6faff; font: 600 11px var(--font); }
+.cv-callout-check { fill: none; stroke: var(--argb-a); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cv-callout-line { stroke: var(--argb-a); stroke-width: 1; stroke-dasharray: 2 2; opacity: .7; }
 
-/* Complete: fans lit, ARGB on, power LED on */
+/* Lighting over the cavity */
+.cv-ambient { opacity: 0; transition: opacity 1.2s 1s; }
+.cv-sheen { opacity: 0; }
+
+/* Conflicts pulse in rose around the part and carry a "!" badge. */
+.cv-slot.is-conflict .cv-seat rect { stroke: var(--bad); stroke-width: 2.5; animation: cv-alert 1.4s ease-in-out infinite; }
+.cv-badge { animation: cv-plug .3s cubic-bezier(.3, 1.5, .5, 1) both; transform-box: fill-box; transform-origin: center; }
+.cv-badge > circle:first-child { fill: var(--bad); stroke: #0a0e1b; stroke-width: 2; }
+.cv-badge path { stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+.cv-badge-dot { fill: #fff; }
+
+/* Complete: power on */
+.case-visual.is-complete .cv-power-led { fill: var(--argb-a); filter: drop-shadow(0 0 3px var(--argb-a)); }
+.case-visual.is-complete .cv-power-ripple { animation: cv-ripple .9s ease-out both; }
+.case-visual.is-complete .cv-hdd-led { animation: cv-blink 2.6s steps(1) 1s infinite; }
 .case-visual.is-complete .cv-argb { opacity: 1; }
+.case-visual.is-complete .cv-argb-flow { animation: cv-flow 3.2s linear calc(var(--wake, 0s) + .9s) infinite; }
 .case-visual.is-complete .cv-ram-light { opacity: 1; }
 .case-visual.is-complete .cv-fan-ring { stroke: var(--argb-a); filter: drop-shadow(0 0 4px var(--argb-a)); }
-.case-visual.is-complete .cv-power-led { fill: var(--argb-a); }
+.case-visual.is-complete .cv-fan-glow { opacity: .45; }
+.case-visual.is-complete .cv-fan-blur { animation: cv-blur-in .8s ease-in calc(var(--wake, 0s) + .9s) both; }
 .case-visual.is-complete .cv-chassis { stroke: color-mix(in srgb, var(--argb-b) 60%, #343d63); }
+.case-visual.is-complete .cv-ambient { opacity: 1; }
+.case-visual.is-complete .cv-sheen { animation: cv-sheen 1.6s 1.1s ease-in-out both; }
+.case-visual.is-complete .cv-argb:not(.cv-argb-flow),
+.case-visual.is-complete .cv-ram-light { animation: cv-glow 4s ease-in-out calc(var(--wake, 0s) + 1s) infinite; }
 
+/* Lifted, carried in fast and slowing as it nears the seat, lowered, pressed
+   home a hair past rest, then released. */
 @keyframes cv-install {
-  from { opacity: 0; transform: translate(var(--dx), var(--dy)); }
-  to { opacity: 1; transform: none; }
+  0% {
+    opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.08);
+    filter: drop-shadow(0 18px 12px rgb(0 0 0 / .55));
+    animation-timing-function: cubic-bezier(.2, .7, .3, 1);
+  }
+  18% { opacity: 1; }
+  60% {
+    transform: translate(calc(var(--dx) * .03), calc(var(--dy) * .03)) scale(1.05);
+    filter: drop-shadow(0 12px 9px rgb(0 0 0 / .5));
+    animation-timing-function: cubic-bezier(.5, 0, .75, .4);
+  }
+  82% {
+    transform: scale(.985);
+    filter: drop-shadow(0 1px 1px rgb(0 0 0 / .4));
+    animation-timing-function: cubic-bezier(.3, .7, .4, 1);
+  }
+  100% { opacity: 1; transform: none; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .4)); }
 }
+/* The case is set down on the desk: it drops the last few pixels and settles. */
 @keyframes cv-frame {
-  from { opacity: 0; transform: scale(.96); }
+  0% { opacity: 0; transform: translateY(-18px) scale(1.03); animation-timing-function: cubic-bezier(.5, 0, .75, .4); }
+  30% { opacity: 1; }
+  70% { transform: translateY(2px) scale(.995); animation-timing-function: cubic-bezier(.3, .7, .4, 1); }
+  100% { opacity: 1; transform: none; }
+}
+/* Removal is quicker than installing: lift, then out the way it came. */
+@keyframes cv-remove {
+  0% { opacity: 1; transform: none; }
+  35% { opacity: 1; transform: scale(1.05); filter: drop-shadow(0 12px 9px rgb(0 0 0 / .5)); }
+  100% { opacity: 0; transform: translate(calc(var(--dx) * .7), calc(var(--dy) * .7 - 6px)) scale(1.07); filter: drop-shadow(0 16px 12px rgb(0 0 0 / .4)); }
+}
+@keyframes cv-seat {
+  0% { opacity: 0; }
+  25% { opacity: .9; }
+  100% { opacity: 0; stroke-width: 6; }
+}
+@keyframes cv-screw {
+  from { opacity: 0; transform: rotate(-320deg) scale(1.7); }
+  35% { opacity: 1; }
   to { opacity: 1; transform: none; }
 }
+@keyframes cv-paste { from { opacity: 0; transform: scale(0); } }
+@keyframes cv-latch { from { transform: rotate(var(--open)); } }
+@keyframes cv-plug { from { opacity: 0; transform: scale(.5); } }
+@keyframes cv-spin-up { from { transform: rotate(0deg); } to { transform: rotate(720deg); } }
 @keyframes cv-spin { to { transform: rotate(360deg); } }
+@keyframes cv-blur-in { to { opacity: .6; } }
 @keyframes cv-march { to { stroke-dashoffset: -20; } }
-@keyframes cv-draw { from { stroke-dashoffset: 260; } to { stroke-dashoffset: 0; } }
-@keyframes cv-alert { 50% { stroke-opacity: .35; } }
+@keyframes cv-breathe { 50% { fill: color-mix(in srgb, var(--argb-a) 16%, transparent); } }
+@keyframes cv-draw { from { stroke-dashoffset: 520; } to { stroke-dashoffset: 0; } }
+@keyframes cv-alert { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@keyframes cv-ripple { from { opacity: .9; transform: scale(.5); } to { opacity: 0; transform: scale(2.4); } }
+@keyframes cv-flow { from { opacity: .6; stroke-dashoffset: 0; } to { opacity: .6; stroke-dashoffset: -286; } }
+@keyframes cv-blink { 0%, 100% { fill: #2a3255; } 8%, 14%, 40% { fill: var(--argb-b); } 10%, 44% { fill: #2a3255; } }
+@keyframes cv-sheen { from { opacity: 1; transform: translateX(0); } to { opacity: 1; transform: translateX(480px); } }
+@keyframes cv-glow { 50% { opacity: .7; } }
+@keyframes cv-hint-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes cv-callout-in { from { opacity: 0; transform: translateY(5px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .cv-body, .cv-cable { animation: none; }
-  .cv-spin, .cv-slot.is-active.is-empty .cv-ghost, .cv-slot.is-conflict .cv-body > rect:first-child { animation: none; }
+  .cv-body, .slot-case .cv-body, .cv-cable, .cv-seat rect, .cv-hint, .cv-callout, .cv-badge,
+  .cv-screw-drive, .cv-paste, .cv-latch, .cv-connector { animation: none; }
+  .cv-body, .cv-fit { transition: none; }
+  .cv-spin, .cv-slot.is-active.is-empty .cv-ghost, .case-visual.is-complete .cv-sheen,
+  .case-visual.is-complete .cv-argb, .case-visual.is-complete .cv-ram-light, .case-visual.is-complete .cv-hdd-led,
+  .case-visual.is-complete .cv-power-ripple, .case-visual.is-complete .cv-argb-flow, .case-visual.is-complete .cv-fan-blur { animation: none; }
+  .cv-slot.is-conflict .cv-seat rect { animation: none; opacity: 1; }
+  .cv-slot[role='button']:hover.is-in :is(.cv-body, .cv-fit) { transform: none; }
 }

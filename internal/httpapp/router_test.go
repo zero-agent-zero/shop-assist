@@ -22,6 +22,7 @@ func TestRouterSeparatesApplicationRoutesFromMissingResources(t *testing.T) {
 		status   int
 		contains string
 	}{
+		{"/pc", "text/html", 200, "Shop Assist"},
 		{"/builder", "text/html", 200, "Shop Assist"},
 		{"/share/abc", "text/html", 200, "Shop Assist"},
 		{"/share/abc/extra", "text/html", 404, ""},
