@@ -1,6 +1,7 @@
 package builder
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -180,5 +181,75 @@ func TestReviewSelectionsIncludesPriceBreakdown(t *testing.T) {
 	review := ReviewSelections([]Selection{{Category: Case, PriceTomans: &price}})
 	if review.Prices.ManualCount != 1 || review.Prices.ManualTomans != price {
 		t.Fatalf("unexpected prices %+v", review.Prices)
+	}
+}
+
+func TestCategoryFieldsMatchTheForm(t *testing.T) {
+	want := map[Category][]string{
+		CPU:         {"socket", "powerWatts"},
+		Motherboard: {"socket", "memory", "formFactor"},
+		Memory:      {"memory"},
+		Case:        {"formFactors"},
+		Cooler:      {"sockets"},
+		Graphics:    {"powerWatts"},
+		Power:       {"wattage"},
+		Storage:     nil,
+	}
+	for category, fields := range want {
+		if got := CategoryFields(category); !reflect.DeepEqual(got, fields) {
+			t.Errorf("%s: got %v, want %v", category, got, fields)
+		}
+	}
+}
+
+func TestKnownSpecsDropsUnknownValues(t *testing.T) {
+	cases := []struct {
+		name     string
+		category Category
+		in, want Specs
+	}{
+		{"cpu keeps its own fields", CPU, Specs{Socket: "Socket AM5", PowerWatts: 88, Wattage: 650, Memory: "DDR5"}, Specs{Socket: "AM5", PowerWatts: 88}},
+		{"cpu unknown values", CPU, Specs{Socket: "AM9", PowerWatts: 9000}, Specs{}},
+		{"cooler list entries", Cooler, Specs{Sockets: []string{"am5", "LGA 1700", "XYZ"}}, Specs{Sockets: []string{"AM5", "LGA1700"}}},
+		{"motherboard aliases", Motherboard, Specs{FormFactor: "Micro-ATX", Memory: "ddr5"}, Specs{FormFactor: "MATX", Memory: "DDR5"}},
+		{"power zero", Power, Specs{Wattage: 0}, Specs{}},
+		{"power too high", Power, Specs{Wattage: 6000}, Specs{}},
+		{"case form factors", Case, Specs{FormFactors: []string{"ATX", "bogus"}}, Specs{FormFactors: []string{"ATX"}}},
+	}
+	for _, c := range cases {
+		if got := KnownSpecs(c.category, c.in); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestKeepAIFields(t *testing.T) {
+	specs := Specs{Socket: "AM5", PowerWatts: 88}
+	if got := KeepAIFields(specs, []string{"powerWatts", "socket", "socket", "wattage", "bogus"}); !reflect.DeepEqual(got, []string{"socket", "powerWatts"}) {
+		t.Errorf("got %v", got)
+	}
+	if got := KeepAIFields(specs, nil); got != nil {
+		t.Errorf("got %v", got)
+	}
+	if got := KeepAIFields(Specs{}, []string{"socket"}); got != nil {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestValidateSelectionsRejectsTooManyAIFields(t *testing.T) {
+	base := Selection{Category: CPU, CustomName: "One"}
+	tooMany := base
+	tooMany.AIFields = []string{"socket", "memory", "formFactor", "formFactors", "sockets", "powerWatts", "wattage", "socket"}
+	unknown := base
+	unknown.AIFields = []string{"bogus"}
+	for _, selection := range []Selection{tooMany, unknown} {
+		if err := ValidateSelections([]Selection{selection}); err == nil {
+			t.Errorf("accepted %v", selection.AIFields)
+		}
+	}
+	ok := base
+	ok.AIFields = []string{"socket"}
+	if err := ValidateSelections([]Selection{ok}); err != nil {
+		t.Errorf("rejected valid aiFields: %v", err)
 	}
 }

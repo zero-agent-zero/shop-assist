@@ -51,6 +51,7 @@ type Selection struct {
 	PriceSource    string         `json:"priceSource,omitempty"` // "" == manual
 	Digikala       *DigikalaQuote `json:"digikala,omitempty"`
 	DigikalaToken  string         `json:"digikalaToken,omitempty"`
+	AIFields       []string       `json:"aiFields,omitempty"` // spec fields read by AI from a Digikala listing
 }
 
 var knownSockets = []string{
@@ -191,6 +192,14 @@ func ValidateSelections(selections []Selection) error {
 		seen[selection.Category] = true
 		if err := validateSpecFields(selection.Category, selection.Specs); err != nil {
 			return err
+		}
+		if len(selection.AIFields) > len(specFieldNames) {
+			return fmt.Errorf("too many AI fields for %s", selection.Category)
+		}
+		for _, field := range selection.AIFields {
+			if !slices.Contains(specFieldNames, field) {
+				return fmt.Errorf("unknown AI field %q", field)
+			}
 		}
 		name := strings.TrimSpace(selection.CustomName)
 		if (selection.CatalogID == "") == (name == "") || utf8.RuneCountInString(name) > 160 {
