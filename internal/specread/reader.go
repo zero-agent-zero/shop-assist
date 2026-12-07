@@ -74,6 +74,8 @@ type Reader struct {
 	mu      sync.Mutex
 	flights map[string]*flight
 	onWait  func() // test hook: called after a caller joins a flight
+
+	cacheTimeout time.Duration // bounds the cache lookup; a timeout is a miss
 }
 
 type flight struct {
@@ -97,7 +99,7 @@ func NewReader(o Options) *Reader {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Reader{o: o, flights: map[string]*flight{}}
+	return &Reader{o: o, flights: map[string]*flight{}, cacheTimeout: time.Second}
 }
 
 func flightKey(productID int64, category builder.Category) string {
@@ -166,6 +168,8 @@ func (r *Reader) cached(ctx context.Context, productID int64, category builder.C
 	if r.o.Store == nil {
 		return Result{}, false
 	}
+	ctx, cancel := context.WithTimeout(ctx, r.cacheTimeout)
+	defer cancel()
 	row, ok, err := r.o.Store.CachedSpecRead(ctx, productID, category)
 	if err != nil {
 		log.Printf("specread: cache lookup for product %d (%s): %v", productID, category, err)
@@ -178,37 +182,65 @@ func (r *Reader) cached(ctx context.Context, productID int64, category builder.C
 }
 
 // start runs one uncached read detached from the caller, so a result that is
-// already paid for still reaches the cache when the caller leaves.
+// already paid for still reaches the cache when the caller leaves. Waiters get
+// the result before it is saved; the flight stays joinable until the save
+// ends, so a newcomer during the save shares the result instead of paying for
+// another read. A failed read leaves the flight before waiters see it, so a
+// rate-limited waiter's retry starts a fresh flight. A panic becomes
+// ErrUnavailable.
 func (r *Reader) start(ctx context.Context, productID int64, category builder.Category,
 	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool,
 	loaded *pricing.ProductSpecs, finish func()) *flight {
 	f := &flight{done: make(chan struct{}), specs: loaded}
 	base := context.WithoutCancel(ctx)
 	go func() {
-		f.result, f.err = r.read(base, f, productID, category, load, allow)
-		finish()
+		published, finished := false, false
+		defer func() {
+			p := recover()
+			if p != nil {
+				// The panic value is not logged: it could quote product data.
+				log.Printf("specread: read for product %d (%s) panicked", productID, category)
+			}
+			if !finished {
+				finish()
+			}
+			if !published {
+				f.result, f.err = Result{}, ErrUnavailable
+				close(f.done)
+			}
+		}()
+		res, row, err := r.read(base, f, productID, category, load, allow)
+		if row == nil {
+			finish()
+			finished = true
+		}
+		f.result, f.err = res, err
 		close(f.done)
+		published = true
+		if row != nil {
+			r.save(base, *row)
+		}
 	}()
 	return f
 }
 
 // read runs one uncached read for flight f; f.specs is set when load
-// succeeded, so a retry can skip it.
+// succeeded, so a retry can skip it. A non-nil row is the read to cache.
 func (r *Reader) read(ctx context.Context, f *flight, productID int64, category builder.Category,
-	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, error) {
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, *Cached, error) {
 	if f.specs == nil {
 		loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
 		loaded, err := load(loadCtx)
 		cancel()
 		if err != nil {
 			log.Printf("specread: load product %d (%s): %v", productID, category, err)
-			return Result{}, ErrSourceUnavailable
+			return Result{}, nil, ErrSourceUnavailable
 		}
 		f.specs = &loaded
 	}
 	specs := *f.specs
 	if !allow() {
-		return Result{}, ErrRateLimited
+		return Result{}, nil, ErrRateLimited
 	}
 
 	chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
@@ -216,30 +248,33 @@ func (r *Reader) read(ctx context.Context, f *flight, productID int64, category 
 	cancel()
 	if err != nil {
 		log.Printf("specread: chat for product %d (%s): %v", productID, category, err)
-		return Result{}, ErrUnavailable
+		return Result{}, nil, ErrUnavailable
 	}
 	res, err := Parse(category, reply)
 	if err != nil {
 		log.Printf("specread: unusable reply for product %d (%s)", productID, category)
-		return Result{}, ErrUnavailable
+		return Result{}, nil, ErrUnavailable
 	}
+	if len(specs.Rows) == 0 || r.o.Store == nil {
+		return res, nil, nil
+	}
+	return res, &Cached{
+		ProductID:       productID,
+		Category:        category,
+		Specs:           res.Specs,
+		AIFields:        res.AIFields,
+		MatchesCategory: res.MatchesCategory,
+		Model:           r.o.Model,
+		ParserVersion:   ParserVersion,
+		ReadAt:          r.o.Now(),
+	}, nil
+}
 
-	if len(specs.Rows) > 0 && r.o.Store != nil {
-		saveCtx, cancel := context.WithTimeout(ctx, r.o.SaveTimeout)
-		err := r.o.Store.SaveSpecRead(saveCtx, Cached{
-			ProductID:       productID,
-			Category:        category,
-			Specs:           res.Specs,
-			AIFields:        res.AIFields,
-			MatchesCategory: res.MatchesCategory,
-			Model:           r.o.Model,
-			ParserVersion:   ParserVersion,
-			ReadAt:          r.o.Now(),
-		})
-		cancel()
-		if err != nil {
-			log.Printf("specread: save product %d (%s): %v", productID, category, err)
-		}
+// save stores a read, bounded by SaveTimeout.
+func (r *Reader) save(ctx context.Context, row Cached) {
+	ctx, cancel := context.WithTimeout(ctx, r.o.SaveTimeout)
+	defer cancel()
+	if err := r.o.Store.SaveSpecRead(ctx, row); err != nil {
+		log.Printf("specread: save product %d (%s): %v", row.ProductID, row.Category, err)
 	}
-	return res, nil
 }

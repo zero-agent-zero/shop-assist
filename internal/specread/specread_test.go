@@ -401,12 +401,13 @@ func TestStorageNeedsNoCall(t *testing.T) {
 
 func TestLive(t *testing.T) {
 	if os.Getenv("OPENAI_LIVE") != "1" {
-		t.Skip("set OPENAI_LIVE=1 with OPENAI_BASE_URL, OPENAI_API_KEY and OPENAI_MODEL to run")
+		t.Skip("set OPENAI_LIVE=1 with OPENAI_BASE_URL, OPENAI_API_KEY, OPENAI_MODEL and optionally OPENAI_PROXY_URL to run")
 	}
 	client, err := llm.New(llm.Options{
-		BaseURL: os.Getenv("OPENAI_BASE_URL"),
-		APIKey:  os.Getenv("OPENAI_API_KEY"),
-		Model:   os.Getenv("OPENAI_MODEL"),
+		BaseURL:  os.Getenv("OPENAI_BASE_URL"),
+		APIKey:   os.Getenv("OPENAI_API_KEY"),
+		Model:    os.Getenv("OPENAI_MODEL"),
+		ProxyURL: os.Getenv("OPENAI_PROXY_URL"),
 	})
 	if err != nil {
 		t.Fatal("llm settings rejected") // the error could echo a setting
@@ -495,5 +496,93 @@ func TestReadWaiterRetriesOnlyOnce(t *testing.T) {
 	}
 	if chat.calls.Load() != 0 || waiterAllows != 1 || loads != 1 {
 		t.Errorf("chat %d, waiter allow %d, load %d; want 0, 1, 1", chat.calls.Load(), waiterAllows, loads)
+	}
+}
+
+// slowStore blocks SaveSpecRead until release is closed and, with
+// hangLookup, blocks CachedSpecRead until its context ends.
+type slowStore struct {
+	*memStore
+	saving     chan struct{} // receives when a save starts
+	release    chan struct{}
+	hangLookup bool
+}
+
+func (s *slowStore) CachedSpecRead(ctx context.Context, id int64, c builder.Category) (Cached, bool, error) {
+	if s.hangLookup {
+		<-ctx.Done()
+		return Cached{}, false, ctx.Err()
+	}
+	return s.memStore.CachedSpecRead(ctx, id, c)
+}
+
+func (s *slowStore) SaveSpecRead(ctx context.Context, read Cached) error {
+	s.saving <- struct{}{}
+	<-s.release
+	return s.memStore.SaveSpecRead(ctx, read)
+}
+
+func TestReadDoesNotWaitForSave(t *testing.T) {
+	chat := &fakeChat{reply: `{"socket":"AM5","powerWatts":88}`}
+	store := &slowStore{memStore: newMemStore(), saving: make(chan struct{}, 1), release: make(chan struct{})}
+	store.saved = make(chan Cached, 1)
+	r := newTestReader(chat, store)
+	var loads counter
+	var allows atomic.Int32
+	got, err := r.Read(context.Background(), 4, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil || got.Specs.Socket != "AM5" {
+		t.Fatalf("Read = %+v, %v", got, err)
+	}
+	<-store.saving // the save is still blocked
+	// A newcomer during the save joins the finished flight, not a new read.
+	got, err = r.Read(context.Background(), 4, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil || got.Specs.Socket != "AM5" || chat.calls.Load() != 1 || allows.Load() != 1 || loads.n.Load() != 1 {
+		t.Errorf("second Read = %+v, %v; chat %d allow %d load %d", got, err, chat.calls.Load(), allows.Load(), loads.n.Load())
+	}
+	close(store.release)
+	if row := <-store.saved; row.ProductID != 4 {
+		t.Errorf("saved %+v", row)
+	}
+}
+
+func TestReadBoundsCacheLookup(t *testing.T) {
+	chat := &fakeChat{reply: `{"socket":"AM5","powerWatts":88}`}
+	store := &slowStore{memStore: newMemStore(), saving: make(chan struct{}, 1), release: make(chan struct{}), hangLookup: true}
+	close(store.release)
+	r := newTestReader(chat, store)
+	r.cacheTimeout = 10 * time.Millisecond
+	var loads counter
+	var allows atomic.Int32
+	got, err := r.Read(context.Background(), 6, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil || got.Cached || got.Specs.Socket != "AM5" || chat.calls.Load() != 1 {
+		t.Errorf("Read = %+v, %v; chat %d", got, err, chat.calls.Load())
+	}
+}
+
+type panicChat struct{ calls atomic.Int32 }
+
+func (p *panicChat) Chat(context.Context, []llm.Message) (string, error) {
+	if p.calls.Add(1) == 1 {
+		panic("boom")
+	}
+	return `{"socket":"AM5"}`, nil
+}
+
+func TestReadRecoversFromPanic(t *testing.T) {
+	chat := &panicChat{}
+	store := newMemStore()
+	r := newTestReader(chat, store)
+	var loads counter
+	var allows atomic.Int32
+	_, err := r.Read(context.Background(), 8, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+	if store.saveCount() != 0 {
+		t.Error("panicked read was saved")
+	}
+	got, err := r.Read(context.Background(), 8, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil || got.Specs.Socket != "AM5" || chat.calls.Load() != 2 {
+		t.Errorf("Read after panic = %+v, %v; chat %d", got, err, chat.calls.Load())
 	}
 }
