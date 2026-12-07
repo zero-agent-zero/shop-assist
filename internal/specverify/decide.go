@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"net/url"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -69,7 +68,7 @@ func Decide(c Candidate, r Report, fetched map[string]bool) (catalog.Part, bool)
 	if !goodName(manufacturer) || !goodName(model) {
 		return catalog.Part{}, false
 	}
-	if !fetched[r.SourceURL] || !httpsURL(r.SourceURL) {
+	if r.SourceURL == "" || !fetched[r.SourceURL] {
 		return catalog.Part{}, false
 	}
 	known := builder.KnownSpecs(c.Category, c.Specs)
@@ -114,11 +113,6 @@ func Decide(c Candidate, r Report, fetched map[string]bool) (catalog.Part, bool)
 func goodName(s string) bool {
 	n := utf8.RuneCountInString(s)
 	return n >= 1 && n <= maxNameRunes && !strings.ContainsFunc(s, unicode.IsControl)
-}
-
-func httpsURL(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Hostname() != ""
 }
 
 // decodeField reads a corrected value for one field into a Specs holding just
@@ -171,7 +165,12 @@ func decodeField(category builder.Category, field string, raw json.RawMessage) (
 	default:
 		return s, false
 	}
-	return builder.KnownSpecs(category, s), true
+	known := builder.KnownSpecs(category, s)
+	// a list that lost entries to normalization is not what the page said
+	if len(known.FormFactors) != len(s.FormFactors) || len(known.Sockets) != len(s.Sockets) {
+		return s, false
+	}
+	return known, true
 }
 
 // copyField copies one field from src into dst and reports whether src had a

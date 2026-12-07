@@ -149,6 +149,9 @@ func TestDecide(t *testing.T) {
 					t.Fatalf("specs = %+v", p.Specs)
 				}
 			}},
+		{"case list partly unknown", Candidate{ProductID: 4, Category: builder.Case, Specs: builder.Specs{FormFactors: []string{"ATX"}}},
+			Report{Identity: "confirmed", Manufacturer: "NZXT", Model: "H5", SourceURL: msiURL, Fields: map[string]FieldReport{"formFactors": different(`["ATX","banana"]`)}},
+			false, nil},
 		{"case list different", Candidate{ProductID: 4, Category: builder.Case, Specs: builder.Specs{FormFactors: []string{"ATX"}}},
 			Report{Identity: "confirmed", Manufacturer: "NZXT", Model: "H5", SourceURL: msiURL, Fields: map[string]FieldReport{"formFactors": different(`["ATX","mATX"]`)}},
 			true, func(t *testing.T, p catalog.Part) {
@@ -180,10 +183,6 @@ func TestDecideRequiresFetchedSource(t *testing.T) {
 	r.SourceURL = ""
 	if _, ok := Decide(boardCandidate(), r, map[string]bool{"": true}); ok {
 		t.Fatal("learned with empty source")
-	}
-	r.SourceURL = "http://www.msi.com/board"
-	if _, ok := Decide(boardCandidate(), r, map[string]bool{r.SourceURL: true}); ok {
-		t.Fatal("learned from non-https source")
 	}
 }
 

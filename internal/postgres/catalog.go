@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -84,8 +85,8 @@ func (s *Store) LearnPart(ctx context.Context, part catalog.Part, at time.Time) 
 	if part.Origin != catalog.OriginLearned {
 		return false, errors.New("learned part origin must be learned")
 	}
-	if !strings.HasPrefix(part.SourceURL, "https://") || len(part.SourceURL) == len("https://") {
-		return false, errors.New("learned part needs an https source")
+	if u, err := url.Parse(part.SourceURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return false, errors.New("learned part needs an http or https source")
 	}
 	if strings.TrimSpace(part.Manufacturer) == "" || strings.TrimSpace(part.Model) == "" {
 		return false, errors.New("learned part needs a manufacturer and model")

@@ -105,13 +105,15 @@ func TestLearnPartRejectsInvalid(t *testing.T) {
 	db := testdb.Open(t)
 	badID := learnedCPU(778)
 	badID.ID = "dk-1"
-	http := learnedCPU(779)
-	http.SourceURL = "http://www.amd.com/x"
+	ftp := learnedCPU(779)
+	ftp.SourceURL = "ftp://www.amd.com/x"
+	relative := learnedCPU(782)
+	relative.SourceURL = "/amd/x"
 	specs := learnedCPU(780)
 	specs.Specs = builder.Specs{Wattage: 500}
 	origin := learnedCPU(781)
 	origin.Origin = catalog.OriginSeed
-	for _, part := range []catalog.Part{badID, http, specs, origin} {
+	for _, part := range []catalog.Part{badID, ftp, relative, specs, origin} {
 		if ok, err := db.LearnPart(ctx, part, time.Now()); err == nil || ok {
 			t.Fatalf("%s accepted: %v, %v", part.ID, ok, err)
 		}
