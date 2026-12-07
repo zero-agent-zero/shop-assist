@@ -67,7 +67,7 @@ func (s *specs) read(w http.ResponseWriter, r *http.Request) {
 	load := func(ctx context.Context) (pricing.ProductSpecs, error) {
 		return s.source.Specs(ctx, quote.ProductID)
 	}
-	allow := func() bool { return s.hourly.allow(ip) && s.daily.allow("all") }
+	allow := func() bool { return s.allowRead(ip) }
 	res, err := s.reader.Read(r.Context(), quote.ProductID, input.Category, load, allow)
 	switch {
 	case err == nil:
@@ -92,4 +92,17 @@ func (s *specs) read(w http.ResponseWriter, r *http.Request) {
 		MatchesCategory bool          `json:"matchesCategory"`
 		Cached          bool          `json:"cached"`
 	}{res.Specs, aiFields, res.MatchesCategory, res.Cached})
+}
+
+// allowRead charges one uncached read to the IP's hourly limit and the
+// server's daily limit, or to neither when either denies it.
+func (s *specs) allowRead(ip string) bool {
+	if !s.hourly.allow(ip) {
+		return false
+	}
+	if !s.daily.allow("all") {
+		s.hourly.refund(ip)
+		return false
+	}
+	return true
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
@@ -158,6 +159,21 @@ func TestSpecsRateLimits(t *testing.T) {
 		}
 	}
 	expectError(t, priceCall(daily, "POST", specsPath, specBody(4, "cpu"), "10.0.1.9:1"), 429, "rate_limited")
+}
+
+func TestSpecsDailyDenialDoesNotChargeHourly(t *testing.T) {
+	s := &specs{hourly: newLimiter(10, time.Hour), daily: newLimiter(1, 24*time.Hour)}
+	if !s.allowRead("10.0.0.1") {
+		t.Fatal("first read denied")
+	}
+	for range 5 {
+		if s.allowRead("10.0.0.1") {
+			t.Fatal("read allowed past the daily limit")
+		}
+	}
+	if n := s.hourly.windows["10.0.0.1"].count; n != 1 {
+		t.Errorf("hourly count = %d after daily denials, want 1", n)
+	}
 }
 
 func TestSpecsMapsFailures(t *testing.T) {

@@ -48,3 +48,13 @@ func (l *limiter) allow(key string) bool {
 	l.windows[key] = w
 	return true
 }
+
+// refund takes back one call allowed for key in its current window.
+func (l *limiter) refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if w, ok := l.windows[key]; ok && w.count > 0 && l.now().Sub(w.start) < l.window {
+		w.count--
+		l.windows[key] = w
+	}
+}
