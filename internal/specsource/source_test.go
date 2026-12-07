@@ -107,6 +107,7 @@ func TestWikipediaSearchAndRead(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Content-Type", "application/json")
 		q := r.URL.Query()
 		switch {
 		case q.Get("list") == "search":
@@ -161,4 +162,47 @@ func mustParse(t *testing.T, raw string) *url.URL {
 		t.Fatal(err)
 	}
 	return u
+}
+
+func TestBodyCap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(strings.Repeat("a", 3<<20)))
+	}))
+	defer srv.Close()
+	s, _ := New(Options{AllowHTTP: true})
+	body, _, err := s.get(context.Background(), mustParse(t, srv.URL), func(*url.URL) bool { return true }, "*/*", "text/plain")
+	if err != nil || len(body) != maxBody {
+		t.Errorf("len = %d, err = %v", len(body), err)
+	}
+}
+
+func TestHTMLToTextStripping(t *testing.T) {
+	_, text := htmlToText(`<p>a</p><script>x</style>y</script><p>b</p><style>q</style>c<noscript>n</noscript><p>d</p><script>never closed <p>e`)
+	if text != "a b c d" {
+		t.Errorf("text = %q", text)
+	}
+}
+
+func TestWikipediaErrorBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"error":{"code":"x","info":"nope"}}`))
+	}))
+	defer srv.Close()
+	s, _ := New(Options{WikipediaBaseURL: srv.URL, AllowHTTP: true})
+	if _, err := s.SearchWikipedia(context.Background(), "q"); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestContentTypeRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Write([]byte("%PDF"))
+	}))
+	defer srv.Close()
+	s, _ := New(Options{Hosts: []string{"127.0.0.1"}, AllowHTTP: true})
+	if _, err := s.FetchPage(context.Background(), srv.URL); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("err = %v", err)
+	}
 }

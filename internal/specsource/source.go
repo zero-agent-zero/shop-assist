@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -137,7 +139,7 @@ func (s *Sources) wikiOK(u *url.URL) bool {
 
 // get fetches u (already checked) following at most maxRedirects redirects,
 // each re-checked with ok. It returns the capped body and the final URL.
-func (s *Sources) get(ctx context.Context, u *url.URL, ok func(*url.URL) bool, accept string) ([]byte, *url.URL, error) {
+func (s *Sources) get(ctx context.Context, u *url.URL, ok func(*url.URL) bool, accept string, types ...string) ([]byte, *url.URL, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, nil, ErrNotAllowed
@@ -162,6 +164,12 @@ func (s *Sources) get(ctx context.Context, u *url.URL, ok func(*url.URL) bool, a
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, nil, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
 	}
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		mt, _, err := mime.ParseMediaType(ct)
+		if err != nil || !slices.Contains(types, mt) {
+			return nil, nil, fmt.Errorf("%w: unsupported content type", ErrUnavailable)
+		}
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: read failed", ErrUnavailable)
@@ -175,7 +183,7 @@ func (s *Sources) FetchPage(ctx context.Context, rawURL string) (Page, error) {
 	if err != nil || !s.manufacturerOK(u) {
 		return Page{}, ErrNotAllowed
 	}
-	body, final, err := s.get(ctx, u, s.manufacturerOK, "text/html,text/plain;q=0.9")
+	body, final, err := s.get(ctx, u, s.manufacturerOK, "text/html,text/plain;q=0.9", "text/html", "text/plain")
 	if err != nil {
 		return Page{}, err
 	}
@@ -193,7 +201,7 @@ func (s *Sources) wikiGet(ctx context.Context, q url.Values) ([]byte, error) {
 	if !s.wikiOK(&u) {
 		return nil, ErrNotAllowed
 	}
-	body, _, err := s.get(ctx, &u, s.wikiOK, "application/json")
+	body, _, err := s.get(ctx, &u, s.wikiOK, "application/json", "application/json")
 	return body, err
 }
 
@@ -210,13 +218,14 @@ func (s *Sources) SearchWikipedia(ctx context.Context, query string) ([]string, 
 		return nil, err
 	}
 	var r struct {
+		Error *struct{} `json:"error"`
 		Query struct {
 			Search []struct {
 				Title string `json:"title"`
 			} `json:"search"`
 		} `json:"query"`
 	}
-	if json.Unmarshal(body, &r) != nil {
+	if json.Unmarshal(body, &r) != nil || r.Error != nil {
 		return nil, fmt.Errorf("%w: bad search response", ErrUnavailable)
 	}
 	var titles []string
@@ -236,7 +245,7 @@ func (s *Sources) ReadWikipedia(ctx context.Context, title string) (Page, error)
 	}
 	body, err := s.wikiGet(ctx, url.Values{
 		"action": {"parse"}, "page": {title}, "prop": {"text"},
-		"format": {"json"}, "formatversion": {"2"},
+		"format": {"json"}, "formatversion": {"2"}, "redirects": {"1"},
 	})
 	if err != nil {
 		return Page{}, err
