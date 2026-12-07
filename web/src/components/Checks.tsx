@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n'
-import type { Category, Check, Specs, Status } from '../lib/api'
+import type { Category, Check, SpecField, Specs, Status } from '../lib/api'
 
 export function StatusIcon({ status }: { status: Status }) {
   const paths: Record<Status, string> = {
@@ -36,19 +36,25 @@ export function CheckList({ checks }: { checks: Check[] }) {
   </div>
 }
 
-/** Short Latin spec chips; values stay left-to-right inside RTL text. */
-export function SpecChips({ category, specs }: { category: Category; specs: Specs }) {
+/** Short Latin spec chips; values stay left-to-right inside RTL text. Chips the AI read carry a ✨ mark. */
+export function SpecChips({ category, specs, aiFields }: { category: Category; specs: Specs; aiFields?: SpecField[] }) {
   const { t, formatWatts } = useI18n()
-  const chips: string[] = []
-  if (specs.socket) chips.push(specs.socket)
-  if (specs.memory) chips.push(specs.memory)
-  if (specs.formFactor) chips.push(specs.formFactor)
-  if (specs.formFactors?.length) chips.push(specs.formFactors.join(' / '))
-  if (specs.sockets?.length) chips.push(specs.sockets.slice(0, 4).join(' / ') + (specs.sockets.length > 4 ? ' …' : ''))
-  if (specs.powerWatts) chips.push(formatWatts(specs.powerWatts))
-  if (specs.wattage) chips.push(formatWatts(specs.wattage))
+  const chips: { field: SpecField; text: string }[] = []
+  if (specs.socket) chips.push({ field: 'socket', text: specs.socket })
+  if (specs.memory) chips.push({ field: 'memory', text: specs.memory })
+  if (specs.formFactor) chips.push({ field: 'formFactor', text: specs.formFactor })
+  if (specs.formFactors?.length) chips.push({ field: 'formFactors', text: specs.formFactors.join(' / ') })
+  if (specs.sockets?.length) chips.push({ field: 'sockets', text: specs.sockets.slice(0, 4).join(' / ') + (specs.sockets.length > 4 ? ' …' : '') })
+  if (specs.powerWatts) chips.push({ field: 'powerWatts', text: formatWatts(specs.powerWatts) })
+  if (specs.wattage) chips.push({ field: 'wattage', text: formatWatts(specs.wattage) })
   if (!chips.length) return null
   return <ul className="spec-chips" aria-label={t(`categories.${category}.name`)}>
-    {chips.map(chip => <li key={chip}><bdi>{chip}</bdi></li>)}
+    {chips.map(({ field, text }) => {
+      const ai = aiFields?.includes(field)
+      return <li key={field} className={ai ? 'is-ai' : undefined}>
+        <bdi>{text}</bdi>
+        {ai && <span className="ai-mark" data-testid="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span>}
+      </li>
+    })}
   </ul>
 }

@@ -36,9 +36,10 @@ function withSpec(specs: Specs, field: SpecField, raw: string): Specs {
   return next
 }
 
-function CustomPartForm({ category, current, onSave }: {
+function CustomPartForm({ category, current, reading, onSave }: {
   category: Category
   current?: DraftPart
+  reading: boolean
   onSave: (name: string, specs: Specs) => void
 }) {
   const { t } = useI18n()
@@ -47,6 +48,8 @@ function CustomPartForm({ category, current, onSave }: {
   const [name, setName] = useState(editing ? current.name : '')
   const [specs, setSpecs] = useState<Specs>(editing ? current.specs : {})
   const fields = categoryFields[category]
+  // A field keeps its ✨ only while it still holds the value the AI read.
+  const aiMarked = (field: SpecField) => editing && Boolean(current.aiFields?.includes(field)) && specText(specs, field) === specText(current.specs, field)
   const placeholders: Partial<Record<SpecField, string>> = {
     socket: t('specs.socketPlaceholder'), sockets: t('specs.socketsPlaceholder'), formFactors: t('specs.listPlaceholder'),
     powerWatts: t('specs.wattsPlaceholder'), wattage: t('specs.wattsPlaceholder'),
@@ -54,33 +57,61 @@ function CustomPartForm({ category, current, onSave }: {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (name.trim()) onSave(name.trim(), specs)
+    if (name.trim() && !reading) onSave(name.trim(), specs)
   }
 
   return <form className="custom-form" onSubmit={submit}>
     <p className="field-hint">{t('builder.custom.intro')}</p>
     <div className="field">
       <label htmlFor={base + '-name'}>{t('builder.custom.name')}</label>
-      <input id={base + '-name'} value={name} dir="auto" maxLength={160} required
+      <input id={base + '-name'} value={name} dir="auto" maxLength={160} required disabled={reading}
         placeholder={t('builder.custom.namePlaceholder')} onChange={event => setName(event.target.value)} />
     </div>
     {fields.length > 0 && <div className="field-row">
       {fields.map(field => <div className="field" key={field}>
-        <label htmlFor={base + field}>{t(`specs.${field}`)} <small>{t('common.optional')}</small></label>
+        <label htmlFor={base + field}>
+          {t(`specs.${field}`)} <small>{t('common.optional')}</small>
+          {aiMarked(field) && <span className="ai-mark" data-testid="ai-field-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span>}
+        </label>
         {field === 'memory' || field === 'formFactor'
-          ? <select id={base + field} value={specText(specs, field)} onChange={event => setSpecs(withSpec(specs, field, event.target.value))}>
+          ? <select id={base + field} disabled={reading} value={specText(specs, field)} onChange={event => setSpecs(withSpec(specs, field, event.target.value))}>
             <option value="">{t('common.unknown')}</option>
             {(field === 'memory' ? memoryOptions : formFactorOptions).map(option => <option key={option} value={option}>{option}</option>)}
           </select>
-          : <input id={base + field} dir="ltr" value={specText(specs, field)} placeholder={placeholders[field]}
+          : <input id={base + field} dir="ltr" disabled={reading} value={specText(specs, field)} placeholder={placeholders[field]}
             inputMode={field === 'powerWatts' || field === 'wattage' ? 'numeric' : undefined} maxLength={120}
             onChange={event => setSpecs(withSpec(specs, field, event.target.value))} />}
       </div>)}
     </div>}
-    <button className="button secondary" type="submit" disabled={!name.trim()}>
+    <button className="button secondary" type="submit" disabled={reading || !name.trim()}>
       <Icon name="plus" size="sm" />{editing ? t('builder.custom.update') : t('builder.custom.add')}
     </button>
   </form>
+}
+
+/** Finding a custom part on Digikala; when AI reading is on, its specs are read for the user to check. */
+export type AiActions = {
+  enabled: boolean
+  reading: boolean
+  onFind: (quote: SignedQuote) => void
+}
+
+/** The selected custom part's specs: the read in progress, its chips with ✨ marks, and any note. */
+function PartSpecs({ category, selected, reading }: { category: Category; selected: DraftPart; reading: boolean }) {
+  const { t } = useI18n()
+  const marked = !reading && Boolean(selected.aiFields?.some(field => specText(selected.specs, field) !== ''))
+  const chips = !reading && <SpecChips category={category} specs={selected.specs} aiFields={selected.aiFields} />
+  const note = !reading && selected.specNote
+  if (!reading && !note && !categoryFields[category].some(field => specText(selected.specs, field) !== '')) return null
+  return <div className="part-specs" data-testid="part-specs" aria-live="polite">
+    {reading
+      ? <p className="spec-reading" data-testid="spec-reading" role="status"><span className="spinner" aria-hidden="true" />{t('builder.ai.reading')}</p>
+      : chips}
+    {marked && <p className="ai-legend">{t('builder.ai.legend')}</p>}
+    {note && <p className="spec-note" data-testid="spec-note"><Icon name="info" size="sm" />
+      <span>{t(`builder.ai.${note}`, note === 'mismatch' ? { category: t(`categories.${category}.name`) } : undefined)}</span>
+    </p>}
+  </div>
 }
 
 /** What the builder can do with Digikala prices. When disabled, existing Digikala prices still show. */
@@ -210,7 +241,7 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
   </div>
 }
 
-export function PartStep({ category, parts, selected, suggestions, stepLabel, nextLabel, digikala, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
+export function PartStep({ category, parts, selected, suggestions, stepLabel, nextLabel, digikala, ai, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
   category: Category
   parts: Part[]
   selected?: DraftPart
@@ -218,6 +249,7 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
   stepLabel: string
   nextLabel: string
   digikala: DigikalaActions
+  ai: AiActions
   onChoose: (part: Part) => void
   onCustom: (name: string, specs: Specs) => void
   onRemove: () => void
@@ -229,6 +261,7 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
   const { t, tp } = useI18n()
   const [query, setQuery] = useState('')
   const [customOpen, setCustomOpen] = useState(selected?.source === 'custom')
+  const [findOpen, setFindOpen] = useState(false)
   const searchId = useId()
   useEffect(() => setCustomOpen(selected?.source === 'custom'), [category, selected?.source])
 
@@ -242,6 +275,12 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
   const conflictCount = visible.length - (firstConflict < 0 ? visible.length : firstConflict)
   const fitCount = visible.filter(item => item.status === 'match' || item.status === 'warning').length
   const optional = !requiredCategories.includes(category)
+
+  function find(quote: SignedQuote) {
+    setFindOpen(false)
+    setCustomOpen(true)
+    ai.onFind(quote)
+  }
 
   return <section className="part-step" aria-labelledby="step-title">
     <header className="step-head">
@@ -293,11 +332,20 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
     {visible.length === 0 && <p className="empty-note">{t('builder.noResults', { query })}</p>}
 
     <div className={'custom-box' + (customOpen ? ' is-open' : '')}>
-      <button type="button" className="custom-toggle" aria-expanded={customOpen} onClick={() => setCustomOpen(open => !open)}>
-        <Icon name="plus" size="sm" />{t('builder.custom.toggle')}
-      </button>
-      {customOpen && <CustomPartForm key={category + (selected?.source ?? '')} category={category} current={selected} onSave={onCustom} />}
+      <div className="custom-actions">
+        <button type="button" className="custom-toggle" aria-expanded={customOpen} onClick={() => setCustomOpen(open => !open)}>
+          <Icon name="plus" size="sm" />{t('builder.custom.toggle')}
+        </button>
+        {ai.enabled && <button type="button" className="custom-toggle" data-testid="find-on-digikala" aria-haspopup="dialog" onClick={() => setFindOpen(true)}>
+          <Icon name="search" size="sm" />{t('builder.ai.find')}
+        </button>}
+      </div>
+      {findOpen && <DigikalaPicker open initialQuery={t(`categories.${category}.name`)} onPick={find} onClose={() => setFindOpen(false)} />}
+      {/* Remount when the part changes from outside (a picked product or a finished read) so the form shows it. */}
+      {customOpen && <CustomPartForm key={category + (selected?.source ?? '') + (selected?.name ?? '') + JSON.stringify(selected?.specs ?? {})}
+        category={category} current={selected} reading={ai.reading} onSave={onCustom} />}
       {selected?.source === 'custom' && <div className="part-card is-selected">
+        <PartSpecs category={category} selected={selected} reading={ai.reading} />
         <PricePanel category={category} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} />
       </div>}
     </div>

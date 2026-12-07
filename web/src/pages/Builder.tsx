@@ -3,15 +3,16 @@ import { CaseVisual } from '../components/CaseVisual'
 import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import {
-  api, categories, errorCode, isUnauthenticated, quoteFailed, ruleCategories,
+  api, categories, categoryFields, errorCode, isUnauthenticated, quoteFailed, ruleCategories,
   type Account, type Category, type Part, type Preset, type Review, type SignedQuote, type Specs, type Suggestion,
 } from '../lib/api'
 import {
   amountValue, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, readDraft, rememberDraft,
-  resolvedParts, toSelections, withDigikalaPrice, withManualPrice, type Draft, type DraftPart,
+  fromDigikalaProduct, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withSpecNote, withSpecRead,
+  type Draft, type DraftPart,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
-import { PartStep, type DigikalaActions } from './builder/PartStep'
+import { PartStep, type AiActions, type DigikalaActions } from './builder/PartStep'
 import { ReviewStep } from './builder/ReviewStep'
 import { StartScreen } from './builder/StartScreen'
 import { Summary } from './builder/Summary'
@@ -39,6 +40,10 @@ export function Builder() {
   const [shareBusy, setShareBusy] = useState(false)
   const [catalog, setCatalog] = useState<Part[]>()
   const [digikalaEnabled, setDigikalaEnabled] = useState(false)
+  const [aiSpecs, setAiSpecs] = useState(false)
+  /** Categories whose spec read is running; each has its controller in specReads. */
+  const [reading, setReading] = useState<Category[]>([])
+  const specReads = useRef<Partial<Record<Category, AbortController>>>({})
   const [presets, setPresets] = useState<Preset[]>([])
   const [account, setAccount] = useState<Account | null>()
   const [loadError, setLoadError] = useState('')
@@ -78,9 +83,10 @@ export function Builder() {
       }),
       initialId ? api.build(initialId, controller.signal) : Promise.resolve(null),
       // Without the feature flag the builder still works: manual prices only.
-      api.features(controller.signal).catch(() => ({ digikala: false })),
+      api.features(controller.signal).catch(() => ({ digikala: false, aiSpecs: false })),
     ]).then(([parts, ready, current, saved, features]) => {
       setDigikalaEnabled(features.digikala)
+      setAiSpecs(features.digikala && features.aiSpecs)
       setCatalog(parts)
       setPresets(ready)
       setAccount(current)
@@ -108,6 +114,9 @@ export function Builder() {
   useEffect(() => {
     if (resuming || presetParam || startParam) navigate('/builder', { replace: true })
   }, [resuming, presetParam, startParam])
+
+  // Stop every running spec read when the builder goes away.
+  useEffect(() => () => Object.values(specReads.current).forEach(controller => controller?.abort()), [])
 
   // Keep unsaved guest work in this browser.
   useEffect(() => {
@@ -209,16 +218,73 @@ export function Builder() {
     })
   }
 
+  /** Updates one part from the latest draft, so a late result never overwrites newer edits. */
+  function updatePart(target: Category, update: (part: DraftPart) => DraftPart) {
+    setDraft(current => {
+      const part = current.parts[target]
+      if (!part) return current
+      const next = update(part)
+      return next === part ? current : { ...current, parts: { ...current.parts, [target]: next } }
+    })
+  }
+
+  function stopRead(target: Category) {
+    const controller = specReads.current[target]
+    if (!controller) return
+    controller.abort()
+    delete specReads.current[target]
+    setReading(current => current.filter(item => item !== target))
+  }
+
+  function stopAllReads() {
+    categories.forEach(stopRead)
+  }
+
+  function removePart(target: Category) {
+    stopRead(target)
+    setPart(target, undefined)
+  }
+
   function choose(part: Part) {
     if (draft.parts[part.category]?.source === part.id) return
+    stopRead(part.category)
     setPart(part.category, { source: part.id, name: '', specs: {}, price: '' })
   }
 
   function addCustom(target: Category, name: string, specs: Specs) {
     const current = draft.parts[target]
-    const sameName = current?.source === 'custom' && current.name.trim() === name
-    // Editing specs under the same name keeps the whole price, Digikala source included.
-    setPart(target, sameName ? { ...current, name, specs } : { source: 'custom', name, specs, price: '' })
+    const custom = current?.source === 'custom' ? current : undefined
+    if (custom && custom.name.trim() === name) {
+      // Editing specs under the same name keeps the whole price, Digikala source included, and the marks of unchanged fields.
+      setPart(target, { ...withEditedSpecs(custom, specs), name })
+      return
+    }
+    // A new name is a different part: the price starts over, but specs the AI read keep their marks while unchanged.
+    stopRead(target)
+    const edited = custom ? withEditedSpecs(custom, specs) : undefined
+    setPart(target, { source: 'custom', name, specs, price: '', ...(edited?.aiFields ? { aiFields: edited.aiFields } : {}) })
+  }
+
+  /** Uses a Digikala product as a custom part and, when AI reading is on, reads its specs for the user to check. */
+  function findOnDigikala(target: Category, signed: SignedQuote) {
+    stopRead(target)
+    setPart(target, fromDigikalaProduct(signed, aiSpecs ? undefined : 'manual'))
+    if (!aiSpecs || categoryFields[target].length === 0) return
+    const controller = new AbortController()
+    const productId = signed.quote.productId
+    specReads.current[target] = controller
+    setReading(current => [...current.filter(item => item !== target), target])
+    api.readSpecs(signed.token, target, controller.signal)
+      .then(read => { if (!controller.signal.aborted) updatePart(target, part => withSpecRead(part, productId, read)) })
+      .catch(failure => {
+        if (controller.signal.aborted) return
+        updatePart(target, part => withSpecNote(part, productId, errorCode(failure) === 'rate_limited' ? 'limited' : 'failed'))
+      })
+      .finally(() => {
+        if (specReads.current[target] !== controller) return
+        delete specReads.current[target]
+        setReading(current => current.filter(item => item !== target))
+      })
   }
 
   function setPrice(target: Category, price: string) {
@@ -281,6 +347,9 @@ export function Builder() {
     })
   }
 
+  const ai = (target: Category): AiActions => ({
+    enabled: digikalaEnabled, reading: reading.includes(target), onFind: signed => findOnDigikala(target, signed),
+  })
   const digikala: DigikalaActions = { enabled: digikalaEnabled, onPick: pickDigikala, onManual: switchToManual, onUpdate: updateDigikala }
 
   function startEmpty() {
@@ -289,6 +358,7 @@ export function Builder() {
   }
 
   function applyPreset(preset: Preset) {
+    stopAllReads()
     edit(current => fromPreset(preset, current))
     setNotice(t('builder.presetApplied', { name: t(`presets.${preset.id}.name`) }))
     setStarted(true)
@@ -296,6 +366,7 @@ export function Builder() {
   }
 
   function clearBuild() {
+    stopAllReads()
     edit(current => ({ ...current, parts: {} }))
     setConfirmClear(false)
     setNotice(t('builder.cleared'))
@@ -303,6 +374,8 @@ export function Builder() {
   }
 
   async function save(current: Account | null | undefined = account) {
+    // Saving waits for every spec read, so the saved build never misses specs that are still arriving.
+    if (reading.length > 0) return
     setSaveNotice('')
     setSaveError('')
     if (step !== reviewIndex) goTo(reviewIndex)
@@ -437,7 +510,7 @@ export function Builder() {
   const selected = category ? draft.parts[category] : undefined
   const primaryLabel = category
     ? selected ? (step === reviewIndex - 1 ? t('builder.toReview') : t('builder.continue')) : t('builder.skip')
-    : saving ? t('summary.saving') : account ? t('summary.save') : t('summary.signInToSave')
+    : saving ? t('summary.saving') : reading.length > 0 ? t('builder.ai.waitToSave') : account ? t('summary.save') : t('summary.signInToSave')
 
   const summaryPanel = (idPrefix: string) => <>
     <div className="case-frame">
@@ -517,12 +590,12 @@ export function Builder() {
         {category
           ? <PartStep key={category} category={category} parts={catalog.filter(part => part.category === category)}
             selected={selected} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
-            nextLabel={primaryLabel} digikala={digikala}
+            nextLabel={primaryLabel} digikala={digikala} ai={ai(category)}
             onChoose={choose} onCustom={(name, specs) => addCustom(category, name, specs)}
-            onRemove={() => setPart(category, undefined)} onPrice={price => setPrice(category, price)}
+            onRemove={() => removePart(category)} onPrice={price => setPrice(category, price)}
             onBack={() => goTo(step - 1)} onNext={() => goTo(step + 1)} />
           : <ReviewStep draft={draft} catalog={catalog} review={review} digikala={digikala} stepLabel={stepLabel} nameInput={nameInput}
-            signedIn={Boolean(account)} signInOpen={signInOpen} saving={saving} savedId={buildId} dirty={dirty}
+            signedIn={Boolean(account)} signInOpen={signInOpen} saving={saving} reading={reading.length > 0} savedId={buildId} dirty={dirty}
             share={{ token: shareToken, busy: shareBusy }} notice={saveNotice} error={saveError}
             onName={name => edit(current => ({ ...current, name }))} onPrice={setPrice}
             onEdit={target => goTo(categories.indexOf(target))} onSave={() => save()}
@@ -548,7 +621,8 @@ export function Builder() {
         {step > 0 && <button type="button" className="button secondary icon-button" aria-label={t('common.back')} onClick={() => goTo(step - 1)}>
           <Icon name="back" />
         </button>}
-        <button type="button" className="button primary" disabled={saving} onClick={() => category ? goTo(step + 1) : save()}>
+        <button type="button" className="button primary" disabled={saving || (!category && reading.length > 0)}
+          onClick={() => category ? goTo(step + 1) : save()}>
           {primaryLabel}
         </button>
       </div>

@@ -77,7 +77,7 @@ export function Shared({ token }: { token: string }) {
             <div className="review-part">
               <span className="review-category">{t(`categories.${category}.name`)}</span>
               <bdi className="review-name">{part ? `${part.manufacturer} ${part.model}` : selection?.customName ?? '—'}</bdi>
-              {selection && <SpecChips category={category} specs={part?.specs ?? selection.specs} />}
+              {selection && <SpecChips category={category} specs={part?.specs ?? selection.specs} aiFields={selection.catalogId ? undefined : selection.aiFields} />}
               {quote && <a className="dk-link" href={quote.url} target="_blank" rel="noopener noreferrer">
                 <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
               </a>}

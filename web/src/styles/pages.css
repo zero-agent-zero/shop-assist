@@ -520,3 +520,16 @@
 @media (max-width: 599px) {
   .review-list.compact > li .line-price { grid-column: 1 / -1; justify-content: flex-start; max-inline-size: none; text-align: start; }
 }
+
+/* Finding a custom part on Digikala and the specs an AI read for the user to check */
+.custom-actions { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.spec-chips li { display: inline-flex; align-items: center; gap: 4px; }
+.spec-chips li.is-ai { background: var(--primary-soft); color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent); }
+.ai-mark { font-size: .85em; line-height: 1; cursor: help; }
+label .ai-mark { margin-inline-start: 4px; }
+.part-specs { display: grid; gap: var(--s2); padding: var(--s3) var(--s4) 0; min-inline-size: 0; }
+.part-specs .spec-chips { margin: 0; }
+.spec-reading { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); font-size: var(--text-sm); }
+.ai-legend { color: var(--muted); font-size: var(--text-xs); }
+.spec-note { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.spec-note .icon { flex: none; margin-block-start: 3px; }

@@ -10,7 +10,7 @@ import { PriceBreakdown } from './PriceBreakdown'
 
 export type ShareState = { token?: string; busy: boolean }
 
-export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameInput, signedIn, signInOpen, saving, savedId, dirty, share, notice, error,
+export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameInput, signedIn, signInOpen, saving, reading, savedId, dirty, share, notice, error,
   onName, onPrice, onEdit, onSave, onSignedIn, onCancelSignIn, onShare, onUnshare, onCopyList, onBack }: {
   draft: Draft
   catalog: Part[]
@@ -21,6 +21,8 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
   signedIn: boolean
   signInOpen: boolean
   saving: boolean
+  /** A spec read is running: saving waits for it. */
+  reading: boolean
   savedId: string
   dirty: boolean
   share: ShareState
@@ -176,8 +178,8 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
       {!signInOpen && <>
         {!signedIn && <p className="field-hint"><Icon name="info" size="sm" className="inline-icon" />{t('summary.guestNote')}</p>}
         <div className="save-actions">
-          <button type="submit" className="button primary large" disabled={saving}>
-            {saving ? t('summary.saving') : signedIn ? t('summary.save') : t('summary.signInToSave')}
+          <button type="submit" className="button primary large" disabled={saving || reading}>
+            {saving ? t('summary.saving') : reading ? t('builder.ai.waitToSave') : signedIn ? t('summary.save') : t('summary.signInToSave')}
           </button>
           <button type="button" className="button ghost" onClick={onCopyList}><Icon name="copy" size="sm" />{t('summary.copyList')}</button>
         </div>
