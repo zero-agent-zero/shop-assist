@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"shop-assist/internal/builder"
 )
@@ -23,7 +24,17 @@ type Part struct {
 	Model        string           `json:"model"`
 	SourceURL    string           `json:"sourceUrl"`
 	Specs        builder.Specs    `json:"specs"`
+	// Origin is OriginSeed for curated parts and OriginLearned for parts the
+	// app stored from a Digikala product.
+	Origin            string     `json:"origin,omitempty"`
+	DigikalaProductID int64      `json:"digikalaProductId,omitempty"`
+	LearnedAt         *time.Time `json:"learnedAt,omitempty"`
 }
+
+const (
+	OriginSeed    = "seed"
+	OriginLearned = "learned"
+)
 
 // Preset is a curated starting build. Clients translate its ID into a name and
 // description; parts map each category to a catalog part ID.
@@ -52,6 +63,7 @@ func Load() ([]Part, error) {
 			return nil, fmt.Errorf("catalog part %s: %w", part.ID, err)
 		}
 		parts[i].Specs = builder.NormalizeSpecs(part.Specs)
+		parts[i].Origin = OriginSeed
 	}
 	return parts, nil
 }

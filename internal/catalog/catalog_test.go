@@ -77,3 +77,26 @@ func TestSuggestRanksPartsAgainstTheBuild(t *testing.T) {
 		t.Fatalf("cpu suggestions: %v", got)
 	}
 }
+
+func TestSeedCPUsHaveGraphicsFlag(t *testing.T) {
+	parts, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"amd-ryzen-5-7600": true, "amd-ryzen-7-7800x3d": true, "amd-ryzen-5-5600": false, "intel-core-i5-14400f": false}
+	for _, part := range parts {
+		if part.Origin != OriginSeed {
+			t.Errorf("%s origin = %q", part.ID, part.Origin)
+		}
+		if part.Category != builder.CPU {
+			continue
+		}
+		if part.Specs.IntegratedGraphics == nil {
+			t.Errorf("%s has no integratedGraphics flag", part.ID)
+			continue
+		}
+		if w, ok := want[part.ID]; ok && *part.Specs.IntegratedGraphics != w {
+			t.Errorf("%s integratedGraphics = %v, want %v", part.ID, *part.Specs.IntegratedGraphics, w)
+		}
+	}
+}

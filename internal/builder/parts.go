@@ -39,6 +39,9 @@ type Specs struct {
 	Sockets     []string `json:"sockets,omitempty"`     // cooler: supported CPU sockets
 	PowerWatts  int      `json:"powerWatts,omitempty"`  // cpu (peak package power), graphics (board power)
 	Wattage     int      `json:"wattage,omitempty"`     // power supply rated output
+	// IntegratedGraphics says whether a CPU has built-in graphics; cpu only and
+	// not a form field.
+	IntegratedGraphics *bool `json:"integratedGraphics,omitempty"`
 }
 
 type Selection struct {
@@ -117,6 +120,8 @@ func NormalizeSpecs(specs Specs) Specs {
 		Sockets:     cleanList(specs.Sockets, cleanToken),
 		PowerWatts:  specs.PowerWatts,
 		Wattage:     specs.Wattage,
+
+		IntegratedGraphics: specs.IntegratedGraphics,
 	}
 }
 
@@ -163,6 +168,7 @@ func validateSpecFields(category Category, specs Specs) error {
 		allowed("sockets", len(specs.Sockets) > 0, Cooler),
 		allowed("powerWatts", specs.PowerWatts != 0, CPU, Graphics),
 		allowed("wattage", specs.Wattage != 0, Power),
+		allowed("integratedGraphics", specs.IntegratedGraphics != nil, CPU),
 	} {
 		if err != nil {
 			return err

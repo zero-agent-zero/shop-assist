@@ -10,8 +10,10 @@ export type Specs = {
   sockets?: string[]
   powerWatts?: number
   wattage?: number
+  integratedGraphics?: boolean
 }
-export type SpecField = keyof Specs
+/** Fields a form or the AI can fill; integratedGraphics is catalog-only. */
+export type SpecField = Exclude<keyof Specs, 'integratedGraphics'>
 export type SpecRead = { specs: Specs; aiFields: SpecField[]; matchesCategory: boolean; cached: boolean }
 
 /** Fields each category's custom form has; the AI reads the same ones. Mirrors builder.CategoryFields. */
@@ -33,6 +35,7 @@ export type Part = {
   model: string
   sourceUrl: string
   specs: Specs
+  origin?: 'seed' | 'learned'
 }
 export type PriceSource = 'manual' | 'digikala'
 export type DigikalaQuote = {

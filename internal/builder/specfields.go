@@ -92,6 +92,9 @@ func KnownSpecs(category Category, specs Specs) Specs {
 	if keep("wattage") && specs.Wattage >= 1 && specs.Wattage <= 5000 {
 		out.Wattage = specs.Wattage
 	}
+	if category == CPU {
+		out.IntegratedGraphics = specs.IntegratedGraphics
+	}
 	return out
 }
 

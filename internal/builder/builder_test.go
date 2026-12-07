@@ -2,6 +2,8 @@ package builder
 
 import (
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -251,5 +253,33 @@ func TestValidateSelectionsRejectsTooManyAIFields(t *testing.T) {
 	ok.AIFields = []string{"socket"}
 	if err := ValidateSelections([]Selection{ok}); err != nil {
 		t.Errorf("rejected valid aiFields: %v", err)
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func TestIntegratedGraphicsOnlyForCPU(t *testing.T) {
+	if err := ValidateSpecs(CPU, Specs{IntegratedGraphics: boolPtr(true)}); err != nil {
+		t.Fatalf("cpu integratedGraphics rejected: %v", err)
+	}
+	err := ValidateSpecs(Graphics, Specs{IntegratedGraphics: boolPtr(true)})
+	if err == nil || !strings.Contains(err.Error(), "unexpected integratedGraphics") {
+		t.Fatalf("graphics error = %v", err)
+	}
+}
+
+func TestKnownSpecsKeepsIntegratedGraphics(t *testing.T) {
+	got := KnownSpecs(CPU, Specs{Socket: "AM5", IntegratedGraphics: boolPtr(false)}).IntegratedGraphics
+	if got == nil || *got {
+		t.Fatalf("cpu flag = %v, want non-nil false", got)
+	}
+	if KnownSpecs(Motherboard, Specs{Socket: "AM5", IntegratedGraphics: boolPtr(false)}).IntegratedGraphics != nil {
+		t.Fatal("motherboard kept integratedGraphics")
+	}
+}
+
+func TestIntegratedGraphicsIsNotAnAIField(t *testing.T) {
+	if slices.Contains(CategoryFields(CPU), "integratedGraphics") {
+		t.Fatal("integratedGraphics must not be a form/AI field")
 	}
 }
