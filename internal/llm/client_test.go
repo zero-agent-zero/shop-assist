@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestChatSendsModelMessagesAndKey(t *testing.T) {
 		if err := json.Unmarshal(body["messages"], &msgs); err != nil {
 			t.Fatal(err)
 		}
-		if len(msgs) != 2 || msgs[0] != (Message{"system", "sys"}) || msgs[1] != (Message{"user", "hi"}) {
+		if len(msgs) != 2 || msgs[0].Role != "system" || msgs[0].Content != "sys" || msgs[1].Role != "user" || msgs[1].Content != "hi" {
 			t.Errorf("messages = %+v", msgs)
 		}
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"hello"}}]}`)
@@ -65,7 +66,7 @@ func TestChatSendsModelMessagesAndKey(t *testing.T) {
 	if c.Model() != "m" {
 		t.Errorf("Model() = %q", c.Model())
 	}
-	got, err := c.Chat(context.Background(), []Message{{"system", "sys"}, {"user", "hi"}})
+	got, err := c.Chat(context.Background(), []Message{{Role: "system", Content: "sys"}, {Role: "user", Content: "hi"}})
 	if err != nil || got != "hello" {
 		t.Fatalf("got %q, %v", got, err)
 	}
@@ -94,7 +95,7 @@ func TestChatFailuresAreUnavailable(t *testing.T) {
 			defer srv.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
-			_, err := newClient(t, srv.URL).Chat(ctx, []Message{{"user", "x"}})
+			_, err := newClient(t, srv.URL).Chat(ctx, []Message{{Role: "user", Content: "x"}})
 			if !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("err = %v, want ErrUnavailable", err)
 			}
@@ -109,7 +110,7 @@ func TestErrorsNeverContainKey(t *testing.T) {
 			defer srv.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 			defer cancel()
-			_, err := newClient(t, srv.URL).Chat(ctx, []Message{{"user", "x"}})
+			_, err := newClient(t, srv.URL).Chat(ctx, []Message{{Role: "user", Content: "x"}})
 			if err == nil || strings.Contains(err.Error(), testKey) {
 				t.Fatalf("err = %v", err)
 			}
@@ -143,5 +144,143 @@ func TestNewValidates(t *testing.T) {
 		if _, err := New(o); err == nil {
 			t.Errorf("%s: want error", name)
 		}
+	}
+}
+
+func decodeBody(t *testing.T, r *http.Request) map[string]json.RawMessage {
+	t.Helper()
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
+var fetchTool = Tool{
+	Name:        "fetch_spec_page",
+	Description: "Fetch a manufacturer page",
+	Parameters:  json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}`),
+}
+
+func TestConverseSendsToolsAndParsesToolCalls(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := decodeBody(t, r)
+		var tools []struct {
+			Type     string `json:"type"`
+			Function struct {
+				Name       string          `json:"name"`
+				Parameters json.RawMessage `json:"parameters"`
+			} `json:"function"`
+		}
+		if err := json.Unmarshal(body["tools"], &tools); err != nil {
+			t.Fatal(err)
+		}
+		if len(tools) != 1 || tools[0].Type != "function" || tools[0].Function.Name != "fetch_spec_page" ||
+			!strings.Contains(string(tools[0].Function.Parameters), `"url"`) {
+			t.Errorf("tools = %s", body["tools"])
+		}
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"fetch_spec_page","arguments":"{\"url\":\"https://msi.com/x\"}"}}]}}]}`)
+	}))
+	defer srv.Close()
+	rep, err := newClient(t, srv.URL).Converse(context.Background(), []Message{{Role: "user", Content: "go"}}, []Tool{fetchTool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ToolCall{ID: "call_1", Name: "fetch_spec_page", Arguments: `{"url":"https://msi.com/x"}`}
+	if len(rep.ToolCalls) != 1 || rep.ToolCalls[0] != want || rep.Content != "" {
+		t.Errorf("reply = %+v", rep)
+	}
+}
+
+func TestConverseSendsToolResults(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := decodeBody(t, r)
+		var msgs []map[string]json.RawMessage
+		if err := json.Unmarshal(body["messages"], &msgs); err != nil {
+			t.Fatal(err)
+		}
+		if len(msgs) != 3 {
+			t.Fatalf("messages = %s", body["messages"])
+		}
+		if string(msgs[1]["content"]) != "null" {
+			t.Errorf("assistant content = %s", msgs[1]["content"])
+		}
+		if !strings.Contains(string(msgs[1]["tool_calls"]), `"id":"call_1"`) ||
+			!strings.Contains(string(msgs[1]["tool_calls"]), `"type":"function"`) ||
+			!strings.Contains(string(msgs[1]["tool_calls"]), `"name":"fetch_spec_page"`) {
+			t.Errorf("tool_calls = %s", msgs[1]["tool_calls"])
+		}
+		if string(msgs[2]["tool_call_id"]) != `"call_1"` || string(msgs[2]["content"]) != `"page"` {
+			t.Errorf("tool message = %v", msgs[2])
+		}
+		if _, ok := msgs[0]["tool_calls"]; ok {
+			t.Error("user message has tool_calls")
+		}
+		if _, ok := msgs[0]["tool_call_id"]; ok {
+			t.Error("user message has tool_call_id")
+		}
+		io.WriteString(w, `{"choices":[{"message":{"content":"done"}}]}`)
+	}))
+	defer srv.Close()
+	rep, err := newClient(t, srv.URL).Converse(context.Background(), []Message{
+		{Role: "user", Content: "go"},
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "call_1", Name: "fetch_spec_page", Arguments: `{"url":"u"}`}}},
+		{Role: "tool", ToolCallID: "call_1", Content: "page"},
+	}, []Tool{fetchTool})
+	if err != nil || rep.Content != "done" {
+		t.Fatalf("got %+v, %v", rep, err)
+	}
+}
+
+func TestConverseEmptyReplyIsUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"choices":[{"message":{"content":null}}]}`)
+	}))
+	defer srv.Close()
+	_, err := newClient(t, srv.URL).Converse(context.Background(), []Message{{Role: "user", Content: "x"}}, nil)
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestChatOmitsTools(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := decodeBody(t, r)["tools"]; ok {
+			t.Error("tools key sent by Chat")
+		}
+		io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+	if got, err := newClient(t, srv.URL).Chat(context.Background(), []Message{{Role: "user", Content: "x"}}); err != nil || got != "ok" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestLiveTools(t *testing.T) {
+	if os.Getenv("OPENAI_LIVE") != "1" {
+		t.Skip("set OPENAI_LIVE=1 to call the real relay")
+	}
+	c, err := New(Options{
+		BaseURL: os.Getenv("OPENAI_BASE_URL"), APIKey: os.Getenv("OPENAI_API_KEY"),
+		Model: os.Getenv("OPENAI_MODEL"), Timeout: 60 * time.Second,
+	})
+	if err != nil {
+		t.Fatal("live client configuration is invalid")
+	}
+	ping := Tool{
+		Name: "ping", Description: "Echo a word back",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"word":{"type":"string"}},"required":["word"]}`),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	rep, err := c.Converse(ctx, []Message{
+		{Role: "system", Content: "You must call the ping tool with word \"hello\"."},
+		{Role: "user", Content: "Ping now."},
+	}, []Tool{ping})
+	if err != nil {
+		t.Fatal("live call failed")
+	}
+	if len(rep.ToolCalls) != 1 || rep.ToolCalls[0].Name != "ping" {
+		t.Fatalf("expected one ping tool call, got %d calls", len(rep.ToolCalls))
 	}
 }
