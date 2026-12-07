@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -19,9 +20,10 @@ import (
 func fields(kv ...string) map[string]FieldReport {
 	out := map[string]FieldReport{}
 	for i := 0; i+1 < len(kv); i += 2 {
-		if kv[i+1] == "confirmed" || kv[i+1] == "not_found" {
-			out[kv[i]] = FieldReport{Status: kv[i+1]}
+		if kv[i+1] != "confirmed" && kv[i+1] != "not_found" {
+			panic("fields: unknown status " + kv[i+1])
 		}
+		out[kv[i]] = FieldReport{Status: kv[i+1]}
 	}
 	return out
 }
@@ -46,7 +48,6 @@ func boardReport() Report {
 
 func TestDecide(t *testing.T) {
 	yes := true
-	no := false
 	cpu := Candidate{ProductID: 5, Category: builder.CPU, Title: "Ryzen",
 		Specs: builder.Specs{Socket: "AM5", PowerWatts: 88}}
 	cpuReport := func(igpu FieldReport, have bool) Report {
@@ -160,7 +161,6 @@ func TestDecide(t *testing.T) {
 				}
 			}},
 	}
-	_ = no
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p, ok := Decide(tt.c, tt.r, fetchedMSI)
@@ -414,5 +414,42 @@ func TestQueueDoesNotBlockWhenFull(t *testing.T) {
 	q.mu.Unlock()
 	if seen != 32 {
 		t.Fatalf("seen = %d, want 32", seen)
+	}
+}
+
+func TestVerifyNilAllowFailsClosed(t *testing.T) {
+	chat := &fakeChat{replies: []llm.Reply{{Content: finalJSON}}}
+	_, ok, err := NewVerifier(chat, &fakePages{}).Verify(context.Background(), boardCandidate(), nil)
+	if ok || err != nil || chat.calls != 0 {
+		t.Fatalf("ok=%v err=%v calls=%d", ok, err, chat.calls)
+	}
+}
+
+func TestVerifyFifthToolCallInTurnIsRefused(t *testing.T) {
+	var calls []llm.ToolCall
+	for i := 0; i < 5; i++ {
+		calls = append(calls, llm.ToolCall{ID: fmt.Sprintf("c%d", i), Name: "fetch_spec_page", Arguments: `{"url":"https://www.msi.com/board"}`})
+	}
+	chat := &fakeChat{replies: []llm.Reply{{ToolCalls: calls}, {Content: "no"}}}
+	pages := &fakePages{page: specsource.Page{URL: msiURL, Text: "x"}}
+	_, _, _ = NewVerifier(chat, pages).Verify(context.Background(), boardCandidate(), always)
+	if len(pages.fetched) != 4 {
+		t.Fatalf("fetches = %d, want 4", len(pages.fetched))
+	}
+	req := chat.requests[1]
+	if last := req[len(req)-1]; last.ToolCallID != "c4" || last.Content != "tool limit reached" {
+		t.Fatalf("last tool message = %+v", last)
+	}
+}
+
+func TestVerifyPageWithoutURLIsUnavailable(t *testing.T) {
+	chat := &fakeChat{replies: []llm.Reply{
+		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "fetch_spec_page", Arguments: `{"url":"https://www.msi.com/board"}`}}},
+		{Content: "no"},
+	}}
+	pages := &fakePages{page: specsource.Page{Text: "x"}}
+	_, _, _ = NewVerifier(chat, pages).Verify(context.Background(), boardCandidate(), always)
+	if got := chat.requests[1][len(chat.requests[1])-1].Content; got != "unavailable" {
+		t.Fatalf("tool result = %q", got)
 	}
 }

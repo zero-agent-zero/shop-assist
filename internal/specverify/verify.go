@@ -118,7 +118,7 @@ func (v *Verifier) Verify(ctx context.Context, c Candidate, allow func() bool) (
 	fetched := map[string]bool{}
 	used := 0
 	for turn := 0; turn < maxTurns; turn++ {
-		if allow != nil && !allow() {
+		if allow == nil || !allow() {
 			return catalog.Part{}, false, nil
 		}
 		offered := tools
@@ -196,10 +196,11 @@ func pageResult(page specsource.Page, err error, requested string, fetched map[s
 	if err != nil {
 		return toolError(err)
 	}
-	if page.URL != "" {
-		fetched[page.URL] = true
+	if page.URL == "" {
+		return "unavailable"
 	}
-	if requested != "" && page.URL != "" {
+	fetched[page.URL] = true
+	if requested != "" {
 		fetched[requested] = true
 	}
 	return "URL: " + page.URL + "\nTitle: " + page.Title + "\n\n" + page.Text
