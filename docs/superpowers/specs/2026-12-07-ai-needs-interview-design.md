@@ -28,8 +28,9 @@ AI-field marks).
   budget. The AI answers in the visitor's UI language.
 - **Budget is required.** If the visitor hasn't given one, the AI's first follow-up asks for
   it. Budgets are in tomans ("۶۰ میلیون", "60m", "60,000,000" all work).
-- **One suggested build**, all categories filled, except that the graphics card may be left
-  out when the use doesn't need one and the CPU has built-in graphics. Each part shows its
+- **One suggested build**, all categories filled, a separate CPU cooler included, except that
+  the graphics card may be left out when the use doesn't need one and the CPU is **confirmed**
+  to have built-in graphics (see Data). Each part shows its
   Digikala price and stock, a one-line "why", and up to two cheaper/better alternatives from
   the same candidate list that keep the build compatible.
 - The build total is **at most the budget**. If no compatible build fits, the visitor gets the
@@ -122,11 +123,15 @@ For each category in the shopping list:
 - Go reads specs for picked Digikala parts with the project 2 reader (`specread.Reader`,
   cached per product), builds `builder.Selection`s, and runs `builder.ReviewSelections` plus the
   budget total.
+- A build **fails** on any compatibility mismatch or a total over the budget. Warnings (e.g. a
+  power supply under the recommended headroom) don't fail it, but a passing build without
+  warnings is preferred over one with warnings when both fit the budget.
 - On a failed check, one retry: the AI gets the failing rules / overage and picks again. If it
   still fails: return the cheapest passing build found if any, else the best attempt with the
   failures listed, and the "needs about X more" note when over budget. Checks with "not enough
   data" don't fail the build; they show as today.
-- Alternatives are shown only if Go confirms the build stays compatible with each swap.
+- Alternatives are shown only if Go confirms the build stays compatible with each swap and
+  introduces no mismatch.
 
 ### 4. Answer
 The response carries the build as builder selections: catalog parts by `catalogId`, unlearned
@@ -147,7 +152,10 @@ For each Digikala part in the build that isn't in the catalog yet:
 - The AI returns, per spec field: confirmed / different (with the value and the page it came
   from) / not found, and the manufacturer + model name.
 - Go decides:
-  - every compatibility field for the category confirmed or corrected by a source → insert
+  - The source must first confirm the part's **identity**: the page is about the same
+    manufacturer and model as the Digikala listing. Without that, nothing is learned.
+  - Identity confirmed and every compatibility field for the category confirmed or corrected
+    by a source (storage has no such fields, so identity alone is enough) → insert
     into `catalog_parts` with `origin = 'learned'`, `source_url` = the page used,
     `digikala_product_id`, `learned_at`; corrected values replace the AI-read ones.
   - anything not found → not learned (the visitor's build is unaffected).
@@ -158,12 +166,22 @@ For each Digikala part in the build that isn't in the catalog yet:
   'seed'`, `digikala_product_id bigint UNIQUE NULL`, `learned_at timestamptz NULL`. CPU specs
   gain `integratedGraphics` (bool).
 - Seed upsert keeps touching only seed ids, so learned parts survive restarts.
-- `builder.Specs` gains `IntegratedGraphics *bool` (cpu). New rule **"display output"**: with
-  no graphics card, the CPU must have built-in graphics (unknown → "not enough data"). The seed
-  CPUs get the flag curated in `seed.json`.
+- `builder.Specs` gains `IntegratedGraphics *bool` (cpu). The seed CPUs get the flag curated
+  in `seed.json`; for learned CPUs the verification step must confirm it (it becomes a
+  compatibility field for CPUs there). The project 2 spec reader is **not** changed.
+- **Display output is checked only by the interview, not added as a general builder rule**, so
+  builder drafts without a graphics card yet, saved and shared builds and MCP are unaffected.
+  The interview may drop the graphics card only when the chosen CPU has
+  `IntegratedGraphics = true` from the catalog; unknown counts as no.
 
 ### Limits and cost
-- Per visitor IP: 3 interviews per hour, using the existing `limiter`.
+- The chat is stateless, so limits sit on requests, per visitor IP, with the existing
+  `limiter`: chat turns 20 per hour; the suggest step (steps 2–4) 3 per hour.
+- One suggest step makes at most 12 AI calls (matching, pick, retry, spec reads of picked
+  Digikala parts; cached reads are free). Seed-part matching happens once per part and is then
+  stored, so it is a one-off cost, not per visit.
+- Background verification: at most 8 parts per build and 5 AI turns per part, and in total at
+  most a quarter of `AI_DAILY_LIMIT` per day, so learning can't starve visitors.
 - Every AI call (chat turns, matching, pick, retry, spec reads, verification) counts against
   the shared `AI_DAILY_LIMIT`; when it is reached, "Help me choose" answers
   "AI is busy today" and the rest of the site works.
@@ -194,6 +212,8 @@ For each Digikala part in the build that isn't in the catalog yet:
 
 ### Owner tools
 - `shop-assist catalog learned` lists learned parts (id, name, source, date).
+- `shop-assist catalog unmatch <id>` clears a catalog part's stored Digikala match, so the
+  next interview matches it again.
 - `shop-assist catalog remove <id>` deletes a learned part (refuses seed parts; builds that
   used it keep their saved copy via the existing snapshot columns, or the builder decides how
   `catalog_id` references are handled).
@@ -222,7 +242,15 @@ For each Digikala part in the build that isn't in the catalog yet:
 - Limits: 3 interviews/hour/IP; all AI calls share `AI_DAILY_LIMIT`.
 - Manufacturer domain allowlist; optional `SPEC_SOURCES_PROXY_URL` for fetching makers' pages
   and Wikipedia from Iran.
-- Owner CLI to list and remove learned parts.
+- Owner CLI to list and remove learned parts and clear a wrong Digikala match.
+- A separate cooler is always included (simpler budget split; boxed coolers aren't modelled).
+- Learning needs the source to confirm the part's identity; storage is learned on identity
+  alone.
+- Display output is an interview-only check; no-graphics-card builds need a catalog CPU with
+  confirmed built-in graphics.
+- Warnings don't fail a build; mismatches and over-budget do.
+- Request limits: 20 chat turns and 3 suggestions per hour per IP; at most 12 AI calls per
+  suggestion; learning capped at a quarter of the daily AI limit.
 - The stdio MCP server keeps reading the embedded seed catalog (learned parts appear only in the
   HTTP MCP endpoint, which reads the database).
 
