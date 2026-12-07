@@ -268,8 +268,9 @@ export function Builder() {
   /** Uses a Digikala product as a custom part and, when AI reading is on, reads its specs for the user to check. */
   function findOnDigikala(target: Category, signed: SignedQuote) {
     stopRead(target)
-    setPart(target, fromDigikalaProduct(signed, aiSpecs ? undefined : 'manual'))
-    if (!aiSpecs || categoryFields[target].length === 0) return
+    const needsSpecs = categoryFields[target].length > 0
+    setPart(target, fromDigikalaProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual'))
+    if (!aiSpecs || !needsSpecs) return
     const controller = new AbortController()
     // A result applies while this is still the category's read: everything that replaces the part aborts it first.
     // Typing a price or switching to a manual price keeps the part, so the result still lands.

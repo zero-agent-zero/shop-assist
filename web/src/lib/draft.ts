@@ -148,12 +148,11 @@ function sameValue(a: unknown, b: unknown) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-/** Keeps a field's AI mark only while its value is unchanged; drops specNote 'mismatch'/'manual' when specs are entered. */
+/** Keeps a field's AI mark only while its value is unchanged; drops any specNote once a spec value is entered. */
 export function withEditedSpecs(part: DraftPart, specs: Specs): DraftPart {
   const aiFields = part.aiFields?.filter(field => sameValue(part.specs[field], specs[field]))
   const entered = Object.values(specs).some(value => value !== undefined && !(Array.isArray(value) && value.length === 0) && value !== '')
-  const dropNote = entered && (part.specNote === 'mismatch' || part.specNote === 'manual')
-  return { ...part, specs, aiFields: aiFields?.length ? aiFields : undefined, specNote: dropNote ? undefined : part.specNote }
+  return { ...part, specs, aiFields: aiFields?.length ? aiFields : undefined, specNote: entered ? undefined : part.specNote }
 }
 
 /** Switches to a typed price, starting from the last Digikala price if there was one. */
