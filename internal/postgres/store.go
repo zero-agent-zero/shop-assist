@@ -119,7 +119,7 @@ func seed(ctx context.Context, tx pgx.Tx) error {
 			VALUES ($1,$2,$3,$4,$5,$6)
 			ON CONFLICT (id) DO UPDATE SET manufacturer=excluded.manufacturer,
 				model=excluded.model, source_url=excluded.source_url, specs=excluded.specs
-			WHERE catalog_parts.category=excluded.category
+			WHERE catalog_parts.category=excluded.category AND catalog_parts.origin='seed'
 		`, part.ID, part.Category, part.Manufacturer, part.Model, part.SourceURL, part.Specs); err != nil {
 			return fmt.Errorf("catalog seed %s: %w", part.ID, err)
 		}

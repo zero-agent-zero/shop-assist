@@ -12,30 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/catalog"
 )
 
 var ErrBuildNotFound = errors.New("build not found")
-
-func (s *Store) Catalog(ctx context.Context) ([]catalog.Part, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT id,category,manufacturer,model,source_url,specs
-		FROM catalog_parts ORDER BY category,manufacturer,model,id
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := make([]catalog.Part, 0)
-	for rows.Next() {
-		var part catalog.Part
-		if err := rows.Scan(&part.ID, &part.Category, &part.Manufacturer, &part.Model, &part.SourceURL, &part.Specs); err != nil {
-			return nil, err
-		}
-		result = append(result, part)
-	}
-	return result, rows.Err()
-}
 
 func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary, error) {
 	rows, err := s.pool.Query(ctx, `
