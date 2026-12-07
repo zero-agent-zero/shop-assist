@@ -7,6 +7,12 @@
 // Every search returns search.json, whatever the query. /v2/product/{id}/
 // returns the product*.json fixture with that id, 404 for unknown ids and 500
 // for id 999, so failures can be tested.
+//
+// It also fakes an OpenAI-compatible relay at POST /openai/v1/chat/completions
+// for AI spec reading. It answers 401 unless the bearer token equals -llm-key.
+// The reply depends on the "Category: <id>" line of the system message: cpu
+// (after 1 s) and motherboard (after 1.5 s) get specs, memory a mismatch,
+// graphics an HTTP 500 and anything else an empty match.
 package main
 
 import (
@@ -16,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -23,9 +30,12 @@ import (
 
 const failingID = 999
 
+var categoryLine = regexp.MustCompile(`(?m)^Category: (\w+)\s*$`)
+
 func main() {
 	addr := flag.String("addr", ":8081", "listen address")
 	data := flag.String("data", "internal/digikala/testdata", "fixture directory")
+	llmKey := flag.String("llm-key", "test-only-key", "bearer token the fake LLM accepts")
 	flag.Parse()
 
 	search, err := os.ReadFile(filepath.Join(*data, "search.json"))
@@ -53,6 +63,50 @@ func main() {
 		default:
 			http.NotFound(w, r)
 		}
+	})
+	mux.HandleFunc("POST /openai/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+*llmKey {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		category := ""
+		for _, m := range req.Messages {
+			if m.Role == "system" {
+				if match := categoryLine.FindStringSubmatch(m.Content); match != nil {
+					category = match[1]
+				}
+			}
+		}
+		var content string
+		switch category {
+		case "cpu":
+			time.Sleep(time.Second)
+			content = "The CPU uses socket AM5.\n```json\n{\"matchesCategory\": true, \"socket\": \"AM5\", \"powerWatts\": 88}\n```"
+		case "motherboard":
+			time.Sleep(1500 * time.Millisecond)
+			content = `{"matchesCategory": true, "socket": "AM5", "memory": "DDR5", "formFactor": "ATX"}`
+		case "memory":
+			content = `{"matchesCategory": false, "memory": null}`
+		case "graphics":
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		default:
+			content = `{"matchesCategory": true}`
+		}
+		reply, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{
+			"message": map[string]string{"role": "assistant", "content": content},
+		}}})
+		writeJSON(w, reply)
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)

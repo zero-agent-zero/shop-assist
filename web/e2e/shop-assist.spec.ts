@@ -258,3 +258,101 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   await expect(page.getByTestId('digikala-card')).toContainText(toman(fixturePrice))
   await expect(page.getByRole('radio', { name: dk.digikala })).toBeChecked()
 })
+
+// The fake LLM in cmd/fake-digikala answers by category: cpu reads AM5 and 88 W after 1 s, motherboard
+// AM5/DDR5/ATX after 1.5 s, memory says the product is not memory, graphics fails.
+test.describe('AI spec reading', () => {
+  const dk = en.builder.price
+  const toman = (amount: number) => en.common.toman.replace('{{amount}}', new Intl.NumberFormat('en-US').format(amount))
+  const rail = (page: Page) => page.locator('.rail-step')
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('shop-assist:locale', 'en'))
+    await page.setViewportSize({ width: 1440, height: 1000 })
+  })
+
+  async function findAndPick(page: Page, category: keyof typeof en.categories) {
+    await page.getByTestId('find-on-digikala').click()
+    const picker = page.getByTestId('digikala-picker')
+    await expect(picker.getByRole('searchbox')).toHaveValue(en.categories[category].name)
+    await picker.getByTestId('digikala-result').first().getByRole('button', { name: dk.pick }).click()
+    await expect(picker).toHaveCount(0)
+  }
+
+  test('find a CPU on Digikala and check the specs AI read', async ({ page }) => {
+    await page.goto('/builder?start=1')
+    await rail(page).nth(2).click()
+    await findAndPick(page, 'cpu')
+
+    const specs = page.getByTestId('part-specs')
+    await expect(specs).toContainText('AM5')
+    await expect(specs).toContainText('88')
+    await expect(specs.getByTestId('ai-mark')).toHaveCount(2)
+    await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))
+    const power = page.getByLabel(en.specs.powerWatts)
+    await expect(power).toHaveValue('88')
+    await expect(page.getByTestId('ai-field-mark')).toHaveCount(2)
+
+    // Editing a value drops its mark and keeps the others.
+    await power.fill('95')
+    await page.getByRole('button', { name: en.builder.custom.update }).click()
+    await expect(specs.getByTestId('ai-mark')).toHaveCount(1)
+    await expect(specs).toContainText('95')
+
+    // Save, reopen and share: the marks survive.
+    await page.locator('.rail-step.is-review').click()
+    await page.getByLabel(en.summary.name).fill('AI spec build')
+    await page.getByRole('button', { name: en.summary.signInToSave }).first().click()
+    await signIn(page, randomPhone('0914'), en)
+    await expect(page.getByText(en.summary.saved)).toBeVisible()
+    await expect(page).toHaveURL(/\/builder\?id=[0-9a-f]{32}$/)
+    const id = new URL(page.url()).searchParams.get('id')!
+
+    await page.goto('/builder?id=' + id)
+    await rail(page).nth(2).click()
+    await expect(page.getByTestId('part-specs').getByTestId('ai-mark')).toHaveCount(1)
+    await expect(page.getByTestId('part-specs')).toContainText('95')
+
+    await page.locator('.rail-step.is-review').click()
+    await page.getByRole('button', { name: en.summary.shareCreate }).click()
+    const link = await page.locator('.share-row input').inputValue()
+    const visitor = await page.context().newPage()
+    await visitor.addInitScript(() => localStorage.setItem('shop-assist:locale', 'en'))
+    await visitor.goto(link)
+    await expect(visitor.getByRole('heading', { name: 'AI spec build' })).toBeVisible()
+    await expect(visitor.getByTestId('ai-mark')).toHaveCount(1)
+    await visitor.close()
+  })
+
+  test('a failed or doubtful spec read still adds the part', async ({ page }) => {
+    await page.goto('/builder?start=1')
+
+    // The LLM fails: the part is added, with a note and an empty, editable form.
+    await rail(page).nth(6).click()
+    await findAndPick(page, 'graphics')
+    await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))
+    await expect(page.getByTestId('digikala-card')).toContainText('Ryzen 5 7600')
+    await expect(page.getByTestId('spec-note')).toHaveText(en.builder.ai.failed)
+    await expect(page.getByTestId('ai-mark')).toHaveCount(0)
+    const power = page.getByLabel(en.specs.powerWatts)
+    await expect(power).toHaveValue('')
+    await expect(power).toBeEditable()
+
+    // The product is not memory: the note names the category.
+    await rail(page).nth(4).click()
+    await findAndPick(page, 'memory')
+    await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))
+    await expect(page.getByTestId('spec-note')).toHaveText(en.builder.ai.mismatch.replace('{{category}}', en.categories.memory.name))
+    await expect(page.getByTestId('ai-mark')).toHaveCount(0)
+
+    // Choosing a catalog part while a read is running discards the read.
+    await rail(page).nth(1).click()
+    await findAndPick(page, 'motherboard')
+    const first = page.locator('.part-option').first()
+    await first.click()
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await page.waitForTimeout(2500)
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('part-specs')).toHaveCount(0)
+  })
+})

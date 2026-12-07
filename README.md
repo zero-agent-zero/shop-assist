@@ -13,6 +13,7 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 - **Five compatibility rules**: CPU socket, memory generation, case/motherboard size, cooler mount and power supply headroom. When data is missing, the result says so instead of guessing.
 - **Budget and power**: an optional budget with a progress bar, plus a power estimate with a recommended PSU size.
 - **Digikala prices**: each part's price can be typed in or picked from a Digikala search. The server signs the quote, so the browser cannot change it. Prices update individually or all at once, and the total is split into Digikala and entered prices with the time of each Digikala price. Digikala's API is unofficial and may need an Iranian exit proxy; see [docs/deployment.md](docs/deployment.md).
+- **AI spec reading** (optional): for a custom part, "Find on Digikala" picks a product and the server reads its spec table with an OpenAI-compatible model. Values it read are marked ✨ for the user to check; a failed or doubtful read still adds the part. Off unless `OPENAI_API_KEY` is set; see [docs/deployment.md](docs/deployment.md).
 - **Custom parts** with optional specs, so off-catalog parts still take part in the checks.
 - **Accounts**: passwordless OTP sign-in by SMS, private saved builds, duplicate and delete, read-only share links that can be revoked, and a copy-to-clipboard parts list.
 - **MCP server** over stdio or HTTP. See [docs/mcp.md](docs/mcp.md).
