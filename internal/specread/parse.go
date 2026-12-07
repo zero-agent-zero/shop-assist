@@ -13,7 +13,9 @@ import (
 // Parse reads the model's reply. It takes the first JSON object in the reply,
 // ignoring surrounding prose or code fences, and keeps only the category's
 // fields with values builder.KnownSpecs accepts. A missing matchesCategory
-// counts as true. ErrUnavailable means the reply holds no JSON object.
+// counts as true; it may also be the string "true" or "false" in any case.
+// Watts below sane floors are dropped. ErrUnavailable means the reply holds
+// no JSON object.
 func Parse(category builder.Category, reply string) (Result, error) {
 	obj, ok := firstObject(reply)
 	if !ok {
@@ -22,8 +24,12 @@ func Parse(category builder.Category, reply string) (Result, error) {
 	matches := true
 	if raw, ok := obj["matchesCategory"]; ok {
 		var b bool
-		if json.Unmarshal(raw, &b) == nil {
+		var str string
+		switch {
+		case json.Unmarshal(raw, &b) == nil:
 			matches = b
+		case json.Unmarshal(raw, &str) == nil && strings.EqualFold(strings.TrimSpace(str), "false"):
+			matches = false
 		}
 	}
 	if !matches {
@@ -48,13 +54,27 @@ func Parse(category builder.Category, reply string) (Result, error) {
 		case "sockets":
 			specs.Sockets = readList(raw)
 		case "powerWatts":
-			specs.PowerWatts = readWatts(raw)
+			specs.PowerWatts = atLeast(readWatts(raw), minPowerWatts)
 		case "wattage":
-			specs.Wattage = readWatts(raw)
+			specs.Wattage = atLeast(readWatts(raw), minWattage)
 		}
 	}
 	specs = builder.KnownSpecs(category, specs)
 	return Result{Specs: specs, AIFields: builder.PresentFields(specs), MatchesCategory: true}, nil
+}
+
+// Floors for AI-read watts: smaller values are misreads (a thousands
+// separator taken as a decimal point, a unit mix-up) and are dropped.
+const (
+	minWattage    = 100 // power supply
+	minPowerWatts = 5   // CPU or graphics card draw
+)
+
+func atLeast(n, floor int) int {
+	if n < floor {
+		return 0
+	}
+	return n
 }
 
 // firstObject decodes one JSON value from each '{' in turn and returns the
@@ -107,7 +127,8 @@ func readList(raw json.RawMessage) []string {
 }
 
 // readWatts accepts a JSON number, or a string whose first digit run (after
-// mapping Persian and Arabic digits to Latin) is the value.
+// mapping Persian and Arabic digits to Latin and dropping thousands
+// separators) is the value.
 func readWatts(raw json.RawMessage) int {
 	var f float64
 	if json.Unmarshal(raw, &f) == nil {
@@ -120,7 +141,7 @@ func readWatts(raw json.RawMessage) int {
 	if json.Unmarshal(raw, &s) != nil {
 		return 0
 	}
-	digits := []rune(latinDigits(s))
+	digits := withoutThousands([]rune(latinDigits(s)))
 	start := slices.IndexFunc(digits, isLatinDigit)
 	if start < 0 {
 		return 0
@@ -134,6 +155,35 @@ func readWatts(raw json.RawMessage) int {
 		return 0
 	}
 	return n
+}
+
+// withoutThousands drops thousands separators between digits: ',', '٬'
+// (U+066C) and '،' always, '.' and ' ' only when exactly three digits follow,
+// so "1,200", "۱٬۲۰۰" and "1.200" read as 1200 but "3.8" stays a decimal.
+func withoutThousands(rs []rune) []rune {
+	out := make([]rune, 0, len(rs))
+	for i, r := range rs {
+		if i > 0 && i+1 < len(rs) && isLatinDigit(rs[i-1]) && isLatinDigit(rs[i+1]) {
+			switch r {
+			case ',', '٬', '،':
+				continue
+			case '.', ' ':
+				if threeDigitsFollow(rs, i) {
+					continue
+				}
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func threeDigitsFollow(rs []rune, i int) bool {
+	n := 0
+	for j := i + 1; j < len(rs) && isLatinDigit(rs[j]); j++ {
+		n++
+	}
+	return n == 3
 }
 
 func isLatinDigit(r rune) bool { return r >= '0' && r <= '9' }

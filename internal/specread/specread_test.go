@@ -174,6 +174,21 @@ func TestParse(t *testing.T) {
 			builder.Specs{FormFactors: []string{"ATX", "ITX"}}, []string{"formFactors"}, true},
 		{"motherboard", builder.Motherboard, `{"formFactor":"Micro-ATX","memory":"ddr5","socket":"LGA 1700"}`,
 			builder.Specs{Socket: "LGA1700", Memory: "DDR5", FormFactor: "MATX"}, []string{"socket", "memory", "formFactor"}, true},
+		{"thousands comma", builder.Power, `{"wattage":"1,200 W"}`,
+			builder.Specs{Wattage: 1200}, []string{"wattage"}, true},
+		{"persian thousands", builder.Power, `{"wattage":"۱٬۲۰۰ وات"}`,
+			builder.Specs{Wattage: 1200}, []string{"wattage"}, true},
+		{"thousands dot", builder.Power, `{"wattage":"1.000 W"}`,
+			builder.Specs{Wattage: 1000}, []string{"wattage"}, true},
+		{"no space", builder.Power, `{"wattage":"850W"}`,
+			builder.Specs{Wattage: 850}, []string{"wattage"}, true},
+		{"wattage floor", builder.Power, `{"wattage":50}`, builder.Specs{}, nil, true},
+		{"power floor", builder.CPU, `{"socket":"AM5","powerWatts":3}`,
+			builder.Specs{Socket: "AM5"}, []string{"socket"}, true},
+		{"graphics floor", builder.Graphics, `{"powerWatts":"4 W"}`, builder.Specs{}, nil, true},
+		{"matches string false", builder.CPU, `{"matchesCategory":"False","socket":"AM5"}`, builder.Specs{}, nil, false},
+		{"matches string true", builder.CPU, `{"matchesCategory":"TRUE","socket":"AM5"}`,
+			builder.Specs{Socket: "AM5"}, []string{"socket"}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
