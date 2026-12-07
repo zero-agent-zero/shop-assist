@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -234,7 +235,9 @@ func (c *Client) Search(ctx context.Context, query string) ([]pricing.Product, e
 func (c *Client) fetchProduct(ctx context.Context, id int64) (pricing.Product, pricing.ProductSpecs, error) {
 	key := "p:" + strconv.FormatInt(id, 10)
 	if e, ok := c.cachedEntry(key); ok && len(e.products) == 1 {
-		return e.products[0], e.specs, nil
+		sp := e.specs
+		sp.Rows = slices.Clone(sp.Rows)
+		return e.products[0], sp, nil
 	}
 	var body struct {
 		Data struct {
@@ -250,7 +253,9 @@ func (c *Client) fetchProduct(ctx context.Context, id int64) (pricing.Product, p
 	}
 	p := it.toProduct()
 	sp := it.toSpecs()
-	c.storeEntry(key, cacheEntry{products: []pricing.Product{p}, specs: sp})
+	stored := sp
+	stored.Rows = slices.Clone(sp.Rows)
+	c.storeEntry(key, cacheEntry{products: []pricing.Product{p}, specs: stored})
 	return p, sp, nil
 }
 
@@ -285,36 +290,32 @@ func (it item) toSpecs() pricing.ProductSpecs {
 }
 
 // parseSpecRows reads the specification table, returning nothing when it is
-// absent or malformed so a bad table never breaks pricing.
+// absent or not a list, and skipping any group, attribute or value that is
+// malformed, so a bad table never breaks pricing.
 func parseSpecRows(raw json.RawMessage) []pricing.SpecRow {
-	var groups []struct {
-		Title      string `json:"title"`
-		Attributes []struct {
-			Title  string            `json:"title"`
-			Values []json.RawMessage `json:"values"`
-		} `json:"attributes"`
-	}
+	var groups []json.RawMessage
 	if len(raw) == 0 || json.Unmarshal(raw, &groups) != nil {
 		return nil
 	}
 	var rows []pricing.SpecRow
-	for _, g := range groups {
-		for _, a := range g.Attributes {
-			var vals []string
-			for _, rv := range a.Values {
-				var v string
-				var num json.Number
-				if json.Unmarshal(rv, &v) != nil {
-					if json.Unmarshal(rv, &num) != nil {
-						continue
-					}
-					v = num.String()
-				}
-				if v = strings.TrimSpace(v); v != "" {
-					vals = append(vals, v)
-				}
+	for _, rg := range groups {
+		var g struct {
+			Title      string            `json:"title"`
+			Attributes []json.RawMessage `json:"attributes"`
+		}
+		if json.Unmarshal(rg, &g) != nil {
+			continue
+		}
+		for _, ra := range g.Attributes {
+			var a struct {
+				Title  string          `json:"title"`
+				Values json.RawMessage `json:"values"`
+			}
+			if json.Unmarshal(ra, &a) != nil {
+				continue
 			}
 			title := strings.TrimSpace(a.Title)
+			vals := specValues(a.Values)
 			if title == "" || len(vals) == 0 {
 				continue
 			}
@@ -329,4 +330,28 @@ func parseSpecRows(raw json.RawMessage) []pricing.SpecRow {
 		}
 	}
 	return rows
+}
+
+// specValues reads an attribute's values: a list of strings and numbers
+// (other elements are skipped), or a single bare string or number.
+func specValues(raw json.RawMessage) []string {
+	var list []json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		list = []json.RawMessage{raw}
+	}
+	var vals []string
+	for _, rv := range list {
+		var v string
+		var num json.Number
+		if json.Unmarshal(rv, &v) != nil {
+			if json.Unmarshal(rv, &num) != nil {
+				continue
+			}
+			v = num.String()
+		}
+		if v = strings.TrimSpace(v); v != "" {
+			vals = append(vals, v)
+		}
+	}
+	return vals
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -227,6 +228,9 @@ func TestLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if len(sp.Rows) == 0 {
+			t.Fatalf("specs for %d have no rows", ps[0].ID)
+		}
 		t.Logf("specs for %d: %d rows", ps[0].ID, len(sp.Rows))
 	}
 	for _, p := range ps {
@@ -297,6 +301,52 @@ func TestMalformedSpecificationsStillPrice(t *testing.T) {
 		if len(sp.Rows) != tc.rows || (tc.rows == 1 && sp.Rows[0].Value != tc.val) {
 			t.Errorf("%s: rows %+v", tc.spec, sp.Rows)
 		}
+	}
+
+	// One bad group or attribute must not discard the rest of the table.
+	mixed := `[
+		"not a group",
+		{"title":"bad","attributes":"oops"},
+		{"title":"g1","attributes":[
+			{"title":"سوکت","values":"AM5"},
+			{"title":"bad","values":{"x":1}},
+			7,
+			{"title":["bad"],"values":["x"]},
+			{"title":"هسته","values":[6]}
+		]},
+		{"title":["bad"],"attributes":[]},
+		{"title":"g2","attributes":[{"title":"حافظه","values":["DDR5"]}]}
+	]`
+	body := fmt.Sprintf(`{"data":{"product":{"id":7,"title_fa":"a","status":"marketable","default_variant":{"price":{"selling_price":50000}},"specifications":%s}}}`, mixed)
+	c, _ := newClient(t, serve([]byte(body)), Options{})
+	sp, err := c.Specs(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []pricing.SpecRow{
+		{Group: "g1", Title: "سوکت", Value: "AM5"},
+		{Group: "g1", Title: "هسته", Value: "6"},
+		{Group: "g2", Title: "حافظه", Value: "DDR5"},
+	}
+	if !reflect.DeepEqual(sp.Rows, want) {
+		t.Errorf("mixed rows = %+v, want %+v", sp.Rows, want)
+	}
+}
+
+func TestSpecsCacheIsNotShared(t *testing.T) {
+	c, _ := newClient(t, serve(fixture(t, "product.json")), Options{})
+	sp, err := c.Specs(context.Background(), 12345678)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := sp.Rows[0]
+	sp.Rows[0].Value = "changed"
+	again, err := c.Specs(context.Background(), 12345678)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Rows[0] != want {
+		t.Errorf("cached row changed to %+v", again.Rows[0])
 	}
 }
 
