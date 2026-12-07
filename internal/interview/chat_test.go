@@ -1,0 +1,140 @@
+package interview
+
+import (
+	"errors"
+	"math"
+	"strings"
+	"testing"
+
+	"shop-assist/internal/builder"
+)
+
+func v(t string) Turn { return Turn{"visitor", t} }
+func a(t string) Turn { return Turn{"assistant", t} }
+
+func TestValidateTranscript(t *testing.T) {
+	cases := []struct {
+		name  string
+		turns []Turn
+		ok    bool
+	}{
+		{"single", []Turn{v("hi")}, true},
+		{"full", []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4")}, true},
+		{"five visitors", []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4"), a("q"), v("5")}, false},
+		{"starts assistant", []Turn{a("q"), v("1")}, false},
+		{"two visitors", []Turn{v("1"), v("2")}, false},
+		{"ends assistant", []Turn{v("1"), a("q")}, false},
+		{"long", []Turn{v(strings.Repeat("ا", 601))}, false},
+		{"long ok", []Turn{v(strings.Repeat("ا", 600))}, true},
+		{"empty", []Turn{v("  ")}, false},
+		{"none", nil, false},
+		{"bad role", []Turn{{"system", "x"}}, false},
+		{"long assistant", []Turn{v("1"), a(strings.Repeat("x", 301)), v("2")}, false},
+	}
+	for _, c := range cases {
+		err := ValidateTranscript(c.turns)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err=%v", c.name, err)
+		}
+		if err != nil && !errors.Is(err, ErrInvalidTranscript) {
+			t.Errorf("%s: wrong error %v", c.name, err)
+		}
+	}
+}
+
+func TestFinal(t *testing.T) {
+	two := []Turn{v("1"), a("q"), v("2"), a("q"), v("3")}
+	three := []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4")}
+	if Final(two, false) || !Final(three, false) || !Final(two, true) {
+		t.Fatal("Final wrong")
+	}
+}
+
+func TestChatPromptCarriesLocaleAndFinal(t *testing.T) {
+	turns := []Turn{v("gaming"), a("budget?"), v("60m")}
+	m := ChatPrompt(turns, "fa", true)
+	if !strings.HasPrefix(m[0].Content, "Step: chat\n") || m[0].Role != "system" {
+		t.Fatal("bad system message")
+	}
+	for _, want := range []string{"Reply in Persian", "Do not ask; return needs now"} {
+		if !strings.Contains(m[0].Content, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if len(m) != 4 || m[1].Role != "user" || m[2].Role != "assistant" || m[3].Content != "60m" {
+		t.Fatalf("bad messages %+v", m)
+	}
+	en := ChatPrompt(turns, "en", false)[0].Content
+	if !strings.Contains(en, "Reply in English") || strings.Contains(en, "Do not ask") {
+		t.Fatal("bad english non-final prompt")
+	}
+}
+
+func TestParseChat(t *testing.T) {
+	needs := `{"needs":{"budgetTomans":60000000,"summary":"gaming","needsGraphics":true,"parts":{"cpu":{"want":"x","query":"y","share":0.3}}}}`
+	r, err := ParseChat("Sure!\n{\"ask\":\"Which games?\"}", false)
+	if err != nil || r.Ask != "Which games?" || r.Needs != nil {
+		t.Fatalf("ask: %+v %v", r, err)
+	}
+	r, err = ParseChat("```json\n"+needs+"\n```", false)
+	if err != nil || r.Needs == nil || len(r.Needs.Parts) != 8 {
+		t.Fatalf("needs: %+v %v", r, err)
+	}
+	if r, err = ParseChat(`{"ready":true,"needs":`+needs[9:], true); err != nil || r.Needs == nil {
+		t.Fatalf("ready: %+v %v", r, err)
+	}
+	bad := map[string]bool{
+		`{"ask":"q"}`:                           true,
+		"no json":                               false,
+		`{"ask":""}`:                            false,
+		`{"foo":1}`:                             false,
+		`{"needs":{"budgetTomans":"60000000"}}`: true,
+		`{"needs":{"budgetTomans":60000000.5}}`: true,
+		`{"needs":{"budgetTomans":0}}`:          true,
+	}
+	for in, final := range bad {
+		if _, err := ParseChat(in, final); err == nil && !(in == `{"ask":"q"}` && !final) {
+			t.Errorf("%s final=%v: want error", in, final)
+		}
+	}
+	if _, err := ParseChat(`{"ask":"`+strings.Repeat("x", 301)+`"}`, false); err == nil {
+		t.Error("long ask accepted")
+	}
+}
+
+func TestNormalizeNeeds(t *testing.T) {
+	if _, err := (Needs{}).Normalize(); !errors.Is(err, ErrBudgetNeeded) {
+		t.Fatalf("zero budget: %v", err)
+	}
+	if _, err := (Needs{BudgetTomans: 1_000_000_000_000_000}).Normalize(); err == nil || errors.Is(err, ErrBudgetNeeded) {
+		t.Fatalf("huge budget: %v", err)
+	}
+	n, err := Needs{BudgetTomans: 50_000_000, NeedsGraphics: true, Parts: map[builder.Category]PartNeed{
+		builder.CPU:      {Share: 5, Query: strings.Repeat("q", 81), Want: strings.Repeat("w", 200)},
+		builder.Graphics: {Share: -1, Query: " rtx "},
+		"bogus":          {Query: "x"},
+	}}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Parts[builder.Cooler].Query != defaultQueries[builder.Cooler] || len(n.Parts) != 8 {
+		t.Fatalf("defaults: %+v", n.Parts)
+	}
+	if n.Parts[builder.CPU].Query != defaultQueries[builder.CPU] || len([]rune(n.Parts[builder.CPU].Want)) != 160 || n.Parts[builder.Graphics].Query != "rtx" {
+		t.Fatalf("text: %+v", n.Parts)
+	}
+	var sum float64
+	for _, p := range n.Parts {
+		if p.Share <= 0 || p.Share > 1 {
+			t.Fatalf("share %v", p.Share)
+		}
+		sum += p.Share
+	}
+	if math.Abs(sum-1) > 1e-9 {
+		t.Fatalf("sum %v", sum)
+	}
+	n, _ = Needs{BudgetTomans: 50_000_000, Parts: map[builder.Category]PartNeed{builder.Graphics: {Query: "x"}}}.Normalize()
+	if _, has := n.Parts[builder.Graphics]; has || len(n.Parts) != 7 {
+		t.Fatal("graphics not dropped")
+	}
+}
