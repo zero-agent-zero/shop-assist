@@ -27,8 +27,8 @@ var categoryNames = map[builder.Category]string{
 
 const formFactorValues = "one of EATX, ATX, MATX, ITX"
 
-// fieldGuide describes one spec field for the model; powerWatts differs by category.
-func fieldGuide(category builder.Category, field string) string {
+// FieldGuide describes one spec field for the model; powerWatts differs by category.
+func FieldGuide(category builder.Category, field string) string {
 	switch field {
 	case "socket":
 		return `"socket": the CPU socket as a string, e.g. "AM5", "AM4", "LGA1700", "LGA1851"`
@@ -60,7 +60,7 @@ func Prompt(category builder.Category, specs pricing.ProductSpecs) []llm.Message
 	sys.WriteString("Reply with one JSON object only, no prose, with these keys:\n")
 	fmt.Fprintf(&sys, `- "matchesCategory": true, or false when the product is not a %s`+"\n", name)
 	for _, field := range builder.CategoryFields(category) {
-		fmt.Fprintf(&sys, "- %s\n", fieldGuide(category, field))
+		fmt.Fprintf(&sys, "- %s\n", FieldGuide(category, field))
 	}
 	sys.WriteString("Use null for anything the page does not state. Never guess.")
 

@@ -17,7 +17,7 @@ import (
 // Watts below sane floors are dropped. ErrUnavailable means the reply holds
 // no JSON object.
 func Parse(category builder.Category, reply string) (Result, error) {
-	obj, ok := firstObject(reply)
+	obj, ok := FirstObject(reply)
 	if !ok {
 		return Result{}, ErrUnavailable
 	}
@@ -77,9 +77,9 @@ func atLeast(n, floor int) int {
 	return n
 }
 
-// firstObject decodes one JSON value from each '{' in turn and returns the
+// FirstObject decodes one JSON value from each '{' in turn and returns the
 // first that is an object; trailing text after it is ignored.
-func firstObject(reply string) (map[string]json.RawMessage, bool) {
+func FirstObject(reply string) (map[string]json.RawMessage, bool) {
 	for i := strings.IndexByte(reply, '{'); i >= 0; {
 		var obj map[string]json.RawMessage
 		dec := json.NewDecoder(strings.NewReader(reply[i:]))
