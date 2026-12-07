@@ -21,7 +21,16 @@ type Config struct {
 	DigikalaEnabled  bool
 	DigikalaBaseURL  string
 	DigikalaProxyURL string
+
+	OpenAIBaseURL  string
+	OpenAIAPIKey   string // secret: never logged or included in errors
+	OpenAIModel    string
+	OpenAIProxyURL string
+	AIDailyLimit   int
 }
+
+// AISpecsEnabled reports whether AI spec reading is on.
+func (c Config) AISpecsEnabled() bool { return c.DigikalaEnabled && c.OpenAIAPIKey != "" }
 
 func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	cfg := Config{
@@ -101,6 +110,33 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 		if err != nil || proxy.Hostname() == "" || (proxy.Path != "" && proxy.Path != "/") || proxy.RawQuery != "" || strings.Contains(cfg.DigikalaProxyURL, "#") || (proxy.Scheme != "http" && proxy.Scheme != "https") {
 			return Config{}, errors.New("DIGIKALA_PROXY_URL must be an HTTP(S) proxy address")
 		}
+	}
+	cfg.OpenAIAPIKey = get("OPENAI_API_KEY")
+	cfg.OpenAIModel = get("OPENAI_MODEL")
+	if cfg.OpenAIModel == "" {
+		cfg.OpenAIModel = "cx/gpt-5.6-luna"
+	}
+	cfg.OpenAIBaseURL = strings.TrimSuffix(get("OPENAI_BASE_URL"), "/")
+	if cfg.OpenAIBaseURL == "" {
+		cfg.OpenAIBaseURL = "https://api.openai.com/v1"
+	}
+	relay, err := url.Parse(cfg.OpenAIBaseURL)
+	if err != nil || relay.Hostname() == "" || relay.User != nil || relay.ForceQuery || relay.RawQuery != "" || strings.Contains(cfg.OpenAIBaseURL, "#") || (relay.Scheme != "https" && relay.Scheme != "http") {
+		return Config{}, errors.New("OPENAI_BASE_URL must be an HTTP(S) URL without a query")
+	}
+	if cfg.OpenAIProxyURL = get("OPENAI_PROXY_URL"); cfg.OpenAIProxyURL != "" {
+		proxy, err := url.Parse(cfg.OpenAIProxyURL)
+		if err != nil || proxy.Hostname() == "" || (proxy.Path != "" && proxy.Path != "/") || proxy.RawQuery != "" || strings.Contains(cfg.OpenAIProxyURL, "#") || (proxy.Scheme != "http" && proxy.Scheme != "https") {
+			return Config{}, errors.New("OPENAI_PROXY_URL must be an HTTP(S) proxy address")
+		}
+	}
+	cfg.AIDailyLimit = 500
+	if value := get("AI_DAILY_LIMIT"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit < 1 {
+			return Config{}, errors.New("AI_DAILY_LIMIT must be a positive integer")
+		}
+		cfg.AIDailyLimit = limit
 	}
 	cfg.SecureCookies = origin.Scheme == "https"
 	return cfg, nil

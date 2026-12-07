@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"shop-assist/internal/builder"
 	"shop-assist/internal/catalog"
 	"shop-assist/internal/postgres"
+	"shop-assist/internal/specread"
 	"shop-assist/internal/testdb"
 )
 
@@ -165,4 +167,88 @@ func TestExistingSelectionsMigrateToManual(t *testing.T) {
 	if saved.Prices.ManualCount != 1 || saved.Prices.DigikalaCount != 0 || saved.Prices.OldestDigikalaAt != nil {
 		t.Fatalf("prices: %+v", saved.Prices)
 	}
+}
+
+var _ specread.Store = (*postgres.Store)(nil)
+
+func TestSpecReadCacheRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	if _, ok, err := db.CachedSpecRead(ctx, 12345678, builder.CPU); err != nil || ok {
+		t.Fatalf("empty: ok=%v err=%v", ok, err)
+	}
+	read := specread.Cached{ProductID: 12345678, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
+		AIFields: []string{"socket", "powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: 1,
+		ReadAt: time.Date(2026, 12, 1, 8, 30, 0, 0, time.UTC)}
+	if err := db.SaveSpecRead(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := db.CachedSpecRead(ctx, 12345678, builder.CPU)
+	if err != nil || !ok {
+		t.Fatalf("read: ok=%v err=%v", ok, err)
+	}
+	if !got.ReadAt.Equal(read.ReadAt) {
+		t.Fatalf("read_at: %v", got.ReadAt)
+	}
+	got.ReadAt = read.ReadAt
+	if !reflect.DeepEqual(got, read) {
+		t.Fatalf("got %+v want %+v", got, read)
+	}
+	replaced := read
+	replaced.Specs, replaced.AIFields, replaced.MatchesCategory, replaced.Model = builder.Specs{}, []string{}, false, "m2"
+	if err := db.SaveSpecRead(ctx, replaced); err != nil {
+		t.Fatal(err)
+	}
+	other := read
+	other.Category = builder.Graphics
+	if err := db.SaveSpecRead(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = db.CachedSpecRead(ctx, 12345678, builder.CPU)
+	if got.Model != "m2" || got.MatchesCategory || got.Specs.Socket != "" || len(got.AIFields) != 0 {
+		t.Fatalf("not replaced: %+v", got)
+	}
+	got, ok, _ = db.CachedSpecRead(ctx, 12345678, builder.Graphics)
+	if !ok || got.Model != "m" || got.Specs.Socket != "AM5" {
+		t.Fatalf("separate row: %+v", got)
+	}
+}
+
+func TestSaveBuildKeepsAIFields(t *testing.T) {
+	ctx := context.Background()
+	db, owner, parts := openWithOwner(t)
+	boxes := firstParts(parts, builder.Case, 1)
+	if len(boxes) < 1 {
+		t.Fatal("seed catalog lacks parts")
+	}
+	saved, err := db.SaveBuild(ctx, owner, "", builder.BuildInput{Name: "AI", Selections: []builder.SelectionInput{
+		{Selection: builder.Selection{Category: builder.CPU, CustomName: "Custom", Specs: builder.Specs{Socket: "AM5", PowerWatts: 88}, AIFields: []string{"socket"}}},
+		{Selection: builder.Selection{Category: builder.Case, CatalogID: boxes[0].ID, AIFields: []string{"formFactors"}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, build := range []builder.Build{saved, mustGet(t, db, owner, saved.ID)} {
+		for _, selection := range build.Selections {
+			switch selection.Category {
+			case builder.CPU:
+				if !reflect.DeepEqual(selection.AIFields, []string{"socket"}) {
+					t.Fatalf("cpu AIFields: %v", selection.AIFields)
+				}
+			case builder.Case:
+				if selection.AIFields != nil {
+					t.Fatalf("catalog AIFields: %v", selection.AIFields)
+				}
+			}
+		}
+	}
+}
+
+func mustGet(t *testing.T, db *postgres.Store, owner int64, id string) builder.Build {
+	t.Helper()
+	build, err := db.GetBuild(context.Background(), owner, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return build
 }

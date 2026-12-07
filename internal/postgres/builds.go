@@ -85,7 +85,8 @@ const buildQuery = `
 	       coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
 	           'category',s.category,'catalogId',s.catalog_id,'customName',s.custom_name,
 	           'specs',coalesce(c.specs,s.specs),'priceTomans',s.price_tomans,
-	           'priceUpdatedAt',s.price_updated_at,'priceSource',s.price_source,'digikala',s.digikala
+	           'priceUpdatedAt',s.price_updated_at,'priceSource',s.price_source,'digikala',s.digikala,
+	           'aiFields',s.ai_fields
 	       )) ORDER BY s.category) FILTER (WHERE s.category IS NOT NULL),'[]'::jsonb)
 	FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
 	LEFT JOIN catalog_parts c ON c.id=s.catalog_id`
@@ -213,10 +214,14 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 		if selection.CatalogID != "" {
 			customSpecs = builder.Specs{}
 		}
+		var aiFields []string // NULL for catalog selections and when none are marked
+		if selection.CatalogID == "" && len(selection.AIFields) > 0 {
+			aiFields = selection.AIFields
+		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at,price_source,digikala)
-			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9)
-		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt, source, snapshot); err != nil {
+			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at,price_source,digikala,ai_fields)
+			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9,$10)
+		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt, source, snapshot, aiFields); err != nil {
 			return builder.Build{}, err
 		}
 	}
