@@ -120,19 +120,28 @@ export function fromDigikalaProduct(signed: SignedQuote, note?: SpecNote): Draft
   return withDigikalaPrice(part, signed)
 }
 
-function isProduct(part: DraftPart, productId: number) {
-  return part.source === 'custom' && part.digikala?.quote.productId === productId
+/**
+ * Which part a finished read belongs to: a product ID (the part must still be a custom part priced from that
+ * product), or a check of the caller's own, such as "this read is still the category's current read".
+ * A custom part is always required.
+ */
+export type ReadTarget = number | ((part: DraftPart) => boolean)
+
+function isTarget(part: DraftPart, expected: ReadTarget) {
+  if (part.source !== 'custom') return false
+  return typeof expected === 'number' ? part.digikala?.quote.productId === expected : expected(part)
 }
 
-/** Applies a finished read only if the part is still this custom Digikala product. */
-export function withSpecRead(part: DraftPart, productId: number, read: SpecRead): DraftPart {
-  if (!isProduct(part, productId)) return part
+/** Applies a finished read only if the part is still a custom part that matches `expected`. */
+export function withSpecRead(part: DraftPart, expected: ReadTarget, read: SpecRead): DraftPart {
+  if (!isTarget(part, expected)) return part
   if (!read.matchesCategory) return { ...part, specs: {}, aiFields: undefined, specNote: 'mismatch' }
   return { ...part, specs: read.specs, aiFields: read.aiFields.length ? read.aiFields : undefined, specNote: undefined }
 }
 
-export function withSpecNote(part: DraftPart, productId: number, note: SpecNote): DraftPart {
-  return isProduct(part, productId) ? { ...part, specNote: note } : part
+/** Sets a read's note only if the part is still a custom part that matches `expected`. */
+export function withSpecNote(part: DraftPart, expected: ReadTarget, note: SpecNote): DraftPart {
+  return isTarget(part, expected) ? { ...part, specNote: note } : part
 }
 
 function sameValue(a: unknown, b: unknown) {

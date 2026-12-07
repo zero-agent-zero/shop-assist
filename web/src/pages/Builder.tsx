@@ -271,14 +271,16 @@ export function Builder() {
     setPart(target, fromDigikalaProduct(signed, aiSpecs ? undefined : 'manual'))
     if (!aiSpecs || categoryFields[target].length === 0) return
     const controller = new AbortController()
-    const productId = signed.quote.productId
+    // A result applies while this is still the category's read: everything that replaces the part aborts it first.
+    // Typing a price or switching to a manual price keeps the part, so the result still lands.
+    const isCurrent = () => specReads.current[target] === controller
     specReads.current[target] = controller
     setReading(current => [...current.filter(item => item !== target), target])
     api.readSpecs(signed.token, target, controller.signal)
-      .then(read => { if (!controller.signal.aborted) updatePart(target, part => withSpecRead(part, productId, read)) })
+      .then(read => { if (isCurrent()) updatePart(target, part => withSpecRead(part, () => true, read)) })
       .catch(failure => {
-        if (controller.signal.aborted) return
-        updatePart(target, part => withSpecNote(part, productId, errorCode(failure) === 'rate_limited' ? 'limited' : 'failed'))
+        if (controller.signal.aborted || !isCurrent()) return
+        updatePart(target, part => withSpecNote(part, () => true, errorCode(failure) === 'rate_limited' ? 'limited' : 'failed'))
       })
       .finally(() => {
         if (specReads.current[target] !== controller) return
@@ -375,7 +377,13 @@ export function Builder() {
 
   async function save(current: Account | null | undefined = account) {
     // Saving waits for every spec read, so the saved build never misses specs that are still arriving.
-    if (reading.length > 0) return
+    // The ref, not the render's state: a read may have started after this call's render (for example during sign-in).
+    if (Object.keys(specReads.current).length > 0) {
+      // Close the sign-in panel so the disabled "Reading specs…" save button shows instead of a swallowed click.
+      setSignInOpen(false)
+      if (step !== reviewIndex) goTo(reviewIndex)
+      return
+    }
     setSaveNotice('')
     setSaveError('')
     if (step !== reviewIndex) goTo(reviewIndex)
