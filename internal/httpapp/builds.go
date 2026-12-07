@@ -217,6 +217,13 @@ func (b *builds) resolve(w http.ResponseWriter, r *http.Request, inputs []builde
 		selection := input.Selection
 		selection.CustomName = strings.TrimSpace(selection.CustomName)
 		selection.Specs = builder.NormalizeSpecs(selection.Specs)
+		// AI marks only make sense for custom parts, and only for fields the
+		// specs actually hold; catalog specs are replaced below.
+		if selection.CatalogID != "" {
+			selection.AIFields = nil
+		} else {
+			selection.AIFields = builder.KeepAIFields(selection.Specs, selection.AIFields)
+		}
 		selection.PriceUpdatedAt = nil
 		if !b.priceFromQuote(&selection) {
 			apiError(w, http.StatusBadRequest, "invalid_quote")

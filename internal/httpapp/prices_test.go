@@ -240,17 +240,8 @@ func TestQuoteRejectsMismatchedPrevious(t *testing.T) {
 
 func TestPricesDisabled(t *testing.T) {
 	mux := pricesMux(nil)
-	w := priceCall(mux, "GET", "/api/features", "", "")
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"digikala":false}` {
-		t.Fatalf("features: %d %s", w.Code, w.Body)
-	}
 	expectError(t, priceCall(mux, "GET", searchPath("ryzen"), "", ""), 503, "digikala_disabled")
 	expectError(t, priceCall(mux, "POST", "/api/prices/digikala/quote", `{"items":[{"productId":7}]}`, ""), 503, "digikala_disabled")
-
-	w = priceCall(pricesMux(&fakeSource{}), "GET", "/api/features", "", "")
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"digikala":true}` {
-		t.Fatalf("features enabled: %d %s", w.Code, w.Body)
-	}
 }
 
 func TestPricesRateLimited(t *testing.T) {

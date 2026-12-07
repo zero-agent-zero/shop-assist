@@ -14,9 +14,11 @@ import (
 	"shop-assist/internal/config"
 	"shop-assist/internal/digikala"
 	"shop-assist/internal/httpapp"
+	"shop-assist/internal/llm"
 	"shop-assist/internal/mcp"
 	"shop-assist/internal/postgres"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/specread"
 	"shop-assist/web"
 )
 
@@ -90,17 +92,29 @@ func run() error {
 	// can still be saved again; only search and refresh need the source.
 	signer := pricing.NewSigner(cfg.OTPSecret)
 	var source pricing.PriceSource
+	var specSource pricing.SpecSource
 	if cfg.DigikalaEnabled {
 		client, err := digikala.New(digikala.Options{BaseURL: cfg.DigikalaBaseURL, ProxyURL: cfg.DigikalaProxyURL})
 		if err != nil {
 			return err
 		}
 		source = client
+		specSource = client
+	}
+	var reader *specread.Reader
+	if cfg.AISpecsEnabled() {
+		chat, err := llm.New(llm.Options{BaseURL: cfg.OpenAIBaseURL, APIKey: cfg.OpenAIAPIKey, Model: cfg.OpenAIModel, ProxyURL: cfg.OpenAIProxyURL})
+		if err != nil {
+			return err
+		}
+		reader = specread.NewReader(specread.Options{Chat: chat, Store: db, Model: cfg.OpenAIModel})
 	}
 	api := http.NewServeMux()
 	httpapp.RegisterAuth(api, service, cfg.PublicOrigin, cfg.SecureCookies)
 	httpapp.RegisterBuilds(api, db, service, signer, cfg.PublicOrigin, cfg.SecureCookies)
 	httpapp.RegisterPrices(api, source, signer, cfg.PublicOrigin)
+	httpapp.RegisterSpecs(api, specSource, reader, signer, cfg.PublicOrigin, cfg.AIDailyLimit)
+	httpapp.RegisterFeatures(api, httpapp.Features{Digikala: source != nil, AISpecs: reader != nil})
 	var handler http.Handler = httpapp.NewRouter(assets, api, db.Ready)
 	if cfg.MCPHTTP {
 		root := http.NewServeMux()

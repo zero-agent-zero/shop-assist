@@ -209,6 +209,7 @@ func newBuildHarness(t *testing.T) (buildHarness, *http.Cookie) {
 	RegisterAuth(mux, service, testOrigin, true)
 	RegisterBuilds(mux, db, service, testSigner, testOrigin, true)
 	RegisterPrices(mux, nil, testSigner, testOrigin)
+	RegisterFeatures(mux, Features{})
 	h := buildHarness{t: t, mux: mux}
 	code, err := service.Request(context.Background(), "09120000003", "127.0.0.1")
 	if err != nil {
@@ -317,12 +318,35 @@ func TestDigikalaPriceSavesFromToken(t *testing.T) {
 	}
 }
 
+func TestSaveKeepsOnlyPresentAIFields(t *testing.T) {
+	h, owner := newBuildHarness(t)
+	custom := `{"name":"AI","selections":[{"category":"cpu","customName":"Ryzen","specs":{"socket":"AM5"},"aiFields":["socket","powerWatts","bogus"]}]}`
+	saved := h.build(h.call("POST", "/api/builds", custom, owner), 201)
+	if got := saved.Selections[0].AIFields; len(got) != 1 || got[0] != "socket" {
+		t.Fatalf("custom aiFields %v", got)
+	}
+	catalogCPU := h.call("GET", "/api/catalog", "", nil)
+	var parts []struct{ ID, Category string }
+	_ = json.Unmarshal(catalogCPU.Body.Bytes(), &parts)
+	id := ""
+	for _, part := range parts {
+		if part.Category == "cpu" {
+			id = part.ID
+			break
+		}
+	}
+	if id == "" {
+		t.Fatalf("no catalog cpu in %s", catalogCPU.Body)
+	}
+	catalog := `{"name":"Cat","selections":[{"category":"cpu","catalogId":"` + id + `","aiFields":["socket"]}]}`
+	saved = h.build(h.call("POST", "/api/builds", catalog, owner), 201)
+	if got := saved.Selections[0].AIFields; len(got) != 0 {
+		t.Fatalf("catalog aiFields %v", got)
+	}
+}
+
 func TestDigikalaSnapshotSavesWhenDisabled(t *testing.T) {
 	h, owner := newBuildHarness(t)
-	features := h.call("GET", "/api/features", "", nil)
-	if strings.TrimSpace(features.Body.String()) != `{"digikala":false}` {
-		t.Fatalf("features: %s", features.Body)
-	}
 	quote := builder.DigikalaQuote{ProductID: 9, Title: "SSD", PriceTomans: tomans(3_000_000), FetchedAt: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}
 	body := `{"name":"Offline","selections":[{"category":"storage","customName":"SSD","priceSource":"digikala","digikalaToken":"` + testSigner.Sign(quote) + `"}]}`
 	saved := h.build(h.call("POST", "/api/builds", body, owner), 201)

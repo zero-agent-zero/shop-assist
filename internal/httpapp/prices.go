@@ -36,7 +36,7 @@ type signedQuote struct {
 }
 
 // RegisterPrices serves Digikala search and quotes. source == nil means
-// Digikala is disabled: the endpoints answer 503 and features reports false.
+// Digikala is disabled: the endpoints answer 503.
 func RegisterPrices(mux *http.ServeMux, source pricing.PriceSource, signer pricing.Signer, origin string) {
 	p := &prices{
 		accounts: &accounts{origin: origin, clientIP: directClient},
@@ -46,13 +46,8 @@ func RegisterPrices(mux *http.ServeMux, source pricing.PriceSource, signer prici
 		quote:    newLimiter(20, time.Minute),
 		now:      time.Now,
 	}
-	mux.HandleFunc("GET /api/features", p.features)
 	mux.HandleFunc("GET /api/prices/digikala/search", p.searchProducts)
 	mux.HandleFunc("POST /api/prices/digikala/quote", p.mutation(p.quoteProducts))
-}
-
-func (p *prices) features(w http.ResponseWriter, r *http.Request) {
-	sendJSON(w, http.StatusOK, map[string]bool{"digikala": p.source != nil})
 }
 
 // ready reports whether a price request may go on, answering it otherwise.
