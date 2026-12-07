@@ -78,6 +78,7 @@ type Reader struct {
 
 type flight struct {
 	done   chan struct{}
+	specs  *pricing.ProductSpecs // the loaded table, set once load succeeded
 	result Result
 	err    error
 }
@@ -115,11 +116,30 @@ func (r *Reader) Read(ctx context.Context, productID int64, category builder.Cat
 		return res, nil
 	}
 
+	f, joined := r.join(ctx, productID, category, load, allow, nil)
+	res, err := wait(ctx, f)
+	if joined && errors.Is(err, ErrRateLimited) && f.specs != nil {
+		// The leader's caller ran out of budget; this caller may still have
+		// some. Reuse the loaded table so only allow and the LLM call remain,
+		// and collapse with other waiters retrying at the same time. A retry
+		// that is rate limited too is final.
+		f, _ = r.join(ctx, productID, category, load, allow, f.specs)
+		res, err = wait(ctx, f)
+	}
+	return res, err
+}
+
+// join returns the in-flight read for (productID, category), or starts one;
+// joined reports whether the read was already running. A non-nil loaded
+// skips load.
+func (r *Reader) join(ctx context.Context, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool,
+	loaded *pricing.ProductSpecs) (*flight, bool) {
 	key := flightKey(productID, category)
 	r.mu.Lock()
 	f, joined := r.flights[key]
 	if !joined {
-		f = r.start(ctx, productID, category, load, allow, func() {
+		f = r.start(ctx, productID, category, load, allow, loaded, func() {
 			r.mu.Lock()
 			delete(r.flights, key)
 			r.mu.Unlock()
@@ -130,13 +150,7 @@ func (r *Reader) Read(ctx context.Context, productID int64, category builder.Cat
 	if joined && r.onWait != nil {
 		r.onWait()
 	}
-
-	res, err := wait(ctx, f)
-	if joined && errors.Is(err, ErrRateLimited) {
-		// The leader's caller ran out of budget; this caller may still have some.
-		res, err = wait(ctx, r.start(ctx, productID, category, load, allow, nil))
-	}
-	return res, err
+	return f, joined
 }
 
 func wait(ctx context.Context, f *flight) (Result, error) {
@@ -166,28 +180,33 @@ func (r *Reader) cached(ctx context.Context, productID int64, category builder.C
 // start runs one uncached read detached from the caller, so a result that is
 // already paid for still reaches the cache when the caller leaves.
 func (r *Reader) start(ctx context.Context, productID int64, category builder.Category,
-	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool, finish func()) *flight {
-	f := &flight{done: make(chan struct{})}
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool,
+	loaded *pricing.ProductSpecs, finish func()) *flight {
+	f := &flight{done: make(chan struct{}), specs: loaded}
 	base := context.WithoutCancel(ctx)
 	go func() {
-		f.result, f.err = r.read(base, productID, category, load, allow)
-		if finish != nil {
-			finish()
-		}
+		f.result, f.err = r.read(base, f, productID, category, load, allow)
+		finish()
 		close(f.done)
 	}()
 	return f
 }
 
-func (r *Reader) read(ctx context.Context, productID int64, category builder.Category,
+// read runs one uncached read for flight f; f.specs is set when load
+// succeeded, so a retry can skip it.
+func (r *Reader) read(ctx context.Context, f *flight, productID int64, category builder.Category,
 	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, error) {
-	loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
-	specs, err := load(loadCtx)
-	cancel()
-	if err != nil {
-		log.Printf("specread: load product %d (%s): %v", productID, category, err)
-		return Result{}, ErrSourceUnavailable
+	if f.specs == nil {
+		loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
+		loaded, err := load(loadCtx)
+		cancel()
+		if err != nil {
+			log.Printf("specread: load product %d (%s): %v", productID, category, err)
+			return Result{}, ErrSourceUnavailable
+		}
+		f.specs = &loaded
 	}
+	specs := *f.specs
 	if !allow() {
 		return Result{}, ErrRateLimited
 	}

@@ -418,3 +418,67 @@ func TestLive(t *testing.T) {
 		t.Errorf("Read = %+v, want Socket AM5 and PowerWatts 88", got)
 	}
 }
+
+// rateLimitedLeader starts a leader whose load blocks on a gate and whose
+// allow returns false, then a waiter (allow returns waiterAllow) that is
+// guaranteed to join the leader's flight before the gate opens.
+func rateLimitedLeader(t *testing.T, waiterAllow bool) (leaderErr, waiterErr error, waiter Result, chat *fakeChat, loads, waiterAllows int32) {
+	t.Helper()
+	chat = &fakeChat{reply: `{"socket":"AM5","powerWatts":88}`}
+	r := newTestReader(chat, newMemStore())
+	joined := make(chan struct{}, 4)
+	r.onWait = func() { joined <- struct{}{} }
+	loading := make(chan struct{})
+	gate := make(chan struct{})
+	var loadCount atomic.Int32
+	load := func(context.Context) (pricing.ProductSpecs, error) {
+		if loadCount.Add(1) == 1 {
+			close(loading)
+			<-gate
+		}
+		return ryzenSpecs, nil
+	}
+	var leaderAllows, wAllows atomic.Int32
+	leaderDone := make(chan error, 1)
+	go func() {
+		_, err := r.Read(context.Background(), 3, builder.CPU, load, allowWith(false, &leaderAllows))
+		leaderDone <- err
+	}()
+	<-loading
+	waiterDone := make(chan struct{})
+	go func() {
+		waiter, waiterErr = r.Read(context.Background(), 3, builder.CPU, load, allowWith(waiterAllow, &wAllows))
+		close(waiterDone)
+	}()
+	<-joined
+	close(gate)
+	leaderErr = <-leaderDone
+	<-waiterDone
+	if leaderAllows.Load() != 1 {
+		t.Errorf("leader allow called %d times", leaderAllows.Load())
+	}
+	return leaderErr, waiterErr, waiter, chat, loadCount.Load(), wAllows.Load()
+}
+
+func TestReadWaiterRetriesAfterLeaderRateLimited(t *testing.T) {
+	leaderErr, waiterErr, waiter, chat, loads, waiterAllows := rateLimitedLeader(t, true)
+	if !errors.Is(leaderErr, ErrRateLimited) {
+		t.Errorf("leader err = %v, want ErrRateLimited", leaderErr)
+	}
+	if waiterErr != nil || waiter.Specs.Socket != "AM5" || waiter.Specs.PowerWatts != 88 {
+		t.Errorf("waiter = %+v, %v", waiter, waiterErr)
+	}
+	if chat.calls.Load() != 1 || waiterAllows != 1 || loads != 1 {
+		t.Errorf("chat %d, waiter allow %d, load %d; want 1 each", chat.calls.Load(), waiterAllows, loads)
+	}
+}
+
+func TestReadWaiterRetriesOnlyOnce(t *testing.T) {
+	leaderErr, waiterErr, _, chat, loads, waiterAllows := rateLimitedLeader(t, false)
+	if !errors.Is(leaderErr, ErrRateLimited) || !errors.Is(waiterErr, ErrRateLimited) {
+		t.Errorf("leader err %v, waiter err %v; want ErrRateLimited", leaderErr, waiterErr)
+	}
+	if chat.calls.Load() != 0 || waiterAllows != 1 || loads != 1 {
+		t.Errorf("chat %d, waiter allow %d, load %d; want 0, 1, 1", chat.calls.Load(), waiterAllows, loads)
+	}
+}
