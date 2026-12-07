@@ -1,10 +1,14 @@
-import { categories, type Category, type Part, type Preset, type PriceSource, type Selection, type SignedQuote, type Specs } from './api'
+import { categories, type Category, type Part, type Preset, type PriceSource, type Selection, type SignedQuote, type SpecField, type SpecRead, type Specs } from './api'
 
 /** One part slot as the builder edits it. Prices stay strings while typing. */
+export type SpecNote = 'failed' | 'limited' | 'mismatch' | 'manual'
+
 export type DraftPart = {
   source: string // a catalog part ID, or "custom"
   name: string
   specs: Specs
+  aiFields?: SpecField[] // specs the AI read and the user has not changed
+  specNote?: SpecNote // draft-only, never sent
   price: string
   priceEdited?: boolean
   priceUpdatedAt?: string
@@ -75,7 +79,7 @@ export function toSelections(draft: Draft): Selection[] {
     if (!part || isCustomIncomplete(part)) return []
     const price = amountValue(part.price)
     const source = part.source === 'custom'
-      ? { customName: part.name.trim(), specs: part.specs }
+      ? { customName: part.name.trim(), specs: part.specs, ...(part.aiFields?.length ? { aiFields: part.aiFields } : {}) }
       : { catalogId: part.source, specs: {} }
     if (part.priceSource === 'digikala' && part.digikala) {
       // The server owns a Digikala price: send the signed token, never an amount.
@@ -95,6 +99,7 @@ export function fromSelections(name: string, budget: number | null, selections: 
       source: selection.catalogId ?? 'custom',
       name: selection.customName ?? '',
       specs: selection.catalogId ? {} : selection.specs ?? {},
+      ...(!selection.catalogId && selection.aiFields?.length ? { aiFields: selection.aiFields } : {}),
       price: signed || selection.priceTomans === null || selection.priceTomans === undefined ? '' : String(selection.priceTomans),
       // A Digikala part shows its own fetched and checked times, never the manual "price saved" note.
       priceUpdatedAt: signed ? undefined : selection.priceUpdatedAt,
@@ -107,6 +112,39 @@ export function fromSelections(name: string, budget: number | null, selections: 
 /** Uses a Digikala product as the part's price. The price field stays empty: the server reads it from the token. */
 export function withDigikalaPrice(part: DraftPart, signed: SignedQuote): DraftPart {
   return { ...part, priceSource: 'digikala', digikala: signed, price: '', priceEdited: undefined, priceUpdatedAt: undefined }
+}
+
+/** A custom part for a picked Digikala product, priced from it; specs come later from a read or the user. */
+export function fromDigikalaProduct(signed: SignedQuote, note?: SpecNote): DraftPart {
+  const part: DraftPart = { source: 'custom', name: signed.quote.title.trim().slice(0, 160), specs: {}, price: '', ...(note ? { specNote: note } : {}) }
+  return withDigikalaPrice(part, signed)
+}
+
+function isProduct(part: DraftPart, productId: number) {
+  return part.source === 'custom' && part.digikala?.quote.productId === productId
+}
+
+/** Applies a finished read only if the part is still this custom Digikala product. */
+export function withSpecRead(part: DraftPart, productId: number, read: SpecRead): DraftPart {
+  if (!isProduct(part, productId)) return part
+  if (!read.matchesCategory) return { ...part, specs: {}, aiFields: undefined, specNote: 'mismatch' }
+  return { ...part, specs: read.specs, aiFields: read.aiFields.length ? read.aiFields : undefined, specNote: undefined }
+}
+
+export function withSpecNote(part: DraftPart, productId: number, note: SpecNote): DraftPart {
+  return isProduct(part, productId) ? { ...part, specNote: note } : part
+}
+
+function sameValue(a: unknown, b: unknown) {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+/** Keeps a field's AI mark only while its value is unchanged; drops specNote 'mismatch'/'manual' when specs are entered. */
+export function withEditedSpecs(part: DraftPart, specs: Specs): DraftPart {
+  const aiFields = part.aiFields?.filter(field => sameValue(part.specs[field], specs[field]))
+  const entered = Object.values(specs).some(value => value !== undefined && !(Array.isArray(value) && value.length === 0) && value !== '')
+  const dropNote = entered && (part.specNote === 'mismatch' || part.specNote === 'manual')
+  return { ...part, specs, aiFields: aiFields?.length ? aiFields : undefined, specNote: dropNote ? undefined : part.specNote }
 }
 
 /** Switches to a typed price, starting from the last Digikala price if there was one. */

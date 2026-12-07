@@ -11,6 +11,21 @@ export type Specs = {
   powerWatts?: number
   wattage?: number
 }
+export type SpecField = keyof Specs
+export type SpecRead = { specs: Specs; aiFields: SpecField[]; matchesCategory: boolean; cached: boolean }
+
+/** Fields each category's custom form has; the AI reads the same ones. Mirrors builder.CategoryFields. */
+export const categoryFields: Record<Category, SpecField[]> = {
+  case: ['formFactors'],
+  motherboard: ['socket', 'memory', 'formFactor'],
+  cpu: ['socket', 'powerWatts'],
+  cooler: ['sockets'],
+  memory: ['memory'],
+  storage: [],
+  graphics: ['powerWatts'],
+  power: ['wattage'],
+}
+
 export type Part = {
   id: string
   category: Category
@@ -44,6 +59,7 @@ export type Selection = {
   catalogId?: string
   customName?: string
   specs: Specs
+  aiFields?: SpecField[]
   priceTomans: number | null
   priceUpdatedAt?: string
   priceEdited?: boolean
@@ -90,6 +106,7 @@ export const errorCodes = [
   'invalid_build_name', 'invalid_budget', 'invalid_selections', 'invalid_catalog_part', 'build_not_found',
   'internal_error', 'network',
   'invalid_query', 'invalid_quote', 'invalid_request', 'digikala_unavailable', 'digikala_disabled',
+  'ai_disabled', 'ai_unavailable',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
 
@@ -153,11 +170,13 @@ export const api = {
   remove: (buildId: string) => request('/builds/' + id(buildId), 'DELETE'),
   share: (buildId: string) => request<{ shareToken: string }>('/builds/' + id(buildId) + '/share', 'POST'),
   unshare: (buildId: string) => request('/builds/' + id(buildId) + '/share', 'DELETE'),
-  features: (signal?: AbortSignal) => request<{ digikala: boolean }>('/features', 'GET', undefined, signal),
+  features: (signal?: AbortSignal) => request<{ digikala: boolean; aiSpecs: boolean }>('/features', 'GET', undefined, signal),
   digikalaSearch: (query: string, signal?: AbortSignal) =>
     request<{ products: SignedQuote[] }>('/prices/digikala/search?q=' + encodeURIComponent(query), 'GET', undefined, signal),
   digikalaQuote: (items: { productId: number; previous?: string }[]) =>
     request<QuoteResult>('/prices/digikala/quote', 'POST', { items }),
+  readSpecs: (digikalaToken: string, category: Category, signal?: AbortSignal) =>
+    request<SpecRead>('/specs/digikala', 'POST', { digikalaToken, category }, signal),
   shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),
 }
 

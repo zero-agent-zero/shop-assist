@@ -2,23 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, typ
 import { SpecChips, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
-import { requiredCategories, type Category, type Part, type SignedQuote, type Specs, type Status, type Suggestion } from '../../lib/api'
+import { categoryFields, requiredCategories, type Category, type Part, type SignedQuote, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
 import type { DraftPart } from '../../lib/draft'
 import { DigikalaPicker, ProductImage } from './DigikalaPicker'
 import { AmountField } from './fields'
 
-type SpecField = 'socket' | 'memory' | 'formFactor' | 'formFactors' | 'sockets' | 'powerWatts' | 'wattage'
-
-const customFields: Record<Category, SpecField[]> = {
-  case: ['formFactors'],
-  motherboard: ['socket', 'memory', 'formFactor'],
-  cpu: ['socket', 'powerWatts'],
-  cooler: ['sockets'],
-  memory: ['memory'],
-  storage: [],
-  graphics: ['powerWatts'],
-  power: ['wattage'],
-}
 const memoryOptions = ['DDR4', 'DDR5', 'DDR3']
 const formFactorOptions = ['EATX', 'ATX', 'MATX', 'ITX']
 /** Options that fit come first; conflicts sink to the bottom under their own heading. */
@@ -58,7 +46,7 @@ function CustomPartForm({ category, current, onSave }: {
   const editing = current?.source === 'custom'
   const [name, setName] = useState(editing ? current.name : '')
   const [specs, setSpecs] = useState<Specs>(editing ? current.specs : {})
-  const fields = customFields[category]
+  const fields = categoryFields[category]
   const placeholders: Partial<Record<SpecField, string>> = {
     socket: t('specs.socketPlaceholder'), sockets: t('specs.socketsPlaceholder'), formFactors: t('specs.listPlaceholder'),
     powerWatts: t('specs.wattsPlaceholder'), wattage: t('specs.wattsPlaceholder'),
