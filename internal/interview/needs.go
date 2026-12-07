@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"shop-assist/internal/builder"
@@ -52,11 +53,11 @@ var defaultQueries = map[builder.Category]string{
 	builder.Cooler:      "خنک کننده پردازنده",
 }
 
-func truncateRunes(s string, max int) string {
-	if utf8.RuneCountInString(s) <= max {
+func truncateRunes(s string, limit int) string {
+	if utf8.RuneCountInString(s) <= limit {
 		return s
 	}
-	return string([]rune(s)[:max])
+	return string([]rune(s)[:limit])
 }
 
 // Normalize validates the budget and fills in and cleans the parts.
@@ -80,11 +81,11 @@ func (n Needs) Normalize() (Needs, error) {
 		}
 		part := n.Parts[c]
 		part.Want = truncateRunes(strings.TrimSpace(part.Want), 160)
-		part.Query = strings.TrimSpace(part.Query)
+		part.Query = strings.Join(strings.FieldsFunc(part.Query, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 		if r := utf8.RuneCountInString(part.Query); r < 1 || r > 80 {
 			part.Query = defaultQueries[c]
 		}
-		if math.IsNaN(part.Share) || part.Share <= 0 || part.Share > 1 {
+		if math.IsNaN(part.Share) || part.Share < 1e-6 || part.Share > 1 {
 			part.Share = defaultShares[c]
 		}
 		total += part.Share

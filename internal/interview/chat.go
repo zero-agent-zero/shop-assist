@@ -104,7 +104,7 @@ func ChatPrompt(turns []Turn, locale string, final bool) []llm.Message {
 		if t.Role == "assistant" {
 			role = "assistant"
 		}
-		msgs = append(msgs, llm.Message{Role: role, Content: t.Text})
+		msgs = append(msgs, llm.Message{Role: role, Content: strings.TrimSpace(t.Text)})
 	}
 	return msgs
 }

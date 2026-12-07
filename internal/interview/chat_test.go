@@ -3,6 +3,7 @@ package interview
 import (
 	"errors"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -136,5 +137,45 @@ func TestNormalizeNeeds(t *testing.T) {
 	n, _ = Needs{BudgetTomans: 50_000_000, Parts: map[builder.Category]PartNeed{builder.Graphics: {Query: "x"}}}.Normalize()
 	if _, has := n.Parts[builder.Graphics]; has || len(n.Parts) != 7 {
 		t.Fatal("graphics not dropped")
+	}
+}
+
+func TestChatPromptTrimsText(t *testing.T) {
+	m := ChatPrompt([]Turn{v(strings.Repeat(" ", 100000) + "x" + strings.Repeat("\n", 100000))}, "en", false)
+	if m[1].Content != "x" {
+		t.Fatalf("not trimmed: %d bytes", len(m[1].Content))
+	}
+}
+
+func TestNormalizeIdempotentAndDefaults(t *testing.T) {
+	in := Needs{BudgetTomans: 50_000_000, Parts: map[builder.Category]PartNeed{builder.CPU: {Query: "a\n\t b", Share: 1e-9}}}
+	once, err := in.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, _ := once.Normalize()
+	if !reflect.DeepEqual(once, twice) {
+		t.Fatalf("not idempotent: %+v vs %+v", once, twice)
+	}
+	if once.Parts[builder.CPU].Query != "a b" {
+		t.Fatalf("query %q", once.Parts[builder.CPU].Query)
+	}
+	if math.Abs(once.Parts[builder.CPU].Share-0.20/0.64) > 1e-9 || len(once.Parts) != 7 {
+		t.Fatalf("shares %+v", once.Parts)
+	}
+	var sum float64
+	for _, p := range once.Parts {
+		sum += p.Share
+	}
+	if math.Abs(sum-1) > 1e-9 {
+		t.Fatalf("sum %v", sum)
+	}
+}
+
+func TestNormalizeBudgetBoundaries(t *testing.T) {
+	for b, ok := range map[int64]bool{999_999: false, 1_000_000: true, builder.MaxPriceTomans: true, builder.MaxPriceTomans + 1: false} {
+		if _, err := (Needs{BudgetTomans: b}).Normalize(); (err == nil) != ok {
+			t.Errorf("%d: %v", b, err)
+		}
 	}
 }
