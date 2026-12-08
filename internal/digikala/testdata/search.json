@@ -1,4 +1,76 @@
-{"status":200,"data":{"products":[
-{"id":12345678,"title_fa":"پردازنده ای ام دی مدل Ryzen 5 7600","title_en":"AMD Ryzen 5 7600 Processor","url":{"uri":"/product/dkp-12345678/","base":"https://www.digikala.com"},"status":"marketable","images":{"main":{"url":["https://dkstatics-public.digikala.com/digikala-products/ryzen-5-7600.jpg"]}},"default_variant":{"price":{"selling_price":105000000,"rrp_price":110000000}}},
-{"id":12345679,"title_fa":"","title_en":"AMD Ryzen 5 7600X Processor","url":{"uri":"https://www.digikala.com/product/dkp-12345679/"},"status":"out_of_stock","images":{"main":{"url":["https://dkstatics-public.digikala.com/digikala-products/ryzen-5-7600x.jpg"]}},"default_variant":{}}
-]}}
+{
+  "status": 200,
+  "data": {
+    "widgets": [
+      {
+        "type": "related_search_words",
+        "data": {
+          "words": [
+            "ryzen 5"
+          ]
+        }
+      },
+      {
+        "type": "vertical_product_listing",
+        "data": {
+          "total_hits": 2,
+          "widgets": [
+            {
+              "type": "product",
+              "data": {
+                "id": 12345678,
+                "title_fa": "پردازنده ای ام دی مدل Ryzen 5 7600",
+                "title_en": "AMD Ryzen 5 7600 Processor",
+                "url": {
+                  "uri": "/product/dkp-12345678/",
+                  "base": "https://www.digikala.com"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/ryzen-5-7600.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 105000000,
+                    "rrp_price": 110000000
+                  }
+                }
+              }
+            },
+            {
+              "type": "banner",
+              "data": {
+                "id": "promo-1",
+                "title": "not a product"
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 12345679,
+                "title_fa": "",
+                "title_en": "AMD Ryzen 5 7600X Processor",
+                "url": {
+                  "uri": "https://www.digikala.com/product/dkp-12345679/"
+                },
+                "status": "out_of_stock",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/ryzen-5-7600x.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {}
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,100 +1,114 @@
 {
   "status": 200,
   "data": {
-    "products": [
+    "widgets": [
       {
-        "id": 40000021,
-        "title_fa": "مادربرد ایسوس مدل TUF GAMING B650-PLUS",
-        "title_en": "ASUS TUF GAMING B650-PLUS Motherboard",
-        "url": {
-          "uri": "/product/dkp-40000021/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000021.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 120000000,
-            "rrp_price": 120000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "سوکت",
-                "values": [
-                  "AM5"
-                ]
-              },
-              {
-                "title": "نوع حافظه",
-                "values": [
-                  "DDR5"
-                ]
-              },
-              {
-                "title": "فرم فاکتور",
-                "values": [
-                  "ATX"
+        "type": "vertical_product_listing",
+        "data": {
+          "total_hits": 2,
+          "widgets": [
+            {
+              "type": "product",
+              "data": {
+                "id": 40000021,
+                "title_fa": "مادربرد ایسوس مدل TUF GAMING B650-PLUS",
+                "title_en": "ASUS TUF GAMING B650-PLUS Motherboard",
+                "url": {
+                  "uri": "/product/dkp-40000021/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000021.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 120000000,
+                    "rrp_price": 120000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "سوکت",
+                        "values": [
+                          "AM5"
+                        ]
+                      },
+                      {
+                        "title": "نوع حافظه",
+                        "values": [
+                          "DDR5"
+                        ]
+                      },
+                      {
+                        "title": "فرم فاکتور",
+                        "values": [
+                          "ATX"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
-      },
-      {
-        "id": 40000022,
-        "title_fa": "مادربرد ام اس آی مدل MAG B650 TOMAHAWK",
-        "title_en": "MSI MAG B650 TOMAHAWK Motherboard",
-        "url": {
-          "uri": "/product/dkp-40000022/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000022.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 140000000,
-            "rrp_price": 140000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "سوکت",
-                "values": [
-                  "AM5"
-                ]
-              },
-              {
-                "title": "نوع حافظه",
-                "values": [
-                  "DDR5"
-                ]
-              },
-              {
-                "title": "فرم فاکتور",
-                "values": [
-                  "ATX"
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000022,
+                "title_fa": "مادربرد ام اس آی مدل MAG B650 TOMAHAWK",
+                "title_en": "MSI MAG B650 TOMAHAWK Motherboard",
+                "url": {
+                  "uri": "/product/dkp-40000022/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000022.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 140000000,
+                    "rrp_price": 140000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "سوکت",
+                        "values": [
+                          "AM5"
+                        ]
+                      },
+                      {
+                        "title": "نوع حافظه",
+                        "values": [
+                          "DDR5"
+                        ]
+                      },
+                      {
+                        "title": "فرم فاکتور",
+                        "values": [
+                          "ATX"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
+            }
+          ]
+        }
       }
     ]
   }

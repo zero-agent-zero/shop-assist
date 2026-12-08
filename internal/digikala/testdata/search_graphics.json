@@ -1,94 +1,108 @@
 {
   "status": 200,
   "data": {
-    "products": [
+    "widgets": [
       {
-        "id": 40000071,
-        "title_fa": "کارت گرافیک ایسوس مدل Dual GeForce RTX 4060 OC 8GB",
-        "title_en": "ASUS Dual GeForce RTX 4060 OC 8GB Graphics Card",
-        "url": {
-          "uri": "/product/dkp-40000071/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000071.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 250000000,
-            "rrp_price": 250000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "پردازنده گرافیکی",
-                "values": [
-                  "GeForce RTX 4060"
-                ]
-              },
-              {
-                "title": "حافظه",
-                "values": [
-                  "8 گیگابایت GDDR6"
-                ]
-              },
-              {
-                "title": "توان مصرفی",
-                "values": [
-                  "115 وات"
+        "type": "vertical_product_listing",
+        "data": {
+          "total_hits": 2,
+          "widgets": [
+            {
+              "type": "product",
+              "data": {
+                "id": 40000071,
+                "title_fa": "کارت گرافیک ایسوس مدل Dual GeForce RTX 4060 OC 8GB",
+                "title_en": "ASUS Dual GeForce RTX 4060 OC 8GB Graphics Card",
+                "url": {
+                  "uri": "/product/dkp-40000071/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000071.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 250000000,
+                    "rrp_price": 250000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "پردازنده گرافیکی",
+                        "values": [
+                          "GeForce RTX 4060"
+                        ]
+                      },
+                      {
+                        "title": "حافظه",
+                        "values": [
+                          "8 گیگابایت GDDR6"
+                        ]
+                      },
+                      {
+                        "title": "توان مصرفی",
+                        "values": [
+                          "115 وات"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
-      },
-      {
-        "id": 40000072,
-        "title_fa": "کارت گرافیک ام اس آی مدل GeForce RTX 4060 VENTUS 2X 8G",
-        "title_en": "MSI GeForce RTX 4060 VENTUS 2X 8G Graphics Card",
-        "url": {
-          "uri": "/product/dkp-40000072/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000072.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 260000000,
-            "rrp_price": 260000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "پردازنده گرافیکی",
-                "values": [
-                  "GeForce RTX 4060"
-                ]
-              },
-              {
-                "title": "توان مصرفی",
-                "values": [
-                  "115 وات"
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000072,
+                "title_fa": "کارت گرافیک ام اس آی مدل GeForce RTX 4060 VENTUS 2X 8G",
+                "title_en": "MSI GeForce RTX 4060 VENTUS 2X 8G Graphics Card",
+                "url": {
+                  "uri": "/product/dkp-40000072/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000072.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 260000000,
+                    "rrp_price": 260000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "پردازنده گرافیکی",
+                        "values": [
+                          "GeForce RTX 4060"
+                        ]
+                      },
+                      {
+                        "title": "توان مصرفی",
+                        "values": [
+                          "115 وات"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
+            }
+          ]
+        }
       }
     ]
   }

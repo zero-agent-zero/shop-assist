@@ -198,26 +198,64 @@ func (c *Client) storeEntry(key string, entry cacheEntry) {
 	c.cache[key] = entry
 }
 
+// Digikala's endpoints. The old /v1/search/ and /v2/product/{id}/ were
+// retired in November 2026.
+const (
+	searchPath  = "/discovery/api/v2/search"
+	productPath = "/product/v1/products/"
+)
+
+// searchBody is the search response: products sit in "product" widgets
+// inside a "vertical_product_listing" widget, among widgets of other types.
+type searchBody struct {
+	Data struct {
+		Widgets []struct {
+			Type string `json:"type"`
+			Data struct {
+				Widgets []struct {
+					Type string          `json:"type"`
+					Data json.RawMessage `json:"data"`
+				} `json:"widgets"`
+			} `json:"data"`
+		} `json:"widgets"`
+	} `json:"data"`
+}
+
+// items returns the listed products in order, skipping other widgets and any
+// product that does not decode.
+func (b searchBody) items() []item {
+	var out []item
+	for _, w := range b.Data.Widgets {
+		if w.Type != "vertical_product_listing" {
+			continue
+		}
+		for _, iw := range w.Data.Widgets {
+			var it item
+			if iw.Type != "product" || json.Unmarshal(iw.Data, &it) != nil {
+				continue
+			}
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // Search returns up to 12 products matching query.
 func (c *Client) Search(ctx context.Context, query string) ([]pricing.Product, error) {
 	key := "s:" + query
 	if ps, ok := c.cached(key); ok {
 		return ps, nil
 	}
-	var body struct {
-		Data struct {
-			Products []item `json:"products"`
-		} `json:"data"`
-	}
+	var body searchBody
 	q := url.Values{"q": {query}, "page": {"1"}}
-	if err := c.get(ctx, "/v1/search/?"+q.Encode(), &body); err != nil {
+	if err := c.get(ctx, searchPath+"?"+q.Encode(), &body); err != nil {
 		if errors.Is(err, pricing.ErrNotFound) {
 			return nil, fmt.Errorf("%w: search endpoint missing", pricing.ErrUnavailable)
 		}
 		return nil, err
 	}
 	out := []pricing.Product{}
-	for _, it := range body.Data.Products {
+	for _, it := range body.items() {
 		if it.ID <= 0 {
 			continue
 		}
@@ -244,7 +282,7 @@ func (c *Client) fetchProduct(ctx context.Context, id int64) (pricing.Product, p
 			Product item `json:"product"`
 		} `json:"data"`
 	}
-	if err := c.get(ctx, "/v2/product/"+strconv.FormatInt(id, 10)+"/", &body); err != nil {
+	if err := c.get(ctx, productPath+strconv.FormatInt(id, 10)+"/", &body); err != nil {
 		return pricing.Product{}, pricing.ProductSpecs{}, err
 	}
 	it := body.Data.Product

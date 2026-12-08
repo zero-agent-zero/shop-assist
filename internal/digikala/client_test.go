@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -82,10 +83,11 @@ func TestSearchMapsProductsAndConvertsRials(t *testing.T) {
 
 func TestSearchSendsQueryAndCaches(t *testing.T) {
 	var n atomic.Int32
-	var got string
+	var got, path string
 	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		n.Add(1)
 		got = r.URL.Query().Get("q")
+		path = r.URL.Path
 		serve(fixture(t, "search.json"))(w, r)
 	}, Options{})
 	for i := 0; i < 2; i++ {
@@ -96,6 +98,9 @@ func TestSearchSendsQueryAndCaches(t *testing.T) {
 	if got != "ryzen 5 7600" {
 		t.Errorf("q = %q", got)
 	}
+	if path != "/discovery/api/v2/search" {
+		t.Errorf("path = %q", path)
+	}
 	if n.Load() != 1 {
 		t.Errorf("requests = %d, want 1", n.Load())
 	}
@@ -103,14 +108,14 @@ func TestSearchSendsQueryAndCaches(t *testing.T) {
 
 func TestSearchLimitsResults(t *testing.T) {
 	var sb strings.Builder
-	sb.WriteString(`{"data":{"products":[`)
+	sb.WriteString(`{"data":{"widgets":[{"type":"vertical_product_listing","data":{"widgets":[`)
 	for i := 1; i <= 20; i++ {
 		if i > 1 {
 			sb.WriteString(",")
 		}
-		sb.WriteString(`{"id":` + string(rune('0'+i%10)) + `,"title_en":"x","status":"marketable"}`)
+		sb.WriteString(`{"type":"product","data":{"id":` + strconv.Itoa(i) + `,"title_en":"x","status":"marketable"}}`)
 	}
-	sb.WriteString(`]}}`)
+	sb.WriteString(`]}}]}}`)
 	c, _ := newClient(t, serve([]byte(sb.String())), Options{})
 	ps, err := c.Search(context.Background(), "x")
 	if err != nil {

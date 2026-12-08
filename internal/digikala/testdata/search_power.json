@@ -1,76 +1,90 @@
 {
   "status": 200,
   "data": {
-    "products": [
+    "widgets": [
       {
-        "id": 40000081,
-        "title_fa": "پاور کامپیوتر سیسونیک مدل Focus GX-650",
-        "title_en": "Seasonic Focus GX-650 Power Supply",
-        "url": {
-          "uri": "/product/dkp-40000081/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000081.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 45000000,
-            "rrp_price": 45000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "توان خروجی",
-                "values": [
-                  "650 وات"
+        "type": "vertical_product_listing",
+        "data": {
+          "total_hits": 2,
+          "widgets": [
+            {
+              "type": "product",
+              "data": {
+                "id": 40000081,
+                "title_fa": "پاور کامپیوتر سیسونیک مدل Focus GX-650",
+                "title_en": "Seasonic Focus GX-650 Power Supply",
+                "url": {
+                  "uri": "/product/dkp-40000081/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000081.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 45000000,
+                    "rrp_price": 45000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "توان خروجی",
+                        "values": [
+                          "650 وات"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
-      },
-      {
-        "id": 40000082,
-        "title_fa": "پاور کامپیوتر کورسیر مدل RM750e",
-        "title_en": "Corsair RM750e Power Supply",
-        "url": {
-          "uri": "/product/dkp-40000082/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000082.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 55000000,
-            "rrp_price": 55000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "توان خروجی",
-                "values": [
-                  "750 وات"
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000082,
+                "title_fa": "پاور کامپیوتر کورسیر مدل RM750e",
+                "title_en": "Corsair RM750e Power Supply",
+                "url": {
+                  "uri": "/product/dkp-40000082/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000082.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 55000000,
+                    "rrp_price": 55000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "توان خروجی",
+                        "values": [
+                          "750 وات"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
+            }
+          ]
+        }
       }
     ]
   }

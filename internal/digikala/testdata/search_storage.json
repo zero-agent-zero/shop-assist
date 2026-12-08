@@ -1,111 +1,128 @@
 {
   "status": 200,
   "data": {
-    "products": [
+    "widgets": [
       {
-        "id": 40000061,
-        "title_fa": "اس اس دی سامسونگ مدل 980 ظرفیت 1 ترابایت",
-        "title_en": "Samsung 980 1TB NVMe SSD",
-        "url": {
-          "uri": "/product/dkp-40000061/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000061.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 40000000,
-            "rrp_price": 40000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "ظرفیت",
-                "values": [
-                  "1 ترابایت"
+        "type": "vertical_product_listing",
+        "data": {
+          "total_hits": 3,
+          "widgets": [
+            {
+              "type": "product",
+              "data": {
+                "id": 40000061,
+                "title_fa": "اس اس دی سامسونگ مدل 980 ظرفیت 1 ترابایت",
+                "title_en": "Samsung 980 1TB NVMe SSD",
+                "url": {
+                  "uri": "/product/dkp-40000061/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000061.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 40000000,
+                    "rrp_price": 40000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "1 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
-      },
-      {
-        "id": 40000062,
-        "title_fa": "اس اس دی وسترن دیجیتال مدل Black SN770 ظرفیت 1 ترابایت",
-        "title_en": "WD Black SN770 1TB NVMe SSD",
-        "url": {
-          "uri": "/product/dkp-40000062/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000062.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 50000000,
-            "rrp_price": 50000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "ظرفیت",
-                "values": [
-                  "1 ترابایت"
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000062,
+                "title_fa": "اس اس دی وسترن دیجیتال مدل Black SN770 ظرفیت 1 ترابایت",
+                "title_en": "WD Black SN770 1TB NVMe SSD",
+                "url": {
+                  "uri": "/product/dkp-40000062/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000062.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 50000000,
+                    "rrp_price": 50000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "1 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
-      },
-      {
-        "id": 40000063,
-        "title_fa": "اس اس دی کروشیال مدل T500 ظرفیت 1 ترابایت",
-        "title_en": "Crucial T500 1TB NVMe SSD",
-        "url": {
-          "uri": "/product/dkp-40000063/"
-        },
-        "status": "marketable",
-        "images": {
-          "main": {
-            "url": [
-              "https://dkstatics-public.digikala.com/digikala-products/40000063.jpg"
-            ]
-          }
-        },
-        "default_variant": {
-          "price": {
-            "selling_price": 65000000,
-            "rrp_price": 65000000
-          }
-        },
-        "specifications": [
-          {
-            "title": "مشخصات فنی",
-            "attributes": [
-              {
-                "title": "ظرفیت",
-                "values": [
-                  "1 ترابایت"
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000063,
+                "title_fa": "اس اس دی کروشیال مدل T500 ظرفیت 1 ترابایت",
+                "title_en": "Crucial T500 1TB NVMe SSD",
+                "url": {
+                  "uri": "/product/dkp-40000063/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000063.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 65000000,
+                    "rrp_price": 65000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "1 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
                 ]
               }
-            ]
-          }
-        ]
+            }
+          ]
+        }
       }
     ]
   }

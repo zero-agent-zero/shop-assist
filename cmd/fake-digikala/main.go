@@ -6,7 +6,7 @@
 //
 // A search whose query names a part category the interview searches for (see
 // searchWords) returns search_<category>.json; every other search returns
-// search.json. /v2/product/{id}/ returns the product*.json fixture with that
+// search.json. /product/v1/products/{id}/ returns the product*.json fixture with that
 // id, or a product from a search_<category>.json fixture, 404 for unknown ids
 // and 500 for id 999, so failures can be tested.
 //
@@ -108,10 +108,10 @@ func main() {
 	f.pages = *pages
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/search/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /discovery/api/v2/search", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, f.searchFor(r.URL.Query().Get("q")))
 	})
-	mux.HandleFunc("GET /v2/product/{id}/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /product/v1/products/{id}/", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		switch {
 		case err != nil:
@@ -193,14 +193,29 @@ func load(dir string) (*fixtures, error) {
 		}
 		var fixture struct {
 			Data struct {
-				Products []json.RawMessage `json:"products"`
+				Widgets []struct {
+					Data struct {
+						Widgets []struct {
+							Type string          `json:"type"`
+							Data json.RawMessage `json:"data"`
+						} `json:"widgets"`
+					} `json:"data"`
+				} `json:"widgets"`
 			} `json:"data"`
 		}
 		if err := json.Unmarshal(body, &fixture); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
 		f.searches[category] = body
-		for _, raw := range fixture.Data.Products {
+		var listed []json.RawMessage
+		for _, w := range fixture.Data.Widgets {
+			for _, iw := range w.Data.Widgets {
+				if iw.Type == "product" {
+					listed = append(listed, iw.Data)
+				}
+			}
+		}
+		for _, raw := range listed {
 			var p struct {
 				ID      int64  `json:"id"`
 				TitleEn string `json:"title_en"`
