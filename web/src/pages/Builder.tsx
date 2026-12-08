@@ -4,16 +4,17 @@ import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import {
   api, categories, categoryFields, errorCode, isUnauthenticated, quoteFailed, ruleCategories,
-  type Account, type Category, type Part, type Preset, type Review, type SignedQuote, type Specs, type Suggestion,
+  type Account, type Category, type Part, type Preset, type Review, type SignedQuote, type Specs, type Suggestion, type SuggestResult,
 } from '../lib/api'
 import {
   amountValue, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, readDraft, rememberDraft,
-  fromDigikalaProduct, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withSpecNote, withSpecRead,
+  fromDigikalaProduct, fromSuggestion, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withSpecNote, withSpecRead,
   type Draft, type DraftPart,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
 import { PartStep, type AiActions, type DigikalaActions } from './builder/PartStep'
 import { ReviewStep } from './builder/ReviewStep'
+import { Interview } from './builder/Interview'
 import { StartScreen } from './builder/StartScreen'
 import { Summary } from './builder/Summary'
 import { SignInForm } from './SignIn'
@@ -41,6 +42,8 @@ export function Builder() {
   const [catalog, setCatalog] = useState<Part[]>()
   const [digikalaEnabled, setDigikalaEnabled] = useState(false)
   const [aiSpecs, setAiSpecs] = useState(false)
+  const [interviewEnabled, setInterviewEnabled] = useState(false)
+  const [interviewing, setInterviewing] = useState(false)
   /** Categories whose spec read is running; each has its controller in specReads. */
   const [reading, setReading] = useState<Category[]>([])
   const specReads = useRef<Partial<Record<Category, AbortController>>>({})
@@ -87,6 +90,7 @@ export function Builder() {
     ]).then(([parts, ready, current, saved, features]) => {
       setDigikalaEnabled(features.digikala)
       setAiSpecs(features.digikala && features.aiSpecs)
+      setInterviewEnabled(features.interview)
       setCatalog(parts)
       setPresets(ready)
       setAccount(current)
@@ -368,6 +372,17 @@ export function Builder() {
     goTo(reviewIndex)
   }
 
+  async function useInterview(result: SuggestResult) {
+    stopAllReads()
+    // A part learned since the page loaded is missing from the catalog: reload it first.
+    if (result.selections.some(selection => selection.catalogId && !catalog?.some(part => part.id === selection.catalogId))) {
+      try { setCatalog(await api.catalog()) } catch { /* the draft keeps the selection; the catalog reloads with the page */ }
+    }
+    edit(current => fromSuggestion(result, current))
+    setStarted(true)
+    goTo(reviewIndex)
+  }
+
   function clearBuild() {
     stopAllReads()
     edit(current => ({ ...current, parts: {} }))
@@ -508,8 +523,12 @@ export function Builder() {
       <div className="skeleton" style={{ blockSize: 320 }} />
     </section>
   }
+  if (!started && interviewing) {
+    return <Interview catalog={catalog} onUse={useInterview} onCancel={() => setInterviewing(false)} />
+  }
   if (!started) {
-    return <StartScreen presets={presets} catalog={catalog} onEmpty={startEmpty} onPreset={applyPreset} />
+    return <StartScreen presets={presets} catalog={catalog} interview={interviewEnabled}
+      onEmpty={startEmpty} onInterview={() => setInterviewing(true)} onPreset={applyPreset} />
   }
 
   const parts = resolvedParts(draft, catalog)

@@ -471,6 +471,7 @@
     "budgetNeeded": "Tell us your budget in tomans so we can suggest a build.",
     "busy": "Help me choose is busy right now. Try again later.",
     "rateLimited": "You've used all your tries for now. Wait a while, then try again.",
+    "inStock": "In stock",
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes."
   },
   "errors": {

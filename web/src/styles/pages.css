@@ -533,3 +533,33 @@ label .ai-mark { margin-inline-start: 4px; }
 .ai-legend { color: var(--muted); font-size: var(--text-xs); }
 .spec-note { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .spec-note .icon { flex: none; margin-block-start: 3px; }
+
+/* ---------- Help me choose ---------- */
+.interview { display: grid; gap: var(--s4); }
+.interview-chat { display: grid; gap: var(--s3); padding: var(--s4); }
+.interview-log { display: grid; gap: var(--s2); max-block-size: 50vh; overflow-y: auto; align-content: start; }
+.interview-message { max-inline-size: 85%; padding: var(--s2) var(--s3); border-radius: var(--radius); overflow-wrap: anywhere; background: var(--surface-2); justify-self: start; }
+.interview-message[data-role='visitor'] { justify-self: end; background: var(--primary-soft); color: var(--ink); }
+.interview-form { display: flex; gap: var(--s2); }
+.interview-form input { flex: 1; min-inline-size: 0; }
+.interview-suggest-now { justify-self: end; }
+.interview-progress { display: grid; gap: var(--s2); list-style: none; padding: 0; margin: 0; color: var(--muted); }
+.interview-progress li { display: flex; align-items: center; gap: var(--s2); }
+.interview-progress li.now { color: var(--ink); font-weight: 650; }
+.interview-progress li.done { color: var(--ok); }
+.interview-pending { inline-size: 16px; block-size: 16px; border: 2px solid var(--line); border-radius: 50%; }
+.interview-result { display: grid; gap: var(--s4); padding: var(--s4); }
+.interview-result-title { font-size: var(--text-lg); overflow-wrap: anywhere; }
+.interview-parts { display: grid; gap: var(--s3); list-style: none; padding: 0; margin: 0; }
+.interview-part { display: grid; gap: var(--s2); padding-block-end: var(--s3); border-block-end: 1px solid var(--line); min-inline-size: 0; }
+.interview-part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); }
+.interview-part-category { color: var(--muted); font-size: var(--text-sm); }
+.interview-part-name { overflow-wrap: anywhere; }
+.interview-part-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.interview-why { color: var(--ink-soft); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.interview-why span { font-weight: 650; }
+.interview-alternatives { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.interview-alternatives .field-hint { flex-basis: 100%; }
+.interview-alternative { max-inline-size: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.interview-short, .interview-checks { justify-self: start; }
+.interview-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }

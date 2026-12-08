@@ -35,10 +35,12 @@ export function PresetCard({ preset, catalog, action }: { preset: Preset; catalo
 }
 
 /** The first decision in the builder, on its own screen: empty case or a ready build. */
-export function StartScreen({ presets, catalog, onEmpty, onPreset }: {
+export function StartScreen({ presets, catalog, interview, onEmpty, onInterview, onPreset }: {
   presets: Preset[]
   catalog: Part[]
+  interview: boolean
   onEmpty: () => void
+  onInterview: () => void
   onPreset: (preset: Preset) => void
 }) {
   const { t } = useI18n()
@@ -57,6 +59,15 @@ export function StartScreen({ presets, catalog, onEmpty, onPreset }: {
       </span>
       <Icon name="arrow" />
     </button>
+
+    {interview && <button type="button" className="start-empty card" data-testid="interview-start" onClick={onInterview}>
+      <span className="start-empty-icon"><span aria-hidden="true">✨</span></span>
+      <span className="start-empty-text">
+        <strong>{t('interview.startTitle')}</strong>
+        <span>{t('interview.startBody')}</span>
+      </span>
+      <Icon name="arrow" />
+    </button>}
 
     {presets.length > 0 && <>
       <h2 className="start-subtitle">{t('builder.startPreset')}</h2>

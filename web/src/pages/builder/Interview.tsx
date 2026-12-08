@@ -1,0 +1,219 @@
+import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../../components/Icon'
+import { useI18n } from '../../i18n'
+import {
+  api, errorCode, type Alternative, type Category, type Needs, type Part, type Selection, type SuggestResult, type Turn,
+} from '../../lib/api'
+import { withAlternative } from '../../lib/draft'
+
+type Message = { role: Turn['role']; text: string; /** Part of the transcript the server sees. */ sent: boolean }
+
+const maxAsks = 3
+const progressKeys = ['interview.progressNeeds', 'interview.progressPrices', 'interview.progressPick', 'interview.progressCheck'] as const
+const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'interview.unavailable'> = {
+  ai_busy: 'interview.busy', rate_limited: 'interview.rateLimited',
+}
+
+/** Consecutive visitor messages become one turn, so the server always sees alternating roles. */
+function transcript(messages: Message[]): Turn[] {
+  const turns: Turn[] = []
+  for (const message of messages) {
+    if (!message.sent) continue
+    const last = turns[turns.length - 1]
+    if (last && last.role === message.role) last.text += '\n' + message.text
+    else turns.push({ role: message.role, text: message.text })
+  }
+  return turns
+}
+
+function priceOf(selection: Selection) {
+  return selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans
+}
+
+/** The "Help me choose" chat and its suggested build. */
+export function Interview({ catalog, onUse, onCancel }: {
+  catalog: Part[]
+  onUse: (result: SuggestResult) => void
+  onCancel: () => void
+}) {
+  const { t, locale, formatToman, formatNumber } = useI18n()
+  const [messages, setMessages] = useState<Message[]>(() => [{ role: 'assistant', text: t('interview.opening'), sent: false }])
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState(-1)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState<SuggestResult>()
+  const controller = useRef<AbortController | undefined>(undefined)
+  const log = useRef<HTMLDivElement>(null)
+
+  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [messages, busy])
+  // The server answers a suggest once, so the progress list advances on a timer and holds on the last step.
+  useEffect(() => {
+    if (step < 0 || step >= progressKeys.length - 1) return
+    const timer = window.setTimeout(() => setStep(value => Math.min(value + 1, progressKeys.length - 1)), 4000)
+    return () => window.clearTimeout(timer)
+  }, [step])
+
+  const asks = messages.filter(message => message.sent && message.role === 'assistant').length
+  const hasVisitor = messages.some(message => message.role === 'visitor')
+
+  function fail(code: string, all: Message[]) {
+    if (code === 'budget_needed') {
+      setMessages([...all, { role: 'assistant', text: t('interview.budgetNeeded'), sent: false }])
+      return
+    }
+    setError(t(errorKeys[code] ?? 'interview.unavailable'))
+  }
+
+  async function suggest(needs: Needs, all: Message[], signal: AbortSignal) {
+    setStep(0)
+    try {
+      setResult(await api.interviewSuggest(needs, locale, signal))
+    } catch (failure) {
+      if (signal.aborted) return
+      fail(errorCode(failure), all)
+    } finally {
+      if (!signal.aborted) { setStep(-1); setBusy(false) }
+    }
+  }
+
+  async function send(forceSuggest: boolean) {
+    const value = text.trim()
+    if (busy || (!value && !forceSuggest)) return
+    const all = value ? [...messages, { role: 'visitor' as const, text: value, sent: true }] : messages
+    setMessages(all)
+    setText('')
+    setError('')
+    setBusy(true)
+    controller.current?.abort()
+    const next = new AbortController()
+    controller.current = next
+    try {
+      const answer = await api.interviewChat(transcript(all), locale, forceSuggest || asks >= maxAsks, next.signal)
+      if (next.signal.aborted) return
+      if (answer.needs) {
+        await suggest(answer.needs, all, next.signal)
+        return
+      }
+      if (answer.ask) setMessages([...all, { role: 'assistant', text: answer.ask, sent: true }])
+      setBusy(false)
+    } catch (failure) {
+      if (next.signal.aborted) return
+      fail(errorCode(failure), all)
+      setBusy(false)
+    }
+  }
+
+  function restart() {
+    controller.current?.abort()
+    setMessages([{ role: 'assistant', text: t('interview.opening'), sent: false }])
+    setText('')
+    setError('')
+    setResult(undefined)
+    setBusy(false)
+    setStep(-1)
+  }
+
+  function swap(category: Category, index: number) {
+    if (!result) return
+    const options = result.alternatives[category] ?? []
+    const chosen = options[index]
+    const current = result.selections.find(selection => selection.category === category)
+    if (!chosen || !current) return
+    // The pick that was swapped out stays on offer, priced against the new pick.
+    const swapped: Alternative[] = options.map((option, at) => at === index
+      ? { selection: current, deltaTomans: -chosen.deltaTomans }
+      : { ...option, deltaTomans: option.deltaTomans - chosen.deltaTomans })
+    const next = withAlternative(result, category, chosen)
+    setResult({ ...next, alternatives: { ...next.alternatives, [category]: swapped } })
+  }
+
+  function nameOf(selection: Selection) {
+    const part = catalog.find(item => item.id === selection.catalogId)
+    if (part) return `${part.manufacturer} ${part.model}`
+    return selection.customName || selection.digikala?.title || '—'
+  }
+
+  function delta(amount: number) {
+    return t('interview.delta', { amount: `${amount < 0 ? '−' : '+'}${formatToman(Math.abs(amount))}` })
+  }
+
+  if (result) {
+    return <section className="container page interview" aria-labelledby="interview-title">
+      <div className="interview-result card" data-testid="interview-result">
+        <h1 id="interview-title" className="interview-result-title">
+          {t('interview.resultTitle', { total: formatToman(result.totalTomans), budget: formatToman(result.budgetTomans) })}
+        </h1>
+        <ul className="interview-parts">
+          {result.selections.map(selection => {
+            const price = priceOf(selection)
+            const options = result.alternatives[selection.category] ?? []
+            const why = result.why[selection.category]
+            return <li key={selection.category} className="interview-part" data-testid={`interview-part-${selection.category}`}>
+              <div className="interview-part-head">
+                <span className="interview-part-category">{t(`categories.${selection.category}.name`)}</span>
+                <strong className="interview-part-name"><bdi>{nameOf(selection)}</bdi></strong>
+                {selection.aiFields?.length ? <span className="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span> : null}
+              </div>
+              <div className="interview-part-meta">
+                {price !== null && price !== undefined ? <span className="money">{formatToman(price)}</span> : <span className="muted">{t('builder.price.unavailable')}</span>}
+                {selection.digikala && (selection.digikala.inStock
+                  ? <span className="pill ok">{t('interview.inStock')}</span>
+                  : <span className="pill warn">{t('builder.price.outOfStock')}</span>)}
+              </div>
+              {why && <p className="interview-why" data-testid="interview-why"><span>{t('interview.why')}: </span>{why}</p>}
+              {options.length > 0 && <div className="interview-alternatives">
+                <span className="field-hint">{t('interview.alternatives')}</span>
+                {options.map((option, index) => <button key={index} type="button" className="button secondary interview-alternative"
+                  data-testid="interview-alternative" onClick={() => swap(selection.category, index)}>
+                  <bdi>{nameOf(option.selection)}</bdi> <small>{delta(option.deltaTomans)}</small>
+                </button>)}
+              </div>}
+            </li>
+          })}
+        </ul>
+        {result.shortTomans > 0 && <p className="pill warn interview-short" data-testid="interview-short">
+          {t('interview.short', { amount: formatNumber(result.shortTomans) })}
+        </p>}
+        {result.passing
+          ? <p className="pill ok interview-checks"><Icon name="check" size="sm" />{t('landing.presetChecks')}</p>
+          : <p className="pill bad interview-checks" role="alert">{t('interview.failed')}</p>}
+        <div className="interview-actions">
+          <button type="button" className="button primary" data-testid="interview-use" onClick={() => onUse(result)}>{t('interview.use')}</button>
+          <button type="button" className="button secondary" data-testid="interview-restart" onClick={restart}>{t('interview.restart')}</button>
+        </div>
+      </div>
+    </section>
+  }
+
+  return <section className="container page interview" aria-labelledby="interview-title">
+    <header className="start-head">
+      <button type="button" className="button ghost" onClick={onCancel}><Icon name="back" size="sm" />{t('common.back')}</button>
+      <h1 id="interview-title">{t('interview.startTitle')}</h1>
+    </header>
+    <div className="interview-chat card">
+      <div className="interview-log" ref={log} role="log" aria-live="polite">
+        {messages.map((message, index) => <p key={index} className="interview-message" data-testid="interview-message" data-role={message.role}>
+          {message.text}
+        </p>)}
+      </div>
+      {step >= 0 && <ol className="interview-progress" data-testid="interview-progress">
+        {progressKeys.map((key, index) => <li key={key} className={index < step ? 'done' : index === step ? 'now' : undefined}>
+          {index < step ? <Icon name="check" size="sm" /> : index === step ? <span className="spinner" aria-hidden="true" /> : <span className="interview-pending" aria-hidden="true" />}
+          {t(key)}
+        </li>)}
+      </ol>}
+      {error && <p className="field-error" role="alert" data-testid="interview-error">{error}</p>}
+      <form className="interview-form" onSubmit={event => { event.preventDefault(); void send(false) }}>
+        <input data-testid="interview-input" value={text} onChange={event => setText(event.target.value)} disabled={busy}
+          placeholder={t('interview.placeholder')} aria-label={t('interview.placeholder')} maxLength={600} />
+        <button type="submit" className="button primary" data-testid="interview-send" disabled={busy || !text.trim()}>{t('interview.send')}</button>
+      </form>
+      <button type="button" className="button secondary interview-suggest-now" data-testid="interview-suggest-now"
+        disabled={busy || !hasVisitor} onClick={() => void send(true)}>{t('interview.suggestNow')}</button>
+    </div>
+  </section>
+}
