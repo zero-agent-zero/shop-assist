@@ -86,7 +86,8 @@ func TestParseChat(t *testing.T) {
 	}
 	bad := map[string]bool{
 		`{"ask":"q"}`:                           true,
-		"no json":                               false,
+		"no json":                               true,
+		"{broken":                               false,
 		`{"ask":""}`:                            false,
 		`{"foo":1}`:                             false,
 		`{"needs":{"budgetTomans":"60000000"}}`: true,
@@ -100,6 +101,15 @@ func TestParseChat(t *testing.T) {
 	}
 	if _, err := ParseChat(`{"ask":"`+strings.Repeat("x", 301)+`"}`, false); err == nil {
 		t.Error("long ask accepted")
+	}
+	// The model sometimes asks as bare text instead of JSON.
+	if r, err := ParseChat(" رزولوشن مانیتور را 1080p می‌خواهید یا 1440p؟\n", false); err != nil || r.Ask != "رزولوشن مانیتور را 1080p می‌خواهید یا 1440p؟" {
+		t.Errorf("bare ask: %+v %v", r, err)
+	}
+	for _, in := range []string{"   ", strings.Repeat("x", 301)} {
+		if _, err := ParseChat(in, false); err == nil {
+			t.Errorf("bare ask %q accepted", in)
+		}
 	}
 }
 

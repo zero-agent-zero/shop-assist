@@ -102,7 +102,7 @@ func TestChatOutOfRangeBudgetAsksAgain(t *testing.T) {
 }
 
 func TestChatUnusableReply(t *testing.T) {
-	mux, chat, _ := interviewFixture(`nonsense`, 500)
+	mux, chat, _ := interviewFixture(`{"foo":1}`, 500)
 	expectError(t, priceCall(mux, "POST", chatPath, oneTurn, ""), 502, "unavailable")
 	chat.reply, chat.err = "", errors.New("boom")
 	expectError(t, priceCall(mux, "POST", chatPath, oneTurn, ""), 502, "unavailable")

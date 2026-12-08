@@ -114,6 +114,12 @@ func ChatPrompt(turns []Turn, locale string, final bool) []llm.Message {
 func ParseChat(reply string, final bool) (ChatReply, error) {
 	obj, ok := specread.FirstObject(reply)
 	if !ok {
+		// The model sometimes asks its question as bare text instead of
+		// {"ask": ...}. Take it as the question, unless the list is due or
+		// the text looks like broken JSON.
+		if !final && !strings.ContainsAny(reply, "{}") {
+			return askReply(reply)
+		}
 		return ChatReply{}, errors.New("no JSON object in reply")
 	}
 	if raw, has := obj["needs"]; has && string(raw) != "null" {
@@ -134,6 +140,10 @@ func ParseChat(reply string, final bool) (ChatReply, error) {
 	if err := json.Unmarshal(obj["ask"], &ask); err != nil {
 		return ChatReply{}, errors.New("reply has neither ask nor needs")
 	}
+	return askReply(ask)
+}
+
+func askReply(ask string) (ChatReply, error) {
 	ask = strings.TrimSpace(ask)
 	if n := utf8.RuneCountInString(ask); n < 1 || n > maxAssistantRune {
 		return ChatReply{}, errors.New("ask must be 1-300 characters")
