@@ -94,6 +94,13 @@ func TestChatBudgetNeeded(t *testing.T) {
 	expectError(t, priceCall(mux, "POST", chatPath, body, ""), 422, "budget_needed")
 }
 
+func TestChatOutOfRangeBudgetAsksAgain(t *testing.T) {
+	reply := `{"needs":{"budgetTomans":500,"summary":"x","needsGraphics":true,"parts":{}}}`
+	mux, _, _ := interviewFixture(reply, 500)
+	body := strings.Replace(oneTurn, `"suggestNow":false`, `"suggestNow":true`, 1)
+	expectError(t, priceCall(mux, "POST", chatPath, body, ""), 422, "budget_needed")
+}
+
 func TestChatUnusableReply(t *testing.T) {
 	mux, chat, _ := interviewFixture(`nonsense`, 500)
 	expectError(t, priceCall(mux, "POST", chatPath, oneTurn, ""), 502, "unavailable")

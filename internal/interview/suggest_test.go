@@ -751,3 +751,27 @@ func TestAlternativeNeedsEveryField(t *testing.T) {
 		t.Fatalf("result %+v", res.Alternatives)
 	}
 }
+
+// failSecondPick fails the retry pick as the relay would on an outage.
+type failSecondPick struct{ *scriptedChat }
+
+func (f failSecondPick) Chat(ctx context.Context, msgs []llm.Message) (string, error) {
+	if step, _, _ := strings.Cut(msgs[0].Content, "\n"); step == "Step: pick" && f.count(step) >= 1 {
+		return "", errors.New("relay down")
+	}
+	return f.scriptedChat.Chat(ctx, msgs)
+}
+
+func TestRetryFailureKeepsFirstAttempt(t *testing.T) {
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "cpu", "c:cpu-5600"), nil)}
+	s := r.suggester()
+	s.o.Chat = failSecondPick{r.chat}
+	res, err := s.Suggest(context.Background(), needsFor(t, 60_000_000, true), "en", r.allow)
+	if err != nil {
+		t.Fatalf("err %v", err)
+	}
+	if res.Passing || !slices.Equal(res.Failures, []string{builder.RuleCPUSocket}) {
+		t.Fatalf("result %+v", res)
+	}
+}

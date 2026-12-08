@@ -2,7 +2,6 @@ package interview
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"strings"
 	"unicode"
@@ -62,11 +61,9 @@ func truncateRunes(s string, limit int) string {
 
 // Normalize validates the budget and fills in and cleans the parts.
 func (n Needs) Normalize() (Needs, error) {
-	switch {
-	case n.BudgetTomans == 0:
+	// A missing or out-of-range budget both mean the budget must be asked again.
+	if n.BudgetTomans < minBudgetTomans || n.BudgetTomans > builder.MaxPriceTomans {
 		return Needs{}, ErrBudgetNeeded
-	case n.BudgetTomans < minBudgetTomans || n.BudgetTomans > builder.MaxPriceTomans:
-		return Needs{}, fmt.Errorf("budget must be between %d and %d tomans", minBudgetTomans, int64(builder.MaxPriceTomans))
 	}
 	out := Needs{
 		BudgetTomans:  n.BudgetTomans,

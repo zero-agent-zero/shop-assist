@@ -3,6 +3,7 @@ package httpapp
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"time"
 
@@ -92,6 +93,7 @@ func (a *interviewAPI) chatTurn(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	reply, err := a.chat.Chat(ctx, interview.ChatPrompt(input.Turns, input.Locale, final))
 	if err != nil {
+		log.Printf("interview chat: %v", err)
 		apiError(w, http.StatusBadGateway, "unavailable")
 		return
 	}
@@ -102,6 +104,7 @@ func (a *interviewAPI) chatTurn(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusUnprocessableEntity, "budget_needed")
 		return
 	default:
+		log.Printf("interview chat: %v", err)
 		apiError(w, http.StatusBadGateway, "unavailable")
 		return
 	}
@@ -136,7 +139,7 @@ func (a *interviewAPI) suggestBuild(w http.ResponseWriter, r *http.Request) {
 	needs, err := input.Needs.Normalize()
 	switch {
 	case err == nil:
-	case errors.Is(err, interview.ErrBudgetNeeded):
+	case errors.Is(err, interview.ErrBudgetNeeded) && input.Needs.BudgetTomans == 0:
 		apiError(w, http.StatusUnprocessableEntity, "budget_needed")
 		return
 	default:
@@ -154,6 +157,7 @@ func (a *interviewAPI) suggestBuild(w http.ResponseWriter, r *http.Request) {
 		limited(w, "ai_busy", "3600")
 		return
 	default:
+		log.Printf("interview suggest: %v", err)
 		apiError(w, http.StatusBadGateway, "unavailable")
 		return
 	}

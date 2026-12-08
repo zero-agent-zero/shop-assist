@@ -142,8 +142,17 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	var first *attempt
 	for try := 0; try < 2; try++ {
 		reply, err := s.chat(ctx, calls, r.pickMessages(first))
-		if try == 1 && err != nil && !errors.Is(err, ErrRateLimited) {
-			// The first attempt may still be usable.
+		var a *attempt
+		if err == nil {
+			a, err = r.evaluate(ctx, reply)
+		}
+		if err != nil && try == 1 && first != nil && first.invalid == "" {
+			// The retry could not finish (quota, outage), but the first
+			// attempt is complete and still usable.
+			log.Printf("interview: retry pick: %v", err)
+			break
+		}
+		if err != nil && try == 1 && !errors.Is(err, ErrRateLimited) {
 			log.Printf("interview: retry pick: %v", err)
 			break
 		}
@@ -151,10 +160,6 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 			if errors.Is(err, errCapped) {
 				err = ErrUnavailable
 			}
-			return Result{}, err
-		}
-		a, err := r.evaluate(ctx, reply)
-		if err != nil {
 			return Result{}, err
 		}
 		attempts = append(attempts, a)

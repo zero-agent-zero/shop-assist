@@ -107,7 +107,7 @@ func TestNormalizeNeeds(t *testing.T) {
 	if _, err := (Needs{}).Normalize(); !errors.Is(err, ErrBudgetNeeded) {
 		t.Fatalf("zero budget: %v", err)
 	}
-	if _, err := (Needs{BudgetTomans: 1_000_000_000_000_000}).Normalize(); err == nil || errors.Is(err, ErrBudgetNeeded) {
+	if _, err := (Needs{BudgetTomans: 1_000_000_000_000_000}).Normalize(); !errors.Is(err, ErrBudgetNeeded) {
 		t.Fatalf("huge budget: %v", err)
 	}
 	n, err := Needs{BudgetTomans: 50_000_000, NeedsGraphics: true, Parts: map[builder.Category]PartNeed{
