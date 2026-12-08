@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"shop-assist/internal/aiquota"
 	"shop-assist/internal/auth"
 	"shop-assist/internal/config"
 	"shop-assist/internal/digikala"
@@ -113,7 +114,7 @@ func run() error {
 	httpapp.RegisterAuth(api, service, cfg.PublicOrigin, cfg.SecureCookies)
 	httpapp.RegisterBuilds(api, db, service, signer, cfg.PublicOrigin, cfg.SecureCookies)
 	httpapp.RegisterPrices(api, source, signer, cfg.PublicOrigin)
-	httpapp.RegisterSpecs(api, specSource, reader, signer, cfg.PublicOrigin, cfg.AIDailyLimit)
+	httpapp.RegisterSpecs(api, specSource, reader, signer, cfg.PublicOrigin, aiquota.NewDaily(cfg.AIDailyLimit, time.Now))
 	httpapp.RegisterFeatures(api, httpapp.Features{Digikala: source != nil, AISpecs: reader != nil})
 	var handler http.Handler = httpapp.NewRouter(assets, api, db.Ready)
 	if cfg.MCPHTTP {

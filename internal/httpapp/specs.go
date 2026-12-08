@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"shop-assist/internal/aiquota"
 	"shop-assist/internal/builder"
 	"shop-assist/internal/pricing"
 	"shop-assist/internal/specread"
@@ -18,13 +19,13 @@ type specs struct {
 	signer  pricing.Signer
 	general *limiter
 	hourly  *limiter
-	daily   *limiter
+	daily   *aiquota.Daily
 }
 
 // RegisterSpecs serves POST /api/specs/digikala. A nil source or reader means
-// AI reading is off: the endpoint answers 503 ai_disabled. dailyLimit caps
-// uncached reads for the whole server per 24 hours; each IP gets 10 an hour.
-func RegisterSpecs(mux *http.ServeMux, source pricing.SpecSource, reader *specread.Reader, signer pricing.Signer, origin string, dailyLimit int) {
+// AI reading is off: the endpoint answers 503 ai_disabled. daily is the
+// server-wide AI budget shared with other features; each IP gets 10 an hour.
+func RegisterSpecs(mux *http.ServeMux, source pricing.SpecSource, reader *specread.Reader, signer pricing.Signer, origin string, daily *aiquota.Daily) {
 	s := &specs{
 		accounts: &accounts{origin: origin, clientIP: directClient},
 		source:   source,
@@ -32,7 +33,7 @@ func RegisterSpecs(mux *http.ServeMux, source pricing.SpecSource, reader *specre
 		signer:   signer,
 		general:  newLimiter(60, time.Minute),
 		hourly:   newLimiter(10, time.Hour),
-		daily:    newLimiter(dailyLimit, 24*time.Hour),
+		daily:    daily,
 	}
 	mux.HandleFunc("POST /api/specs/digikala", s.mutation(s.read))
 }
@@ -100,7 +101,7 @@ func (s *specs) allowRead(ip string) bool {
 	if !s.hourly.allow(ip) {
 		return false
 	}
-	if !s.daily.allow("all") {
+	if !s.daily.Allow() {
 		s.hourly.refund(ip)
 		return false
 	}

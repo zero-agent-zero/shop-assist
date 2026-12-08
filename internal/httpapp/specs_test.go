@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"shop-assist/internal/aiquota"
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
@@ -71,7 +72,7 @@ func specsFixture(dailyLimit int) (*http.ServeMux, *fakeSpecSource, *fakeChatter
 	chat := &fakeChatter{reply: `{"socket":"AM5","powerWatts":88}`}
 	reader := specread.NewReader(specread.Options{Chat: chat, Store: &memSpecStore{rows: map[string]specread.Cached{}}, Model: "m"})
 	mux := http.NewServeMux()
-	RegisterSpecs(mux, source, reader, testSigner, testOrigin, dailyLimit)
+	RegisterSpecs(mux, source, reader, testSigner, testOrigin, aiquota.NewDaily(dailyLimit, time.Now))
 	return mux, source, chat
 }
 
@@ -123,7 +124,7 @@ func TestSpecsRejectsBadInput(t *testing.T) {
 
 func TestSpecsDisabled(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterSpecs(mux, nil, nil, testSigner, testOrigin, 500)
+	RegisterSpecs(mux, nil, nil, testSigner, testOrigin, aiquota.NewDaily(500, time.Now))
 	RegisterFeatures(mux, Features{Digikala: true})
 	expectError(t, priceCall(mux, "POST", specsPath, specBody(7, "cpu"), ""), 503, "ai_disabled")
 	w := priceCall(mux, "GET", "/api/features", "", "")
@@ -162,7 +163,7 @@ func TestSpecsRateLimits(t *testing.T) {
 }
 
 func TestSpecsDailyDenialDoesNotChargeHourly(t *testing.T) {
-	s := &specs{hourly: newLimiter(10, time.Hour), daily: newLimiter(1, 24*time.Hour)}
+	s := &specs{hourly: newLimiter(10, time.Hour), daily: aiquota.NewDaily(1, time.Now)}
 	if !s.allowRead("10.0.0.1") {
 		t.Fatal("first read denied")
 	}
