@@ -47,6 +47,8 @@ export function Interview({ catalog, onUse, onCancel }: {
   const [error, setError] = useState('')
   const [result, setResult] = useState<SuggestResult>()
   const [using, setUsing] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const swaps = useRef(0)
   const pending = useRef<Needs | undefined>(undefined)
   const input = useRef<HTMLInputElement>(null)
   const controller = useRef<AbortController | undefined>(undefined)
@@ -141,6 +143,8 @@ export function Interview({ catalog, onUse, onCancel }: {
     setText('')
     setError('')
     setResult(undefined)
+    swaps.current++
+    setChecking(false)
     pending.current = undefined
     setBusy(false)
     setStep(-1)
@@ -153,8 +157,8 @@ export function Interview({ catalog, onUse, onCancel }: {
     try { await onUse(value) } catch { setError(t('interview.unavailable')); setUsing(false) }
   }
 
-  function swap(category: Category, index: number) {
-    if (!result) return
+  async function swap(category: Category, index: number) {
+    if (!result || checking) return
     const options = result.alternatives[category] ?? []
     const chosen = options[index]
     const current = result.selections.find(selection => selection.category === category)
@@ -164,7 +168,25 @@ export function Interview({ catalog, onUse, onCancel }: {
       ? { selection: current, deltaTomans: -chosen.deltaTomans }
       : { ...option, deltaTomans: option.deltaTomans - chosen.deltaTomans })
     const next = withAlternative(result, category, chosen)
-    setResult({ ...next, alternatives: { ...next.alternatives, [category]: swapped } })
+    // The server checked each alternative alone; the combination of swaps is checked again before it is shown.
+    const id = ++swaps.current
+    setChecking(true)
+    setError('')
+    try {
+      const review = await api.review(next.selections)
+      if (id !== swaps.current) return
+      const rules = review.checks.filter(check => check.status === 'mismatch').map(check => check.rule as string)
+      const kept = (result.failures ?? []).filter(failure => failure === 'display_output')
+      const failures = [...rules, ...kept, ...(next.failures ?? []).filter(failure => failure === 'budget')]
+      setResult({
+        ...next, review, failures: failures.length ? failures : undefined, passing: failures.length === 0,
+        alternatives: { ...next.alternatives, [category]: swapped },
+      })
+    } catch {
+      if (id === swaps.current) setError(t('interview.unavailable'))
+    } finally {
+      if (id === swaps.current) setChecking(false)
+    }
   }
 
   function nameOf(selection: Selection) {
@@ -204,7 +226,7 @@ export function Interview({ catalog, onUse, onCancel }: {
               {options.length > 0 && <div className="interview-alternatives">
                 <span className="field-hint">{t('interview.alternatives')}</span>
                 {options.map((option, index) => <button key={index} type="button" className="button secondary interview-alternative"
-                  data-testid="interview-alternative" onClick={() => swap(selection.category, index)}>
+                  data-testid="interview-alternative" disabled={checking} onClick={() => void swap(selection.category, index)}>
                   <bdi>{nameOf(option.selection)}</bdi> <small>{delta(option.deltaTomans)}</small>
                 </button>)}
               </div>}
@@ -219,7 +241,7 @@ export function Interview({ catalog, onUse, onCancel }: {
           ? <p className="pill ok interview-checks"><Icon name="check" size="sm" />{t('landing.presetChecks')}</p>
           : <p className="pill bad interview-checks" role="alert">{t('interview.failed')}</p>}
         <div className="interview-actions">
-          <button type="button" className="button primary" data-testid="interview-use" disabled={using} onClick={() => void use(result)}>{t('interview.use')}</button>
+          <button type="button" className="button primary" data-testid="interview-use" disabled={using || checking} onClick={() => void use(result)}>{t('interview.use')}</button>
           <button type="button" className="button secondary" data-testid="interview-restart" onClick={restart}>{t('interview.restart')}</button>
         </div>
       </div>
