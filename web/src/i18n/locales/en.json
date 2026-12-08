@@ -449,6 +449,30 @@
     "body": "The address may be mistyped. Everything starts from the builder.",
     "cta": "Go home"
   },
+  "interview": {
+    "startTitle": "Help me choose",
+    "startBody": "Tell us what you'll use the PC for and your budget. We'll ask a couple of questions, then suggest a build with real Digikala prices.",
+    "opening": "What will you use the PC for, and what's your budget?",
+    "placeholder": "Type your answer",
+    "send": "Send",
+    "suggestNow": "Suggest a build now",
+    "progressNeeds": "Understanding what you need…",
+    "progressPrices": "Looking up prices on Digikala…",
+    "progressPick": "Picking the parts…",
+    "progressCheck": "Checking that everything fits together…",
+    "resultTitle": "A build for {{budget}} — total {{total}}",
+    "why": "Why this part",
+    "alternatives": "Other options",
+    "delta": "{{amount}} compared with the pick",
+    "short": "This needs about {{amount}} more tomans",
+    "failed": "We couldn't fully meet compatibility for this build. Review the checks before you use it.",
+    "use": "Use this build",
+    "restart": "Start over",
+    "budgetNeeded": "Tell us your budget in tomans so we can suggest a build.",
+    "busy": "Help me choose is busy right now. Try again later.",
+    "rateLimited": "You've used all your tries for now. Wait a while, then try again.",
+    "unavailable": "We couldn't put a build together right now. Try again in a few minutes."
+  },
   "errors": {
     "invalid_phone": "Enter an Iranian mobile number, like 0912 123 4567.",
     "invalid_code": "That code is wrong or expired. Check it, or ask for a new one.",
@@ -469,7 +493,10 @@
     "digikala_unavailable": "Digikala is unavailable. Try again or enter the price manually.",
     "digikala_disabled": "Digikala prices are turned off right now. Enter the price manually.",
     "ai_disabled": "Reading specs with AI is turned off right now. Enter the specs yourself.",
-    "ai_unavailable": "Couldn't read the specs right now. Enter them yourself or try again."
+    "ai_unavailable": "Couldn't read the specs right now. Enter them yourself or try again.",
+    "budget_needed": "Tell us your budget in tomans so we can suggest a build.",
+    "ai_busy": "Help me choose is busy right now. Try again later.",
+    "unavailable": "We couldn't put a build together right now. Try again in a few minutes."
   },
   "theme": {
     "light": "Light",

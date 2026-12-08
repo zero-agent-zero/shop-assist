@@ -83,7 +83,7 @@ export function Builder() {
       }),
       initialId ? api.build(initialId, controller.signal) : Promise.resolve(null),
       // Without the feature flag the builder still works: manual prices only.
-      api.features(controller.signal).catch(() => ({ digikala: false, aiSpecs: false })),
+      api.features(controller.signal).catch(() => ({ digikala: false, aiSpecs: false, interview: false })),
     ]).then(([parts, ready, current, saved, features]) => {
       setDigikalaEnabled(features.digikala)
       setAiSpecs(features.digikala && features.aiSpecs)

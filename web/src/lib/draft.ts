@@ -1,4 +1,4 @@
-import { categories, type Category, type Part, type Preset, type PriceSource, type Selection, type SignedQuote, type SpecField, type SpecRead, type Specs } from './api'
+import { categories, type Alternative, type Category, type Part, type Preset, type PriceSource, type Selection, type SignedQuote, type SpecField, type SpecRead, type Specs, type SuggestResult } from './api'
 
 /** One part slot as the builder edits it. Prices stay strings while typing. */
 export type SpecNote = 'failed' | 'limited' | 'mismatch' | 'manual'
@@ -107,6 +107,23 @@ export function fromSelections(name: string, budget: number | null, selections: 
     }
   }
   return { name, budget: budget === null || budget === undefined ? '' : String(budget), parts }
+}
+
+/** A suggested build as a draft: keeps the current name, takes the suggestion's budget. */
+export function fromSuggestion(result: SuggestResult, current: Draft): Draft {
+  return fromSelections(current.name, result.budgetTomans, result.selections)
+}
+
+function selectionPrice(selection: Selection) {
+  return (selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans) ?? 0
+}
+
+/** Swaps in an alternative for its category and re-adds the total from the selections' prices. The review is left as it was. */
+export function withAlternative(result: SuggestResult, category: Category, alt: Alternative): SuggestResult {
+  const selections = result.selections.some(selection => selection.category === category)
+    ? result.selections.map(selection => selection.category === category ? alt.selection : selection)
+    : [...result.selections, alt.selection]
+  return { ...result, selections, totalTomans: selections.reduce((sum, selection) => sum + selectionPrice(selection), 0) }
 }
 
 /** Uses a Digikala product as the part's price. The price field stays empty: the server reads it from the token. */
