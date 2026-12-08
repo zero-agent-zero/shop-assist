@@ -453,3 +453,35 @@ func TestVerifyPageWithoutURLIsUnavailable(t *testing.T) {
 		t.Fatalf("tool result = %q", got)
 	}
 }
+
+func cpuCandidateWithoutIGPU() Candidate {
+	return Candidate{ProductID: 5, Category: builder.CPU, Title: "Ryzen 5 7600",
+		Specs: builder.Specs{Socket: "AM5", PowerWatts: 65}}
+}
+
+func TestPromptNamesFieldsMissingFromTheReading(t *testing.T) {
+	c := cpuCandidateWithoutIGPU()
+	if got := userPrompt(c); !strings.Contains(got, "integratedGraphics: (not in the Digikala reading)") ||
+		strings.Contains(got, "socket: (not in") || strings.Contains(got, "powerWatts: (not in") {
+		t.Fatalf("user prompt = %q", got)
+	}
+	if got := systemPrompt(c); !strings.Contains(got, "lacks the field") || !strings.Contains(got, "confirmed only when the page states the same value") {
+		t.Fatalf("system prompt = %q", got)
+	}
+}
+
+func TestVerifyLearnsIntegratedGraphicsTheReadingLacked(t *testing.T) {
+	final := `{"identity":"confirmed","manufacturer":"AMD","model":"Ryzen 5 7600","sourceUrl":"` + msiURL + `","fields":{"socket":{"status":"confirmed"},"powerWatts":{"status":"confirmed"},"integratedGraphics":{"status":"different","value":true}}}`
+	chat := &fakeChat{replies: []llm.Reply{
+		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "fetch_spec_page", Arguments: `{"url":"` + msiURL + `"}`}}},
+		{Content: final},
+	}}
+	pages := &fakePages{page: specsource.Page{URL: msiURL, Title: "7600", Text: "AM5 65W Radeon Graphics"}}
+	part, ok, err := NewVerifier(chat, pages).Verify(context.Background(), cpuCandidateWithoutIGPU(), always)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if part.Specs.IntegratedGraphics == nil || !*part.Specs.IntegratedGraphics {
+		t.Fatalf("part = %+v", part)
+	}
+}

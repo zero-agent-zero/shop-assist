@@ -85,7 +85,7 @@ func systemPrompt(c Candidate) string {
 	if len(fields) == 0 {
 		b.WriteString("- fields: leave it empty for this category.\n")
 	} else {
-		b.WriteString("- fields: one entry for each of these fields. status confirmed when the page states the same value as the Digikala reading, different when the page states another value (put it in value, shaped like the field), not_found when the page does not say. Fields:\n")
+		b.WriteString("- fields: one entry for each of these fields. status confirmed only when the page states the same value as the Digikala reading; different when the page states another value, and also when the Digikala reading lacks the field (or shows it empty) and the page states it (put the page's value in value, shaped like the field); not_found when the page does not say. Fields:\n")
 		for _, f := range fields {
 			guide := specread.FieldGuide(c.Category, f)
 			if f == fieldIntegratedGraphics {
@@ -100,7 +100,15 @@ func systemPrompt(c Candidate) string {
 
 func userPrompt(c Candidate) string {
 	specs, _ := json.Marshal(builder.KnownSpecs(c.Category, c.Specs))
-	return fmt.Sprintf("Digikala title: %s\nDigikala reading of the specs: %s", c.Title, specs)
+	prompt := fmt.Sprintf("Digikala title: %s\nDigikala reading of the specs: %s", c.Title, specs)
+	var have map[string]json.RawMessage
+	_ = json.Unmarshal(specs, &have)
+	for _, f := range RequiredFields(c.Category) {
+		if v, ok := have[f]; !ok || string(v) == "null" || string(v) == `""` || string(v) == "[]" {
+			prompt += fmt.Sprintf("\n%s: (not in the Digikala reading)", f)
+		}
+	}
+	return prompt
 }
 
 // Verify runs the verification conversation. It returns a part only when
