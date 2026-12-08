@@ -561,5 +561,5 @@ label .ai-mark { margin-inline-start: 4px; }
 .interview-alternatives { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .interview-alternatives .field-hint { flex-basis: 100%; }
 .interview-alternative { max-inline-size: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
-.interview-short, .interview-checks { justify-self: start; }
+.interview-short, .interview-checks { justify-self: start; max-inline-size: 100%; white-space: normal; border-radius: var(--radius); }
 .interview-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
