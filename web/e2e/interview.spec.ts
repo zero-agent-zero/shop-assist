@@ -63,6 +63,21 @@ test('interview shows on the start screen and asks a follow-up', async ({ page }
   await fitsViewport(page)
 })
 
+test('the landing button leads to the start screen and the builder can open the interview', async ({ page }) => {
+  await page.goto('/pc')
+  await page.getByRole('link', { name: t.landing.heroCta }).first().click()
+  await expect(page.getByTestId('interview-start')).toBeVisible()
+
+  // Inside the builder, with the start screen behind, the interview still opens and Back returns.
+  await page.goto('/builder?start=1')
+  await expect(page.getByText(t.categories.case.prompt)).toBeVisible()
+  await page.getByTestId('interview-open').click()
+  await expect(page.getByRole('heading', { name: t.interview.startTitle })).toBeVisible()
+  await fitsViewport(page)
+  await page.getByRole('button', { name: t.common.back }).click()
+  await expect(page.getByText(t.categories.case.prompt)).toBeVisible()
+})
+
 test('interview suggests a priced build, swaps an alternative and opens it in the builder', async ({ page }) => {
   await openInterview(page)
   await say(page, 'یک کامپیوتر برای بازی')

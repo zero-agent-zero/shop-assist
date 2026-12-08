@@ -69,7 +69,7 @@ export function Profile() {
         {account && <p className="muted account-line"><Icon name="user" size="sm" />{t('profile.signedInAs', { phone: '⁦' + account.phone + '⁩' })}</p>}
       </div>
       {account && <div className="actions">
-        <Link className="button primary" href="/builder?start=1"><Icon name="plus" size="sm" />{t('profile.newBuild')}</Link>
+        <Link className="button primary" href="/builder"><Icon name="plus" size="sm" />{t('profile.newBuild')}</Link>
         <button type="button" className="button ghost" onClick={logout} disabled={Boolean(busy)}><Icon name="logout" size="sm" />{t('profile.signOut')}</button>
       </div>}
     </div>
@@ -95,7 +95,7 @@ export function Profile() {
       <span className="empty-icon"><Icon name="folder" size="lg" /></span>
       <h2>{t('profile.emptyTitle')}</h2>
       <p>{t('profile.emptyBody')}</p>
-      <Link className="button primary" href="/builder?start=1">{t('profile.emptyCta')}</Link>
+      <Link className="button primary" href="/builder">{t('profile.emptyCta')}</Link>
     </div>}
 
     {account && builds.length > 0 && <ul className="build-grid">

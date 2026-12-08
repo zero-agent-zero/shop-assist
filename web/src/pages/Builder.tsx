@@ -379,6 +379,7 @@ export function Builder() {
       setCatalog(await api.catalog())
     }
     edit(current => fromSuggestion(result, current))
+    setInterviewing(false)
     setStarted(true)
     goTo(reviewIndex)
   }
@@ -523,7 +524,7 @@ export function Builder() {
       <div className="skeleton" style={{ blockSize: 320 }} />
     </section>
   }
-  if (!started && interviewing) {
+  if (interviewing) {
     return <Interview catalog={catalog} onUse={useInterview} onCancel={() => setInterviewing(false)} />
   }
   if (!started) {
@@ -564,6 +565,10 @@ export function Builder() {
         <span className="num">{t('summary.progress', { count: installedCount, total: categories.length })}</span>
         <span className="progress-track"><i style={{ inlineSize: (installedCount / categories.length) * 100 + '%' }} /></span>
       </div>
+      {interviewEnabled && <button type="button" className="text-button quiet" data-testid="interview-open"
+        onClick={() => { setConfirmClear(false); setInterviewing(true) }}>
+        <span aria-hidden="true">✨</span>{t('interview.startTitle')}
+      </button>}
       {installedCount > 0 && (confirmClear
         ? <div className="inline-confirm" role="group" aria-label={t('builder.clearConfirm')}>
           <span>{t('builder.clearConfirm')}</span>

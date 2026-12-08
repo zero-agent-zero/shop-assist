@@ -87,7 +87,7 @@ export function PcLanding() {
           <h1>{t('landing.heroTitle')}</h1>
           <p className="lede">{t('landing.heroBody')}</p>
           <div className="actions">
-            <Link className="button primary large" href="/builder?start=1">{t('landing.heroCta')}<Icon name="arrow" /></Link>
+            <Link className="button primary large" href="/builder">{t('landing.heroCta')}<Icon name="arrow" /></Link>
             <Link className="button secondary large" href="/pc#presets">{t('landing.heroSecondary')}</Link>
           </div>
           <ul className="trust-list">
@@ -158,7 +158,7 @@ export function PcLanding() {
         <div className="section-head">
           <h2 id="checks-title" className="section-title">{t('landing.checksTitle')}</h2>
           <p>{t('landing.checksBody')}</p>
-          <Link className="button secondary" href="/builder?start=1">{t('landing.heroCta')}<Icon name="arrow" size="sm" /></Link>
+          <Link className="button secondary" href="/builder">{t('landing.heroCta')}<Icon name="arrow" size="sm" /></Link>
         </div>
         <ul className="rule-list">
           {rules.map(rule => <li key={rule} className="card">
@@ -190,7 +190,7 @@ export function PcLanding() {
         <div className="final-card">
           <h2>{t('landing.finalTitle')}</h2>
           <p>{t('landing.finalBody')}</p>
-          <Link className="button primary large" href="/builder?start=1">{t('landing.heroCta')}<Icon name="arrow" /></Link>
+          <Link className="button primary large" href="/builder">{t('landing.heroCta')}<Icon name="arrow" /></Link>
         </div>
       </div>
     </section>
