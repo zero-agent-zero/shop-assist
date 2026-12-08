@@ -50,8 +50,16 @@ func TestChatEndpoint(t *testing.T) {
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"ask":"Which games?"}` {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
-	five := `{"turns":[{"role":"visitor","text":"a"},{"role":"assistant","text":"b"},{"role":"visitor","text":"c"},{"role":"assistant","text":"d"},{"role":"visitor","text":"e"},{"role":"assistant","text":"f"},{"role":"visitor","text":"g"},{"role":"assistant","text":"h"},{"role":"visitor","text":"i"}],"locale":"en"}`
-	expectError(t, priceCall(mux, "POST", chatPath, five, "10.0.0.1:1"), 400, "invalid_request")
+	for name, body := range map[string]string{
+		"too many turns": `{"turns":[{"role":"visitor","text":"a"},{"role":"assistant","text":"b"},{"role":"visitor","text":"c"},{"role":"assistant","text":"d"},{"role":"visitor","text":"e"},{"role":"assistant","text":"f"},{"role":"visitor","text":"g"},{"role":"assistant","text":"h"}],"locale":"en"}`,
+		"wrong order":    `{"turns":[{"role":"assistant","text":"a"}],"locale":"en"}`,
+		"too long":       `{"turns":[{"role":"visitor","text":"` + strings.Repeat("x", 601) + `"}],"locale":"en"}`,
+	} {
+		w := priceCall(mux, "POST", chatPath, body, "10.0.0.1:1")
+		if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid_request") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
 	expectError(t, priceCall(mux, "POST", chatPath, strings.Replace(oneTurn, `"en"`, `"de"`, 1), "10.0.0.1:1"), 400, "invalid_request")
 	if chat.calls != 1 {
 		t.Fatalf("invalid bodies reached the AI: %d calls", chat.calls)

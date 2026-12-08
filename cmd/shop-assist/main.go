@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -106,7 +105,7 @@ func run() error {
 				Hosts:            cfg.SpecSourceHosts,
 				WikipediaBaseURL: cfg.WikipediaBaseURL,
 				ProxyURL:         cfg.SpecSourcesProxyURL,
-				AllowHTTP:        cfg.Staging && (len(cfg.SpecSourceHosts) > 0 || strings.HasPrefix(cfg.WikipediaBaseURL, "http://")),
+				AllowHTTP:        cfg.Staging && (len(cfg.SpecSourceHosts) > 0 || cfg.WikipediaHTTP),
 				UserAgent:        "shop-assist/1.0 (+" + cfg.PublicOrigin + ")",
 			})
 			if err != nil {
@@ -151,7 +150,8 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 	case err := <-errs:
 		return err
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// A suggestion may run for 45-50 s; give it time to finish.
+		shutdown, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 		defer cancel()
 		return server.Shutdown(shutdown)
 	}

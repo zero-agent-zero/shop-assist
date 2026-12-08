@@ -148,6 +148,11 @@ func TestSpecSourceHostsOnlyInStaging(t *testing.T) {
 	if err == nil || err.Error() != "SPEC_SOURCE_HOSTS is only allowed in staging" {
 		t.Fatalf("production: %v", err)
 	}
+	for _, bad := range []string{"https://a.test", "a.test:8080", "http://a.test/x", "a.test/x", "http://a.test:80", " , ,"} {
+		if _, err := specSourceEnv(map[string]string{"SPEC_SOURCE_HOSTS": bad}); err == nil {
+			t.Errorf("hosts accepted %q", bad)
+		}
+	}
 	if _, err := specSourceEnv(map[string]string{"SPEC_SOURCES_PROXY_URL": "10.0.0.1:3128"}); err == nil {
 		t.Fatal("accepted a bad proxy")
 	}
@@ -161,8 +166,8 @@ func TestWikipediaBaseURLRules(t *testing.T) {
 	if err != nil || cfg.WikipediaBaseURL != "https://en.wikipedia.org" {
 		t.Fatalf("default: %+v, %v", cfg, err)
 	}
-	cfg, err = specSourceEnv(map[string]string{"WIKIPEDIA_BASE_URL": "http://127.0.0.1:9000/"})
-	if err != nil || cfg.WikipediaBaseURL != "http://127.0.0.1:9000" {
+	cfg, err = specSourceEnv(map[string]string{"WIKIPEDIA_BASE_URL": "HTTP://127.0.0.1:9000/"})
+	if err != nil || cfg.WikipediaBaseURL != "http://127.0.0.1:9000" || !cfg.WikipediaHTTP {
 		t.Fatalf("staging http: %+v, %v", cfg, err)
 	}
 	prod := map[string]string{"APP_ENV": "production", "EXPOSE_OTP": "false"}
