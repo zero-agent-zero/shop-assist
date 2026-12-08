@@ -376,7 +376,7 @@ export function Builder() {
     stopAllReads()
     // A part learned since the page loaded is missing from the catalog: reload it first.
     if (result.selections.some(selection => selection.catalogId && !catalog?.some(part => part.id === selection.catalogId))) {
-      try { setCatalog(await api.catalog()) } catch { /* the draft keeps the selection; the catalog reloads with the page */ }
+      setCatalog(await api.catalog())
     }
     edit(current => fromSuggestion(result, current))
     setStarted(true)
