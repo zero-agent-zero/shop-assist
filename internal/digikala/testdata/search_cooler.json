@@ -1,0 +1,81 @@
+{
+  "status": 200,
+  "data": {
+    "products": [
+      {
+        "id": 40000041,
+        "title_fa": "خنک کننده پردازنده دیپ کول مدل AK400",
+        "title_en": "DeepCool AK400 CPU Cooler",
+        "url": {
+          "uri": "/product/dkp-40000041/"
+        },
+        "status": "marketable",
+        "images": {
+          "main": {
+            "url": [
+              "https://dkstatics-public.digikala.com/digikala-products/40000041.jpg"
+            ]
+          }
+        },
+        "default_variant": {
+          "price": {
+            "selling_price": 20000000,
+            "rrp_price": 20000000
+          }
+        },
+        "specifications": [
+          {
+            "title": "مشخصات فنی",
+            "attributes": [
+              {
+                "title": "سوکت های پشتیبانی شده",
+                "values": [
+                  "AM5",
+                  "AM4",
+                  "LGA1700"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 40000042,
+        "title_fa": "خنک کننده پردازنده نوکتوا مدل NH-U12S",
+        "title_en": "Noctua NH-U12S CPU Cooler",
+        "url": {
+          "uri": "/product/dkp-40000042/"
+        },
+        "status": "marketable",
+        "images": {
+          "main": {
+            "url": [
+              "https://dkstatics-public.digikala.com/digikala-products/40000042.jpg"
+            ]
+          }
+        },
+        "default_variant": {
+          "price": {
+            "selling_price": 40000000,
+            "rrp_price": 40000000
+          }
+        },
+        "specifications": [
+          {
+            "title": "مشخصات فنی",
+            "attributes": [
+              {
+                "title": "سوکت های پشتیبانی شده",
+                "values": [
+                  "AM5",
+                  "AM4",
+                  "LGA1700"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

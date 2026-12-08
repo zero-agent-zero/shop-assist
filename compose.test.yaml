@@ -50,9 +50,10 @@ services:
     command: ["sh", "-c", "npm ci --no-audit --no-fund && npm run build"]
 
   # Serves Digikala's search and product endpoints from the client's fixtures
-  # (internal/digikala/testdata) and fakes the OpenAI-compatible relay used for
-  # AI spec reading (key test-only-key). Product 999 answers 500. Stdlib only
-  # and never built into the runtime image.
+  # (internal/digikala/testdata), fake manufacturer pages and Wikipedia, and
+  # fakes the OpenAI-compatible relay used for AI spec reading, the interview
+  # and learning (key test-only-key). Product 999 answers 500. Stdlib only and
+  # never built into the runtime image.
   fake-digikala:
     image: golang:1.26
     working_dir: /src
@@ -86,6 +87,8 @@ services:
       OPENAI_BASE_URL: http://fake-digikala:8081/openai/v1
       OPENAI_API_KEY: test-only-key
       OPENAI_MODEL: fake-model
+      SPEC_SOURCE_HOSTS: fake-digikala
+      WIKIPEDIA_BASE_URL: http://fake-digikala:8081
     command: ["migrate"]
     depends_on:
       db:

@@ -1,0 +1,81 @@
+{
+  "status": 200,
+  "data": {
+    "products": [
+      {
+        "id": 40000011,
+        "title_fa": "کیس گیمینگ لیان لی مدل Lancool 216",
+        "title_en": "Lian Li Lancool 216 Case",
+        "url": {
+          "uri": "/product/dkp-40000011/"
+        },
+        "status": "marketable",
+        "images": {
+          "main": {
+            "url": [
+              "https://dkstatics-public.digikala.com/digikala-products/40000011.jpg"
+            ]
+          }
+        },
+        "default_variant": {
+          "price": {
+            "selling_price": 35000000,
+            "rrp_price": 35000000
+          }
+        },
+        "specifications": [
+          {
+            "title": "مشخصات فنی",
+            "attributes": [
+              {
+                "title": "پشتیبانی از مادربرد",
+                "values": [
+                  "ATX",
+                  "Micro-ATX",
+                  "Mini-ITX"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 40000012,
+        "title_fa": "کیس فرکتال دیزاین مدل Pop Air",
+        "title_en": "Fractal Design Pop Air Case",
+        "url": {
+          "uri": "/product/dkp-40000012/"
+        },
+        "status": "marketable",
+        "images": {
+          "main": {
+            "url": [
+              "https://dkstatics-public.digikala.com/digikala-products/40000012.jpg"
+            ]
+          }
+        },
+        "default_variant": {
+          "price": {
+            "selling_price": 42000000,
+            "rrp_price": 42000000
+          }
+        },
+        "specifications": [
+          {
+            "title": "مشخصات فنی",
+            "attributes": [
+              {
+                "title": "پشتیبانی از مادربرد",
+                "values": [
+                  "ATX",
+                  "Micro-ATX",
+                  "Mini-ITX"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
