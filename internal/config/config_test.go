@@ -120,3 +120,59 @@ func TestAISettings(t *testing.T) {
 		}
 	}
 }
+
+func specSourceEnv(extra map[string]string) (Config, error) {
+	env := map[string]string{
+		"APP_ENV":       "staging",
+		"PUBLIC_ORIGIN": "https://shop.example",
+		"DATABASE_URL":  "postgres://db/example",
+		"OTP_SECRET":    strings.Repeat("x", 32),
+		"EXPOSE_OTP":    "true",
+	}
+	for key, value := range extra {
+		env[key] = value
+	}
+	return Read(func(key string) string { return env[key] }, true)
+}
+
+func TestSpecSourceHostsOnlyInStaging(t *testing.T) {
+	cfg, err := specSourceEnv(map[string]string{"SPEC_SOURCE_HOSTS": "a.test, b.test"})
+	if err != nil || len(cfg.SpecSourceHosts) != 2 || cfg.SpecSourceHosts[1] != "b.test" {
+		t.Fatalf("staging: %+v, %v", cfg, err)
+	}
+	cfg, err = specSourceEnv(nil)
+	if err != nil || cfg.SpecSourceHosts != nil || cfg.SpecSourcesProxyURL != "" {
+		t.Fatalf("defaults: %+v, %v", cfg, err)
+	}
+	_, err = specSourceEnv(map[string]string{"APP_ENV": "production", "EXPOSE_OTP": "false", "SPEC_SOURCE_HOSTS": "a.test"})
+	if err == nil || err.Error() != "SPEC_SOURCE_HOSTS is only allowed in staging" {
+		t.Fatalf("production: %v", err)
+	}
+	if _, err := specSourceEnv(map[string]string{"SPEC_SOURCES_PROXY_URL": "10.0.0.1:3128"}); err == nil {
+		t.Fatal("accepted a bad proxy")
+	}
+	if cfg, err := specSourceEnv(map[string]string{"SPEC_SOURCES_PROXY_URL": "http://u:p@10.0.0.1:3128"}); err != nil || cfg.SpecSourcesProxyURL == "" {
+		t.Fatalf("proxy: %+v, %v", cfg, err)
+	}
+}
+
+func TestWikipediaBaseURLRules(t *testing.T) {
+	cfg, err := specSourceEnv(nil)
+	if err != nil || cfg.WikipediaBaseURL != "https://en.wikipedia.org" {
+		t.Fatalf("default: %+v, %v", cfg, err)
+	}
+	cfg, err = specSourceEnv(map[string]string{"WIKIPEDIA_BASE_URL": "http://127.0.0.1:9000/"})
+	if err != nil || cfg.WikipediaBaseURL != "http://127.0.0.1:9000" {
+		t.Fatalf("staging http: %+v, %v", cfg, err)
+	}
+	prod := map[string]string{"APP_ENV": "production", "EXPOSE_OTP": "false"}
+	prod["WIKIPEDIA_BASE_URL"] = "http://wiki.example"
+	if _, err := specSourceEnv(prod); err == nil {
+		t.Fatal("production accepted http Wikipedia")
+	}
+	for _, bad := range []string{"not-a-url", "https://en.wikipedia.org/wiki", "https://en.wikipedia.org?x=1", "ftp://x"} {
+		if _, err := specSourceEnv(map[string]string{"WIKIPEDIA_BASE_URL": bad}); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

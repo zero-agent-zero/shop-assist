@@ -27,7 +27,15 @@ type Config struct {
 	OpenAIModel    string
 	OpenAIProxyURL string
 	AIDailyLimit   int
+
+	SpecSourcesProxyURL string
+	WikipediaBaseURL    string
+	SpecSourceHosts     []string // replaces the manufacturer allowlist; staging only
+	Staging             bool
 }
+
+// InterviewEnabled reports whether the AI needs interview is on.
+func (c Config) InterviewEnabled() bool { return c.AISpecsEnabled() }
 
 // AISpecsEnabled reports whether AI spec reading is on.
 func (c Config) AISpecsEnabled() bool { return c.DigikalaEnabled && c.OpenAIAPIKey != "" }
@@ -138,6 +146,34 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 		}
 		cfg.AIDailyLimit = limit
 	}
+	if cfg.SpecSourcesProxyURL = get("SPEC_SOURCES_PROXY_URL"); cfg.SpecSourcesProxyURL != "" {
+		proxy, err := url.Parse(cfg.SpecSourcesProxyURL)
+		if err != nil || proxy.Hostname() == "" || (proxy.Path != "" && proxy.Path != "/") || proxy.RawQuery != "" || strings.Contains(cfg.SpecSourcesProxyURL, "#") || (proxy.Scheme != "http" && proxy.Scheme != "https") {
+			return Config{}, errors.New("SPEC_SOURCES_PROXY_URL must be an HTTP(S) proxy address")
+		}
+	}
+	cfg.WikipediaBaseURL = strings.TrimSuffix(get("WIKIPEDIA_BASE_URL"), "/")
+	if cfg.WikipediaBaseURL == "" {
+		cfg.WikipediaBaseURL = "https://en.wikipedia.org"
+	}
+	wiki, err := url.Parse(cfg.WikipediaBaseURL)
+	if err != nil || wiki.Hostname() == "" || wiki.User != nil || wiki.Path != "" || wiki.ForceQuery || wiki.RawQuery != "" || strings.Contains(cfg.WikipediaBaseURL, "#") || (wiki.Scheme != "https" && wiki.Scheme != "http") {
+		return Config{}, errors.New("WIKIPEDIA_BASE_URL must be an HTTP(S) origin")
+	}
+	if production && wiki.Scheme != "https" {
+		return Config{}, errors.New("WIKIPEDIA_BASE_URL must be HTTPS in production")
+	}
+	if raw := strings.TrimSpace(get("SPEC_SOURCE_HOSTS")); raw != "" {
+		if production {
+			return Config{}, errors.New("SPEC_SOURCE_HOSTS is only allowed in staging")
+		}
+		for _, host := range strings.Split(raw, ",") {
+			if host = strings.TrimSpace(host); host != "" {
+				cfg.SpecSourceHosts = append(cfg.SpecSourceHosts, host)
+			}
+		}
+	}
+	cfg.Staging = !production
 	cfg.SecureCookies = origin.Scheme == "https"
 	return cfg, nil
 }

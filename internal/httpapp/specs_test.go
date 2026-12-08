@@ -128,7 +128,7 @@ func TestSpecsDisabled(t *testing.T) {
 	RegisterFeatures(mux, Features{Digikala: true})
 	expectError(t, priceCall(mux, "POST", specsPath, specBody(7, "cpu"), ""), 503, "ai_disabled")
 	w := priceCall(mux, "GET", "/api/features", "", "")
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"digikala":true,"aiSpecs":false}` {
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"digikala":true,"aiSpecs":false,"interview":false}` {
 		t.Fatalf("features: %d %s", w.Code, w.Body)
 	}
 }

@@ -6,6 +6,8 @@ import "net/http"
 type Features struct {
 	Digikala bool `json:"digikala"`
 	AISpecs  bool `json:"aiSpecs"`
+	// Interview is the AI needs interview.
+	Interview bool `json:"interview"`
 }
 
 // RegisterFeatures serves GET /api/features.
