@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/catalog"
@@ -19,7 +20,8 @@ import (
 
 const (
 	maxPerSource  = 5  // candidates per source (catalog, Digikala) per category
-	maxMatchParts = 12 // unmatched catalog parts searched per suggest
+	maxMatchParts = 12 // Digikala searches for matching per suggest
+	noMatchTTL    = 24 * time.Hour
 	maxTitleRunes = 100
 )
 
@@ -64,7 +66,9 @@ func unavailable(what string, err error) error {
 
 // candidates matches unmatched catalog parts, prices catalog parts and fills
 // thin categories from a Digikala search. Every needed category gets at
-// least one candidate, or the suggestion is unavailable.
+// least one candidate, or the suggestion is unavailable. Candidates are not
+// pre-filtered by known specs: nothing is fixed before the single pick, so
+// compatibility is enforced after it, with one retry.
 func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget) (map[builder.Category][]candidate, error) {
 	parts, err := s.o.Catalog.Catalog(ctx)
 	if err != nil {
@@ -183,15 +187,17 @@ Reply with one JSON object only, no prose: {"matches": {"<partId>": <productId> 
 // Matches are stored and set on parts. Only ids offered for that part count.
 func (s *Suggester) match(ctx context.Context, parts []catalog.Part, needs Needs, calls *aiBudget) error {
 	var items []matchItem
+	searched := 0
 	for _, category := range builder.Categories {
 		if _, ok := needs.Parts[category]; !ok {
 			continue
 		}
 		for i := range parts {
 			part := &parts[i]
-			if part.Category != category || part.DigikalaProductID != 0 || len(items) == maxMatchParts {
+			if part.Category != category || part.DigikalaProductID != 0 || searched == maxMatchParts || s.knownNoMatch(part.ID) {
 				continue
 			}
+			searched++
 			found, err := s.o.Prices.Search(ctx, strings.TrimSpace(part.Manufacturer+" "+part.Model))
 			if err != nil {
 				return unavailable("digikala search", err)
@@ -199,9 +205,11 @@ func (s *Suggester) match(ctx context.Context, parts []catalog.Part, needs Needs
 			if len(found) > maxPerSource {
 				found = found[:maxPerSource]
 			}
-			if len(found) > 0 {
-				items = append(items, matchItem{part, found})
+			if len(found) == 0 {
+				s.rememberNoMatch(part.ID)
+				continue
 			}
+			items = append(items, matchItem{part, found})
 		}
 	}
 	if len(items) == 0 {
@@ -245,8 +253,13 @@ func (s *Suggester) match(ctx context.Context, parts []catalog.Part, needs Needs
 		return nil
 	}
 	for _, item := range items {
+		raw, answered := matches[item.part.ID]
+		if answered && string(raw) == "null" {
+			s.rememberNoMatch(item.part.ID)
+			continue
+		}
 		var id int64
-		if json.Unmarshal(matches[item.part.ID], &id) != nil || id <= 0 ||
+		if json.Unmarshal(raw, &id) != nil || id <= 0 ||
 			!slices.ContainsFunc(item.results, func(p pricing.Product) bool { return p.ID == id }) {
 			continue
 		}
@@ -260,4 +273,24 @@ func (s *Suggester) match(ctx context.Context, parts []catalog.Part, needs Needs
 		}
 	}
 	return nil
+}
+
+// knownNoMatch reports whether a part recently had no Digikala match.
+func (s *Suggester) knownNoMatch(partID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	until, ok := s.noMatch[partID]
+	if ok && !s.o.Now().Before(until) {
+		delete(s.noMatch, partID)
+		return false
+	}
+	return ok
+}
+
+// rememberNoMatch skips matching a part for noMatchTTL: the AI said none of
+// its results is the same product, or the search found nothing.
+func (s *Suggester) rememberNoMatch(partID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noMatch[partID] = s.o.Now().Add(noMatchTTL)
 }

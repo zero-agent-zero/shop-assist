@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"shop-assist/internal/builder"
@@ -93,14 +94,18 @@ func (b *aiBudget) take() bool {
 }
 
 // Suggester turns a shopping list into a checked, priced build.
-type Suggester struct{ o Options }
+type Suggester struct {
+	o       Options
+	mu      sync.Mutex
+	noMatch map[string]time.Time // catalog part id → skip matching until
+}
 
 // NewSuggester builds a Suggester.
 func NewSuggester(o Options) *Suggester {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Suggester{o: o}
+	return &Suggester{o: o, noMatch: map[string]time.Time{}}
 }
 
 // chat makes one AI call through the budget.
@@ -187,7 +192,8 @@ func (r *run) result(a *attempt) Result {
 	}
 	if r.s.o.Learner != nil {
 		for _, sel := range a.selections {
-			if c := a.picks[sel.Category]; c.part == nil {
+			c := a.picks[sel.Category]
+			if read := r.reads[readKey{c.product.ID, c.category}]; c.part == nil && (read.known || len(builder.CategoryFields(c.category)) == 0) {
 				r.s.o.Learner.Learn(specverify.Candidate{
 					ProductID: c.product.ID, Category: sel.Category, Title: c.product.Title, Specs: sel.Specs,
 				})

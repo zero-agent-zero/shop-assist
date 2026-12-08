@@ -72,14 +72,20 @@ func (f *fakeCatalog) MatchCatalogPart(_ context.Context, partID string, product
 		f.matched = map[string]int64{}
 	}
 	f.matched[partID] = productID
+	for i := range f.parts {
+		if f.parts[i].ID == partID {
+			f.parts[i].DigikalaProductID = productID
+		}
+	}
 	return true, nil
 }
 
 type fakePrices struct {
-	products  map[int64]pricing.Product
-	searches  map[string][]pricing.Product
-	searchErr error
-	queries   []string
+	products   map[int64]pricing.Product
+	searches   map[string][]pricing.Product
+	searchErr  error
+	productErr error
+	queries    []string
 }
 
 func (f *fakePrices) Search(_ context.Context, q string) ([]pricing.Product, error) {
@@ -91,6 +97,9 @@ func (f *fakePrices) Search(_ context.Context, q string) ([]pricing.Product, err
 }
 
 func (f *fakePrices) Product(_ context.Context, id int64) (pricing.Product, error) {
+	if f.productErr != nil {
+		return pricing.Product{}, f.productErr
+	}
 	p, ok := f.products[id]
 	if !ok {
 		return pricing.Product{}, pricing.ErrNotFound
@@ -106,6 +115,7 @@ func (f *fakePrices) Specs(_ context.Context, id int64) (pricing.ProductSpecs, e
 // call; others ask allow once.
 type fakeReader struct {
 	results map[int64]specread.Result
+	errs    map[int64]error
 	reads   []int64
 }
 
@@ -121,6 +131,9 @@ func (f *fakeReader) Read(ctx context.Context, id int64, cat builder.Category,
 		return specread.Result{}, specread.ErrRateLimited
 	}
 	f.reads = append(f.reads, id)
+	if err := f.errs[id]; err != nil {
+		return specread.Result{}, err
+	}
 	res, ok := f.results[id]
 	if !ok {
 		return specread.Result{MatchesCategory: true}, nil
@@ -216,7 +229,7 @@ func newRig(parts []fixturePart, unmatched ...string) *rig {
 		chat:    &scriptedChat{replies: map[string][]string{}, errs: map[string]error{}},
 		catalog: &fakeCatalog{},
 		prices:  &fakePrices{products: map[int64]pricing.Product{}, searches: map[string][]pricing.Product{}},
-		reader:  &fakeReader{results: map[int64]specread.Result{}},
+		reader:  &fakeReader{results: map[int64]specread.Result{}, errs: map[int64]error{}},
 		learner: &fakeLearner{},
 		signer:  pricing.NewSigner("test-only-secret"),
 	}
@@ -550,7 +563,10 @@ func TestAICallCap(t *testing.T) {
 		if r.allowed != MaxAICalls || r.chat.count("Step: pick") != 2 {
 			t.Fatalf("%d allow calls, %d picks", r.allowed, r.chat.count("Step: pick"))
 		}
-		if !res.Passing || selectionFor(res, builder.CPU).Digikala.ProductID != 1005 {
+		// The retry's last reads were capped, so it is not usable: the
+		// first attempt comes back with its failure.
+		if res.Passing || !slices.Equal(res.Failures, []string{builder.RuleCPUSocket}) ||
+			selectionFor(res, builder.CPU).Digikala.ProductID != 1004 {
 			t.Fatalf("result %+v", res)
 		}
 	})
@@ -609,7 +625,7 @@ func TestSuggestMapsFailures(t *testing.T) {
 			t.Fatalf("err %v", err)
 		}
 	})
-	t.Run("price error", func(t *testing.T) {
+	t.Run("products not found", func(t *testing.T) {
 		r := newRig(baseParts())
 		r.prices.products = nil // every product lookup: not found
 		r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
@@ -618,4 +634,120 @@ func TestSuggestMapsFailures(t *testing.T) {
 			t.Fatalf("err %v", err)
 		}
 	})
+	t.Run("product error", func(t *testing.T) {
+		r := newRig(baseParts())
+		r.prices.productErr = pricing.ErrUnavailable
+		r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+		_, err := r.run(t, needsFor(t, 60_000_000, true))
+		if !errors.Is(err, ErrUnavailable) || r.chat.count("Step: pick") != 0 {
+			t.Fatalf("err %v", err)
+		}
+	})
+	t.Run("spec read relay down", func(t *testing.T) {
+		parts := slices.DeleteFunc(baseParts(), func(p fixturePart) bool { return p.part.Category == builder.Graphics })
+		r := newRig(parts)
+		needs := needsFor(t, 60_000_000, true)
+		price := int64(16_000_000)
+		r.prices.searches[needs.Parts[builder.Graphics].Query] = []pricing.Product{{ID: 9001, Title: "RTX 4060", PriceTomans: &price, InStock: true}}
+		r.prices.products[9001] = r.prices.searches[needs.Parts[builder.Graphics].Query][0]
+		r.reader.errs[9001] = specread.ErrUnavailable
+		r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "d:9001"), nil)}
+		if _, err := r.run(t, needs); !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("err %v", err)
+		}
+		if len(r.learner.got) != 0 {
+			t.Fatalf("learned %+v", r.learner.got)
+		}
+	})
+}
+
+func TestMatchRemembersNoMatch(t *testing.T) {
+	r := newRig(append(baseParts(), fp("mem-c", builder.Memory, builder.Specs{Memory: "DDR5"}, 3_000_000)), "cpu-7600", "mb-b650", "mem-c")
+	r.prices.searches["Maker cpu-7600"] = []pricing.Product{{ID: 501, Title: "Ryzen 5 7600"}}
+	r.prices.searches["Maker mb-b650"] = []pricing.Product{{ID: 601, Title: "B650"}}
+	price := int64(7_000_000)
+	r.prices.products[601] = pricing.Product{ID: 601, Title: "B650", PriceTomans: &price, InStock: true}
+	r.chat.replies["Step: match"] = []string{`{"matches":{"cpu-7600": null, "mb-b650": 601}}`}
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "cpu", "c:cpu-7500f"), nil)}
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	s := NewSuggester(Options{Chat: r.chat, Catalog: r.catalog, Prices: r.prices, Tables: r.prices, Reader: r.reader,
+		Signer: r.signer, Learner: r.learner, Now: func() time.Time { return now }})
+	needs := needsFor(t, 60_000_000, true)
+	for i := range 2 {
+		if _, err := s.Suggest(context.Background(), needs, "en", r.allow); err != nil {
+			t.Fatalf("suggest %d: %v", i, err)
+		}
+	}
+	// mem-c found nothing; cpu-7600 was answered null; mb-b650 was matched.
+	want := []string{"Maker mb-b650", "Maker cpu-7600", "Maker mem-c"}
+	if !slices.Equal(r.prices.queries, want) || r.chat.count("Step: match") != 1 {
+		t.Fatalf("queries %v, %d match calls", r.prices.queries, r.chat.count("Step: match"))
+	}
+	now = now.Add(25 * time.Hour)
+	if _, err := s.Suggest(context.Background(), needs, "en", r.allow); err != nil {
+		t.Fatal(err)
+	}
+	if r.chat.count("Step: match") != 2 || len(r.prices.queries) != 5 {
+		t.Fatalf("after TTL: queries %v, %d match calls", r.prices.queries, r.chat.count("Step: match"))
+	}
+}
+
+func TestMatchSearchesAtMostTwelve(t *testing.T) {
+	var parts []fixturePart
+	var unmatched []string
+	for i := range 15 {
+		id := fmt.Sprintf("ssd-%02d", i)
+		parts = append(parts, fp(id, builder.Storage, builder.Specs{}, 3_000_000))
+		unmatched = append(unmatched, id)
+	}
+	r := newRig(append(parts, baseParts()...), unmatched...)
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	if _, err := r.run(t, needsFor(t, 60_000_000, true)); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.prices.queries); n != maxMatchParts {
+		t.Fatalf("%d searches: %v", n, r.prices.queries)
+	}
+}
+
+func TestAttemptTieBreak(t *testing.T) {
+	cheap := &attempt{failures: []string{"budget"}, warning: true}
+	cheap.review.TotalTomans = 1
+	dear := &attempt{failures: []string{"budget"}}
+	dear.review.TotalTomans = 2
+	if !cheap.better(dear) {
+		t.Fatal("failing attempts: lower total must win over no warning")
+	}
+	warned := &attempt{warning: true}
+	warned.review.TotalTomans = 1
+	clean := &attempt{}
+	clean.review.TotalTomans = 2
+	if !clean.better(warned) {
+		t.Fatal("passing attempts: no warning must win")
+	}
+}
+
+func TestAlternativeNeedsEveryField(t *testing.T) {
+	parts := slices.DeleteFunc(baseParts(), func(p fixturePart) bool { return p.part.Category == builder.Graphics })
+	r := newRig(parts)
+	needs := needsFor(t, 60_000_000, true)
+	price := int64(16_000_000)
+	q := needs.Parts[builder.Graphics].Query
+	r.prices.searches[q] = []pricing.Product{
+		{ID: 9001, Title: "RTX 4060", PriceTomans: &price, InStock: true},
+		{ID: 9002, Title: "RX 7600", PriceTomans: &price, InStock: true},
+	}
+	r.reader.results[9001] = specread.Result{Specs: builder.Specs{PowerWatts: 170}, AIFields: []string{"powerWatts"}, MatchesCategory: true}
+	r.reader.results[9002] = specread.Result{MatchesCategory: true} // read, but no fields
+	r.chat.replies["Step: pick"] = []string{
+		pickReply(with(goodPicks, "graphics", "d:9002", "cpu", "c:cpu-5600"), nil), // mismatch: both reads happen
+		pickReply(with(goodPicks, "graphics", "d:9001"), map[builder.Category][]string{builder.Graphics: {"d:9002"}}),
+	}
+	res, err := r.run(t, needs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Passing || len(res.Alternatives[builder.Graphics]) != 0 {
+		t.Fatalf("result %+v", res.Alternatives)
+	}
 }

@@ -91,18 +91,19 @@ type attempt struct {
 }
 
 // better reports whether complete attempt a beats complete attempt b: fewer
-// failures, then no warnings, then a lower total.
+// failures, then (among passing attempts) no warnings, then a lower total.
 func (a *attempt) better(b *attempt) bool {
 	if len(a.failures) != len(b.failures) {
 		return len(a.failures) < len(b.failures)
 	}
-	if a.warning != b.warning {
+	if len(a.failures) == 0 && a.warning != b.warning {
 		return !a.warning
 	}
 	return a.review.TotalTomans < b.review.TotalTomans
 }
 
-// specRead is a remembered spec read; known is false when it could not run.
+// specRead is a remembered spec read; known is false when the AI call cap
+// stopped it.
 type specRead struct {
 	result specread.Result
 	known  bool
@@ -164,15 +165,15 @@ func (r *run) evaluate(ctx context.Context, reply string) (*attempt, error) {
 		return a, nil
 	}
 	for _, c := range neededCategories(r.needs) {
-		sel, err := r.pickedSelection(ctx, a.picks[c])
+		sel, problem, err := r.pickedSelection(ctx, a.picks[c])
 		if err != nil {
 			return nil, err
 		}
-		if sel == nil {
-			problems = append(problems, fmt.Sprintf("%s: %s is not a %s", c, a.picks[c].id, c))
+		if problem != "" {
+			problems = append(problems, problem)
 			continue
 		}
-		a.selections = append(a.selections, *sel)
+		a.selections = append(a.selections, sel)
 	}
 	if len(problems) > 0 {
 		a.invalid = strings.Join(problems, "; ")
@@ -207,26 +208,27 @@ func integratedGraphics(c candidate) bool {
 }
 
 // pickedSelection builds the selection for a pick, reading a Digikala
-// product's specs. nil means the product is not of its category.
-func (r *run) pickedSelection(ctx context.Context, c candidate) (*builder.Selection, error) {
+// product's specs. A non-empty problem makes the attempt invalid: the
+// product is not of its category, or the AI call cap left its specs unread.
+func (r *run) pickedSelection(ctx context.Context, c candidate) (builder.Selection, string, error) {
 	if c.part != nil {
-		sel := r.selection(c, c.part.Specs, nil)
-		return &sel, nil
+		return r.selection(c, c.part.Specs, nil), "", nil
 	}
 	read, err := r.read(ctx, c)
-	if err != nil {
-		return nil, err
+	switch {
+	case err != nil:
+		return builder.Selection{}, "", err
+	case !read.known:
+		return builder.Selection{}, fmt.Sprintf("%s: the specs of %s could not be read", c.category, c.id), nil
+	case !read.result.MatchesCategory:
+		return builder.Selection{}, fmt.Sprintf("%s: %s is not a %s", c.category, c.id, c.category), nil
 	}
-	if !read.result.MatchesCategory {
-		return nil, nil
-	}
-	sel := r.selection(c, read.result.Specs, read.result.AIFields)
-	return &sel, nil
+	return r.selection(c, read.result.Specs, read.result.AIFields), "", nil
 }
 
-// read reads a Digikala candidate's specs once per Suggest. A read that cannot
-// run (source or AI unavailable, or the call cap reached) leaves the specs
-// unknown; only the caller's allow saying no is an error.
+// read reads a Digikala candidate's specs once per Suggest. The caller's
+// allow saying no gives ErrRateLimited; the AI call cap leaves the read
+// unknown; any other failure (spec table, AI, context) gives ErrUnavailable.
 func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 	key := readKey{c.product.ID, c.category}
 	if read, ok := r.reads[key]; ok {
@@ -239,15 +241,19 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 		return r.s.o.Tables.Specs(ctx, c.product.ID)
 	}
 	res, err := r.s.o.Reader.Read(ctx, c.product.ID, c.category, load, r.calls.take)
-	if r.calls.denied {
+	switch {
+	case r.calls.denied:
 		return specRead{}, ErrRateLimited
+	case err == nil:
+		read := specRead{result: res, known: true}
+		r.reads[key] = read
+		return read, nil
+	case errors.Is(err, specread.ErrRateLimited) && ctx.Err() == nil:
+		read := specRead{} // the call cap was reached
+		r.reads[key] = read
+		return read, nil
 	}
-	read := specRead{result: res, known: err == nil}
-	if err != nil {
-		read.result = specread.Result{MatchesCategory: true}
-	}
-	r.reads[key] = read
-	return read, nil
+	return specRead{}, unavailable("spec read", err)
 }
 
 // selection builds a builder selection with a signed Digikala quote, like one
@@ -362,6 +368,13 @@ func (r *run) knownSelection(c candidate) (builder.Selection, bool) {
 	read, ok := r.reads[readKey{c.product.ID, c.category}]
 	if !ok || !read.known || !read.result.MatchesCategory {
 		return builder.Selection{}, false
+	}
+	// Known means every compatibility field of the category was read.
+	present := builder.PresentFields(builder.KnownSpecs(c.category, read.result.Specs))
+	for _, field := range builder.CategoryFields(c.category) {
+		if !slices.Contains(present, field) {
+			return builder.Selection{}, false
+		}
 	}
 	return r.selection(c, read.result.Specs, read.result.AIFields), true
 }
