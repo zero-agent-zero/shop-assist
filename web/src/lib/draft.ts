@@ -118,12 +118,19 @@ function selectionPrice(selection: Selection) {
   return (selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans) ?? 0
 }
 
-/** Swaps in an alternative for its category and re-adds the total from the selections' prices. The review is left as it was. */
+/**
+ * Swaps in an alternative for its category, re-adds the total from the selections' prices and keeps the budget
+ * fields (shortTomans, the "budget" failure, passing) consistent with it. The review is left as it was: the server
+ * only offers alternatives that keep the build free of mismatches. A category the result does not have is ignored.
+ */
 export function withAlternative(result: SuggestResult, category: Category, alt: Alternative): SuggestResult {
-  const selections = result.selections.some(selection => selection.category === category)
-    ? result.selections.map(selection => selection.category === category ? alt.selection : selection)
-    : [...result.selections, alt.selection]
-  return { ...result, selections, totalTomans: selections.reduce((sum, selection) => sum + selectionPrice(selection), 0) }
+  if (!result.selections.some(selection => selection.category === category)) return result
+  const selections = result.selections.map(selection => selection.category === category ? alt.selection : selection)
+  const totalTomans = selections.reduce((sum, selection) => sum + selectionPrice(selection), 0)
+  const shortTomans = Math.max(0, totalTomans - result.budgetTomans)
+  const others = (result.failures ?? []).filter(failure => failure !== 'budget')
+  const failures = shortTomans > 0 ? [...others, 'budget'] : others
+  return { ...result, selections, totalTomans, shortTomans, failures: failures.length ? failures : undefined, passing: failures.length === 0 }
 }
 
 /** Uses a Digikala product as the part's price. The price field stays empty: the server reads it from the token. */
