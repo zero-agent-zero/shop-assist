@@ -536,16 +536,17 @@ label .ai-mark { margin-inline-start: 4px; }
 
 /* ---------- Help me choose ---------- */
 .interview { display: grid; gap: var(--s4); }
-.interview-chat { display: grid; gap: var(--s3); padding: var(--s4); }
-.interview-log { display: grid; gap: var(--s2); max-block-size: 50vh; overflow-y: auto; align-content: start; }
-.interview-message { max-inline-size: 85%; padding: var(--s2) var(--s3); border-radius: var(--radius); overflow-wrap: anywhere; background: var(--surface-2); justify-self: start; }
-.interview-message[data-role='visitor'] { justify-self: end; background: var(--primary-soft); color: var(--ink); }
-.interview-form { display: flex; gap: var(--s2); }
-.interview-options { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.interview-option { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+.interview-steps { display: grid; gap: var(--s3); padding: var(--s4); }
+.step-progress { font-size: var(--text-sm); }
+.step-title { font-size: var(--text-lg); overflow-wrap: anywhere; }
+.step-options { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.step-option { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+.step-option[aria-pressed='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--ink); font-weight: 650; }
+.step-group { display: grid; gap: var(--s2); }
+.step-budget input, .interview-steps textarea { inline-size: 100%; min-inline-size: 0; }
+.step-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }
+.step-nav > :last-child { margin-inline-start: auto; }
 .interview-tips ul { margin: 0; padding-inline-start: var(--s4); display: grid; gap: var(--s1); }
-.interview-form input { flex: 1; min-inline-size: 0; }
-.interview-suggest-now { justify-self: end; }
 .interview-progress { display: grid; gap: var(--s2); list-style: none; padding: 0; margin: 0; color: var(--muted); }
 .interview-progress li { display: flex; align-items: center; gap: var(--s2); }
 .interview-progress li.now { color: var(--ink); font-weight: 650; }

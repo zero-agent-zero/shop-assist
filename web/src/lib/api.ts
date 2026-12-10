@@ -110,19 +110,26 @@ export const errorCodes = [
   'internal_error', 'network',
   'invalid_query', 'invalid_quote', 'invalid_request', 'digikala_unavailable', 'digikala_disabled',
   'ai_disabled', 'ai_unavailable',
-  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable',
+  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'ai_slow',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
 
 export type Features = { digikala: boolean; aiSpecs: boolean; interview: boolean }
 
-/** One message of the "Help me choose" conversation. */
-export type Turn = { role: 'visitor' | 'assistant'; text: string }
-export type PartNeed = { want: string; query: string; share: number }
 export type Tier = 'economy' | 'balanced' | 'premium'
-export type Needs = {
-  budgetTomans: number; summary: string; needsGraphics: boolean; parts: Partial<Record<Category, PartNeed>>
-  tier?: Tier; cpuBrand?: string; gpuBrand?: string; priorities?: string[]
+export type Use = 'gaming' | 'work' | 'office' | 'mixed'
+/** The visitor's taps from the "Help me choose" steps; the server builds the shopping list from them. */
+export type Answers = {
+  use: Use | ''
+  /** 1080p | 1440p | 4k for gaming; photo | video | render | ai for work; '' otherwise. */
+  detail: string
+  budgetTomans: number
+  tier: Tier
+  cpuBrand: string
+  gpuBrand: string
+  priorities: string[]
+  /** At most 300 characters. */
+  note: string
 }
 export type Alternative = { selection: Selection; deltaTomans: number }
 export type SuggestResult = {
@@ -207,10 +214,8 @@ export const api = {
     request<QuoteResult>('/prices/digikala/quote', 'POST', { items }),
   readSpecs: (digikalaToken: string, category: Category, signal?: AbortSignal) =>
     request<SpecRead>('/specs/digikala', 'POST', { digikalaToken, category }, signal),
-  interviewChat: (turns: Turn[], locale: InterviewLocale, suggestNow: boolean, signal?: AbortSignal) =>
-    request<{ ask?: string; options?: string[]; needs?: Needs }>('/interview/chat', 'POST', { turns, locale, suggestNow }, signal),
-  interviewSuggest: (needs: Needs, locale: InterviewLocale, signal?: AbortSignal) =>
-    request<SuggestResult>('/interview/suggest', 'POST', { needs, locale }, signal),
+  interviewSuggest: (answers: Answers, locale: InterviewLocale, signal?: AbortSignal) =>
+    request<SuggestResult>('/interview/suggest', 'POST', { answers, locale }, signal),
   shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),
 }
 

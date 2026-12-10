@@ -451,11 +451,7 @@
   },
   "interview": {
     "startTitle": "Help me choose",
-    "startBody": "Tell us what you'll use the PC for and your budget. We'll ask a couple of questions, then suggest a build with real Digikala prices.",
-    "opening": "What will you use the PC for, and what's your budget?",
-    "placeholder": "Type your answer",
-    "send": "Send",
-    "suggestNow": "Suggest a build now",
+    "startBody": "Answer a few quick questions with a tap, then we suggest a build with real Digikala prices.",
     "progressNeeds": "Understanding what you need…",
     "progressPrices": "Looking up prices on Digikala…",
     "progressPick": "Picking the parts…",
@@ -473,10 +469,6 @@
     "rateLimited": "You've used all your tries for now. Wait a while, then try again.",
     "inStock": "In stock",
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
-    "useGaming": "Gaming",
-    "useWork": "Work: editing, rendering, AI",
-    "useOffice": "Office & study",
-    "useMixed": "A bit of everything",
     "brandUnavailable": "Digikala has no in-stock part from the brand you picked. Try another brand or no preference.",
     "tips": "Tips",
     "tier": "{{tier}} build",
@@ -489,6 +481,52 @@
       "ups": "Power cuts and voltage swings: add a UPS or a voltage protector.",
       "upgrade_psu": "The power supply leaves room for a stronger graphics card later.",
       "left_over": "This build leaves part of your budget unspent."
+    },
+    "aiSlow": "The AI is slow right now. Try again in a minute.",
+    "steps": {
+      "useTitle": "What will you use the PC for?",
+      "use": {
+        "gaming": "Gaming",
+        "work": "Work: editing, rendering, AI",
+        "office": "Office & study",
+        "mixed": "A bit of everything"
+      },
+      "detailGaming": "Which monitor do you play on?",
+      "detailWork": "What is your main work?",
+      "detail": {
+        "1080p": "1080p (Full HD)",
+        "1440p": "1440p (2K)",
+        "4k": "4K",
+        "photo": "Photo & design",
+        "video": "Video editing",
+        "render": "3D rendering",
+        "ai": "AI & machine learning"
+      },
+      "budget": "What is your budget?",
+      "budgetMillions": "{{amount}} million tomans",
+      "budgetCustom": "Or another amount, in million tomans",
+      "budgetHint": "Enter a whole number from 1 to {{max}} million tomans.",
+      "tier": "What level of build?",
+      "brands": "Any brand preference?",
+      "cpuBrand": "Processor",
+      "gpuBrand": "Graphics card",
+      "noPreference": "No preference",
+      "aiReason": "For AI work, Nvidia cards are best because of CUDA.",
+      "priorities": "What matters to you? (optional)",
+      "priority": {
+        "quiet": "Quiet",
+        "upgrade": "Upgradable later",
+        "power_cuts": "Power cuts",
+        "small": "Small case",
+        "rgb": "RGB lighting",
+        "wifi": "Wi-Fi"
+      },
+      "note": "Anything else? (optional)",
+      "notePlaceholder": "e.g. software or games you use",
+      "previous": "Previous",
+      "next": "Next",
+      "build": "Build my PC",
+      "progress": "Step {{current}} of {{total}}"
     }
   },
   "errors": {
@@ -515,7 +553,8 @@
     "budget_needed": "Tell us your budget in tomans so we can suggest a build.",
     "ai_busy": "Help me choose is busy right now. Try again later.",
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
-    "brand_unavailable": "Digikala has no in-stock part from the brand you picked. Try another brand or no preference."
+    "brand_unavailable": "Digikala has no in-stock part from the brand you picked. Try another brand or no preference.",
+    "ai_slow": "The AI is slow right now. Try again in a minute."
   },
   "theme": {
     "light": "Light",

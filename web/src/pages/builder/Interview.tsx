@@ -1,72 +1,84 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
 import {
-  api, errorCode, type Alternative, type Category, type Needs, type Part, type Selection, type SuggestResult, type Turn,
+  api, errorCode, type Alternative, type Answers, type Category, type Part, type Selection, type SuggestResult, type Tier, type Use,
 } from '../../lib/api'
 import { withAlternative } from '../../lib/draft'
 
-type Message = {
-  role: Turn['role']; text: string; /** Part of the transcript the server sees. */ sent: boolean
-  /** Answers the visitor can tap instead of typing. */ options?: string[]
-}
+type StepId = 'use' | 'detail' | 'budget' | 'tier' | 'brands' | 'priorities'
+type Detail = '1080p' | '1440p' | '4k' | 'photo' | 'video' | 'render' | 'ai'
 
-const maxAsks = 4
-const maxRunes = 600
-const runes = (value: string) => Array.from(value).length
+const uses: Use[] = ['gaming', 'work', 'office', 'mixed']
+const details: Record<Use, Detail[]> = { gaming: ['1080p', '1440p', '4k'], work: ['photo', 'video', 'render', 'ai'], office: [], mixed: [] }
+const defaultDetail: Partial<Record<Use, Detail>> = { gaming: '1080p', work: 'video' }
+const budgetPresets = [40, 70, 100, 150, 250]
+/** Million tomans; the server accepts up to 1,000,000,000,000 tomans. */
+const maxBudgetMillions = 1_000_000
+const tiers: Tier[] = ['economy', 'balanced', 'premium']
+const cpuBrands = ['intel', 'amd', '']
+const gpuBrands = ['nvidia', 'amd', '']
+const priorityIds = ['quiet', 'upgrade', 'power_cuts', 'small', 'rgb', 'wifi'] as const
+const maxNoteRunes = 300
 const progressKeys = ['interview.progressNeeds', 'interview.progressPrices', 'interview.progressPick', 'interview.progressCheck'] as const
-const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'interview.unavailable' | 'errors.invalid_origin' | 'interview.brandUnavailable'> = {
+const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'errors.invalid_origin' | 'interview.brandUnavailable' | 'interview.aiSlow' | 'interview.budgetNeeded'> = {
   ai_busy: 'interview.busy', rate_limited: 'interview.rateLimited', invalid_origin: 'errors.invalid_origin',
-  brand_unavailable: 'interview.brandUnavailable',
+  brand_unavailable: 'interview.brandUnavailable', ai_slow: 'interview.aiSlow', budget_needed: 'interview.budgetNeeded',
 }
-const useKeys = ['interview.useGaming', 'interview.useWork', 'interview.useOffice', 'interview.useMixed'] as const
 const tipIds = ['ups', 'upgrade_psu', 'left_over'] as const
 const brandNames: Record<string, string> = { intel: 'Intel', amd: 'AMD', nvidia: 'Nvidia' }
 
-/** Consecutive visitor messages become one turn, so the server always sees alternating roles. */
-function transcript(messages: Message[], dropTrailingAsk = false): Turn[] {
-  const turns: Turn[] = []
-  const sent = messages.filter(message => message.sent)
-  if (dropTrailingAsk && sent[sent.length - 1]?.role === 'assistant') sent.pop()
-  for (const message of sent) {
-    const last = turns[turns.length - 1]
-    if (last && last.role === message.role) last.text += '\n' + message.text
-    else turns.push({ role: message.role, text: message.text })
-  }
-  return turns
+const blankAnswers = (): Answers => ({
+  use: '', detail: '', budgetTomans: 0, tier: 'balanced', cpuBrand: '', gpuBrand: '', priorities: [], note: '',
+})
+
+const hasGraphics = (answers: Answers) => answers.use !== 'office' && !(answers.use === 'work' && answers.detail === 'photo')
+
+function stepsFor(answers: Answers): StepId[] {
+  const use = answers.use || undefined
+  return [
+    'use',
+    ...(use && details[use].length ? ['detail' as const] : []),
+    'budget', 'tier',
+    ...(use !== 'office' ? ['brands' as const] : []),
+    'priorities',
+  ]
+}
+
+/** Million tomans typed in Latin, Persian or Arabic digits; 0 when it is not a whole number in range. */
+function parseMillions(text: string): number {
+  const latin = text.trim().replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
+  if (!/^\d+$/.test(latin)) return 0
+  const value = Number(latin)
+  return value >= 1 && value <= maxBudgetMillions ? value : 0
 }
 
 function priceOf(selection: Selection) {
   return selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans
 }
 
-/** The "Help me choose" chat and its suggested build. */
+/** "Help me choose": guided tap steps, then a suggested build. */
 export function Interview({ catalog, onUse, onCancel }: {
   catalog: Part[]
   onUse: (result: SuggestResult) => Promise<void>
   onCancel: () => void
 }) {
   const { t, locale, formatToman, formatNumber } = useI18n()
-  const opening = (): Message => ({ role: 'assistant', text: t('interview.opening'), sent: false, options: useKeys.map(key => t(key)) })
-  const [messages, setMessages] = useState<Message[]>(() => [opening()])
-  const [text, setText] = useState('')
+  const [answers, setAnswers] = useState<Answers>(blankAnswers)
+  const [at, setAt] = useState(0)
+  const [budgetText, setBudgetText] = useState('')
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState(-1)
   const [error, setError] = useState('')
   const [result, setResult] = useState<SuggestResult>()
+  const [asked, setAsked] = useState<Answers>()
   const [using, setUsing] = useState(false)
   const [checking, setChecking] = useState(false)
   const swaps = useRef(0)
-  const pending = useRef<Needs | undefined>(undefined)
-  const [asked, setAsked] = useState<Needs>()
-  const input = useRef<HTMLInputElement>(null)
   const controller = useRef<AbortController | undefined>(undefined)
-  const log = useRef<HTMLDivElement>(null)
 
   useEffect(() => () => controller.current?.abort(), [])
-  useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [messages, busy])
   // The server answers a suggest once, so the progress list advances on a timer and holds on the last step.
   useEffect(() => {
     if (step < 0 || step >= progressKeys.length - 1) return
@@ -74,90 +86,84 @@ export function Interview({ catalog, onUse, onCancel }: {
     return () => window.clearTimeout(timer)
   }, [step])
 
-  useEffect(() => { if (!busy) input.current?.focus() }, [busy])
+  const steps = stepsFor(answers)
+  const current = steps[Math.min(at, steps.length - 1)]
+  const last = at >= steps.length - 1
+  const graphics = hasGraphics(answers)
+  const budgetInvalid = budgetText.trim() !== '' && parseMillions(budgetText) === 0
+  const ready = current === 'use' ? answers.use !== ''
+    : current === 'detail' ? answers.detail !== ''
+      : current === 'budget' ? answers.budgetTomans > 0
+        : true
 
-  // The server joins nothing: consecutive visitor messages are merged client-side, so they share the 600-rune limit.
-  const sentMessages = messages.filter(message => message.sent)
-  let used = 0
-  for (let at = sentMessages.length - 1; at >= 0 && sentMessages[at].role === 'visitor'; at--) used += runes(sentMessages[at].text) + 1
-  const allowance = Math.max(0, maxRunes - used)
-  const asks = messages.filter(message => message.sent && message.role === 'assistant').length
-  const hasVisitor = messages.some(message => message.role === 'visitor')
-  const last = messages[messages.length - 1]
-
-  function fail(code: string, all: Message[]) {
-    if (code === 'budget_needed') {
-      setMessages([...all, { role: 'assistant', text: t('interview.budgetNeeded'), sent: false }])
-      return
-    }
-    setError(t(errorKeys[code] ?? 'interview.unavailable'))
+  function update(change: Partial<Answers>) {
+    setError('')
+    setAnswers(previous => ({ ...previous, ...change }))
   }
 
-  async function suggest(needs: Needs, all: Message[], signal: AbortSignal) {
-    setStep(0)
-    pending.current = needs
-    setAsked(needs)
-    try {
-      setResult(await api.interviewSuggest(needs, locale, signal))
-      pending.current = undefined
-    } catch (failure) {
-      if (signal.aborted) return
-      const code = errorCode(failure)
-      if (code === 'budget_needed') pending.current = undefined
-      fail(code, all)
-    } finally {
-      if (!signal.aborted) { setStep(-1); setBusy(false) }
+  function chooseUse(use: Use) {
+    if (use === answers.use) return
+    // A new use clears the answers that depended on the old one.
+    update({ use, detail: defaultDetail[use] ?? '', gpuBrand: '' })
+  }
+
+  function chooseDetail(detail: Detail) {
+    // AI work runs best on CUDA, so Nvidia is suggested unless the visitor already chose a GPU brand.
+    update(detail === 'ai' && !answers.gpuBrand ? { detail, gpuBrand: 'nvidia' } : { detail })
+  }
+
+  function typeBudget(text: string) {
+    setBudgetText(text)
+    update({ budgetTomans: parseMillions(text) * 1_000_000 })
+  }
+
+  function togglePriority(id: string) {
+    const has = answers.priorities.includes(id)
+    update({ priorities: has ? answers.priorities.filter(p => p !== id) : [...answers.priorities, id] })
+  }
+
+  function sent(): Answers {
+    return {
+      ...answers,
+      detail: steps.includes('detail') ? answers.detail : '',
+      gpuBrand: graphics ? answers.gpuBrand : '',
+      priorities: priorityIds.filter(id => answers.priorities.includes(id)),
+      note: answers.note.trim(),
     }
   }
 
-  async function send(forceSuggest: boolean, tapped?: string) {
-    const value = (tapped ?? text).trim()
-    if (busy || (!value && !forceSuggest) || runes(value) > allowance) return
-    if (!value && pending.current) {
-      // A suggest that failed is retried as it was, without another chat call.
-      setError('')
-      setBusy(true)
-      controller.current?.abort()
-      const retry = new AbortController()
-      controller.current = retry
-      await suggest(pending.current, messages, retry.signal)
-      return
-    }
-    pending.current = undefined
-    const all = value ? [...messages, { role: 'visitor' as const, text: value, sent: true }] : messages
-    setMessages(all)
-    setText('')
+  async function build() {
+    if (busy || !ready || answers.budgetTomans <= 0) return
+    const body = sent()
     setError('')
     setBusy(true)
+    setStep(0)
     controller.current?.abort()
     const next = new AbortController()
     controller.current = next
     try {
-      const answer = await api.interviewChat(transcript(all, forceSuggest && !value), locale, forceSuggest || asks >= maxAsks, next.signal)
+      const value = await api.interviewSuggest(body, locale, next.signal)
       if (next.signal.aborted) return
-      if (answer.needs) {
-        await suggest(answer.needs, all, next.signal)
-        return
-      }
-      if (answer.ask) setMessages([...all, { role: 'assistant', text: answer.ask, sent: true, options: answer.options }])
-      setBusy(false)
+      setAsked(body)
+      setResult(value)
     } catch (failure) {
       if (next.signal.aborted) return
-      fail(errorCode(failure), all)
-      setBusy(false)
+      setError(t(errorKeys[errorCode(failure)] ?? 'interview.unavailable'))
+    } finally {
+      if (!next.signal.aborted) { setStep(-1); setBusy(false) }
     }
   }
 
   function restart() {
     controller.current?.abort()
-    setMessages([opening()])
+    setAnswers(blankAnswers())
+    setBudgetText('')
+    setAt(0)
     setAsked(undefined)
-    setText('')
     setError('')
     setResult(undefined)
     swaps.current++
     setChecking(false)
-    pending.current = undefined
     setBusy(false)
     setStep(-1)
   }
@@ -173,11 +179,11 @@ export function Interview({ catalog, onUse, onCancel }: {
     if (!result || checking) return
     const options = result.alternatives[category] ?? []
     const chosen = options[index]
-    const current = result.selections.find(selection => selection.category === category)
-    if (!chosen || !current) return
+    const picked = result.selections.find(selection => selection.category === category)
+    if (!chosen || !picked) return
     // The pick that was swapped out stays on offer, priced against the new pick.
-    const swapped: Alternative[] = options.map((option, at) => at === index
-      ? { selection: current, deltaTomans: -chosen.deltaTomans }
+    const swapped: Alternative[] = options.map((option, i) => i === index
+      ? { selection: picked, deltaTomans: -chosen.deltaTomans }
       : { ...option, deltaTomans: option.deltaTomans - chosen.deltaTomans })
     const next = withAlternative(result, category, chosen)
     // The server checked each alternative alone; the combination of swaps is checked again before it is shown.
@@ -211,6 +217,11 @@ export function Interview({ catalog, onUse, onCancel }: {
     return <bdi>{t('interview.delta', { amount: `${amount < 0 ? '−' : '+'}${formatToman(Math.abs(amount))}` })}</bdi>
   }
 
+  function chip(label: string, pressed: boolean, onClick: () => void) {
+    return <button key={label} type="button" className="button secondary step-option" data-testid="step-option"
+      aria-pressed={pressed} disabled={busy} onClick={onClick}>{label}</button>
+  }
+
   if (result) {
     return <section className="container page interview" aria-labelledby="interview-title">
       <div className="interview-result card" data-testid="interview-result">
@@ -218,9 +229,9 @@ export function Interview({ catalog, onUse, onCancel }: {
           {t('interview.resultTitle', { total: formatToman(result.totalTomans), budget: formatToman(result.budgetTomans) })}
         </h1>
         {asked && <p className="interview-prefs muted" data-testid="interview-prefs">
-          {t('interview.tier', { tier: t(`interview.tiers.${asked.tier ?? 'balanced'}`) })}
+          {t('interview.tier', { tier: t(`interview.tiers.${asked.tier}`) })}
           {[asked.cpuBrand, asked.gpuBrand].filter(brand => brand && brandNames[brand])
-            .map(brand => <span key={brand}> · <bdi>{brandNames[brand!]}</bdi></span>)}
+            .map(brand => <span key={brand}> · <bdi>{brandNames[brand]}</bdi></span>)}
         </p>}
         <ul className="interview-parts">
           {result.selections.map(selection => {
@@ -272,21 +283,83 @@ export function Interview({ catalog, onUse, onCancel }: {
     </section>
   }
 
+  let title: string
+  let body: ReactNode
+  switch (current) {
+    case 'use':
+      title = t('interview.steps.useTitle')
+      body = <div className="step-options">{uses.map(use => chip(t(`interview.steps.use.${use}`), answers.use === use, () => chooseUse(use)))}</div>
+      break
+    case 'detail':
+      title = t(answers.use === 'gaming' ? 'interview.steps.detailGaming' : 'interview.steps.detailWork')
+      body = <div className="step-options">
+        {(answers.use ? details[answers.use] : []).map(detail => chip(t(`interview.steps.detail.${detail}`), answers.detail === detail, () => chooseDetail(detail)))}
+      </div>
+      break
+    case 'budget':
+      title = t('interview.steps.budget')
+      body = <>
+        <div className="step-options">
+          {budgetPresets.map(millions => chip(t('interview.steps.budgetMillions', { amount: formatNumber(millions) }),
+            !budgetText && answers.budgetTomans === millions * 1_000_000, () => { setBudgetText(''); update({ budgetTomans: millions * 1_000_000 }) }))}
+        </div>
+        <div className="field step-budget">
+          <label htmlFor="step-budget">{t('interview.steps.budgetCustom')}</label>
+          <input id="step-budget" data-testid="step-budget-input" inputMode="numeric" value={budgetText} disabled={busy}
+            onChange={event => typeBudget(event.target.value)} aria-invalid={budgetInvalid || undefined} />
+          {budgetInvalid && <span className="field-error" data-testid="step-budget-hint">
+            {t('interview.steps.budgetHint', { max: formatNumber(maxBudgetMillions) })}
+          </span>}
+        </div>
+      </>
+      break
+    case 'tier':
+      title = t('interview.steps.tier')
+      body = <div className="step-options">{tiers.map(tier => chip(t(`interview.tiers.${tier}`), answers.tier === tier, () => update({ tier })))}</div>
+      break
+    case 'brands':
+      title = t('interview.steps.brands')
+      body = <>
+        <div className="step-group" data-testid="step-group-cpu">
+          <span className="field-hint">{t('interview.steps.cpuBrand')}</span>
+          <div className="step-options">
+            {cpuBrands.map(brand => chip(brand ? brandNames[brand] : t('interview.steps.noPreference'), answers.cpuBrand === brand, () => update({ cpuBrand: brand })))}
+          </div>
+        </div>
+        {graphics && <div className="step-group" data-testid="step-group-gpu">
+          <span className="field-hint">{t('interview.steps.gpuBrand')}</span>
+          <div className="step-options">
+            {gpuBrands.map(brand => chip(brand ? brandNames[brand] : t('interview.steps.noPreference'), answers.gpuBrand === brand, () => update({ gpuBrand: brand })))}
+          </div>
+          {answers.use === 'work' && answers.detail === 'ai' && <p className="field-hint">{t('interview.steps.aiReason')}</p>}
+        </div>}
+      </>
+      break
+    default:
+      title = t('interview.steps.priorities')
+      body = <>
+        <div className="step-options">
+          {priorityIds.map(id => chip(t(`interview.steps.priority.${id}`), answers.priorities.includes(id), () => togglePriority(id)))}
+        </div>
+        <div className="field">
+          <label htmlFor="step-note">{t('interview.steps.note')}</label>
+          <textarea id="step-note" data-testid="step-note" rows={2} value={answers.note} disabled={busy} placeholder={t('interview.steps.notePlaceholder')}
+            onChange={event => update({ note: Array.from(event.target.value).slice(0, maxNoteRunes).join('') })} />
+        </div>
+      </>
+  }
+
   return <section className="container page interview" aria-labelledby="interview-title">
     <header className="start-head">
       <button type="button" className="button ghost" onClick={onCancel}><Icon name="back" size="sm" />{t('common.back')}</button>
       <h1 id="interview-title">{t('interview.startTitle')}</h1>
     </header>
-    <div className="interview-chat card">
-      <div className="interview-log" ref={log} role="log" aria-live="polite">
-        {messages.map((message, index) => <p key={index} className="interview-message" data-testid="interview-message" data-role={message.role}>
-          {message.text}
-        </p>)}
-      </div>
-      {!busy && last?.role === 'assistant' && last.options?.length ? <div className="interview-options">
-        {last.options.map(option => <button key={option} type="button" className="button secondary interview-option"
-          data-testid="interview-option" onClick={() => void send(false, option)}>{option}</button>)}
-      </div> : null}
+    <div className="interview-steps card">
+      <p className="step-progress muted" data-testid="step-progress">
+        {t('interview.steps.progress', { current: formatNumber(at + 1), total: formatNumber(steps.length) })}
+      </p>
+      <h2 className="step-title">{title}</h2>
+      {body}
       {step >= 0 && <ol className="interview-progress" data-testid="interview-progress">
         {progressKeys.map((key, index) => <li key={key} className={index < step ? 'done' : index === step ? 'now' : undefined}>
           {index < step ? <Icon name="check" size="sm" /> : index === step ? <span className="spinner" aria-hidden="true" /> : <span className="interview-pending" aria-hidden="true" />}
@@ -294,13 +367,14 @@ export function Interview({ catalog, onUse, onCancel }: {
         </li>)}
       </ol>}
       {error && <p className="field-error" role="alert" data-testid="interview-error">{error}</p>}
-      <form className="interview-form" onSubmit={event => { event.preventDefault(); void send(false) }}>
-        <input data-testid="interview-input" value={text} onChange={event => setText(Array.from(event.target.value).slice(0, allowance).join(''))} disabled={busy} ref={input}
-          placeholder={t('interview.placeholder')} aria-label={t('interview.placeholder')} />
-        <button type="submit" className="button primary" data-testid="interview-send" disabled={busy || !text.trim()}>{t('interview.send')}</button>
-      </form>
-      <button type="button" className="button secondary interview-suggest-now" data-testid="interview-suggest-now"
-        disabled={busy || !hasVisitor} onClick={() => void send(true)}>{t('interview.suggestNow')}</button>
+      <div className="step-nav">
+        {at > 0 && <button type="button" className="button secondary" data-testid="step-back" disabled={busy}
+          onClick={() => { setError(''); setAt(value => value - 1) }}>{t('interview.steps.previous')}</button>}
+        {last
+          ? <button type="button" className="button primary" data-testid="step-build" disabled={busy || !ready} onClick={() => void build()}>{t('interview.steps.build')}</button>
+          : <button type="button" className="button primary" data-testid="step-next" disabled={busy || !ready}
+            onClick={() => { setError(''); setAt(value => value + 1) }}>{t('interview.steps.next')}</button>}
+      </div>
     </div>
   </section>
 }
