@@ -60,6 +60,7 @@ type Result struct {
 	ShortTomans  int64                              `json:"shortTomans"` // >0 when over budget
 	Passing      bool                               `json:"passing"`
 	Failures     []string                           `json:"failures,omitempty"` // rule ids, "budget", "display_output"
+	Tips         []string                           `json:"tips"`               // tip ids, never nil
 }
 
 var (
@@ -130,6 +131,7 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	if err != nil {
 		return Result{}, err
 	}
+	needs = nudgeShares(needs)
 	calls := &aiBudget{allow: allow}
 	cands, err := s.candidates(ctx, needs, calls)
 	if err != nil {
@@ -191,6 +193,7 @@ func (r *run) result(a *attempt) Result {
 		BudgetTomans: r.needs.BudgetTomans,
 		Passing:      len(a.failures) == 0,
 		Failures:     a.failures,
+		Tips:         tips(r.needs, a.review.TotalTomans),
 	}
 	if over := res.TotalTomans - res.BudgetTomans; over > 0 {
 		res.ShortTomans = over

@@ -30,7 +30,7 @@ Reply with one JSON object only, no prose:
 `
 
 func pickSystem(needs Needs, locale string) string {
-	system := pickPrompt
+	system := pickPrompt + preferenceLines(needs)
 	if !needs.NeedsGraphics {
 		system += "There is no graphics card: the CPU must have \"integratedGraphics\": true.\n"
 	}
@@ -59,8 +59,10 @@ func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 		BudgetTomans  int64                         `json:"budgetTomans"`
 		Summary       string                        `json:"summary,omitempty"`
 		NeedsGraphics bool                          `json:"needsGraphics"`
+		Tier          string                        `json:"tier"`
+		Priorities    []string                      `json:"priorities,omitempty"`
 		Categories    map[builder.Category]category `json:"categories"`
-	}{needs.BudgetTomans, needs.Summary, needs.NeedsGraphics, map[builder.Category]category{}}
+	}{needs.BudgetTomans, needs.Summary, needs.NeedsGraphics, needs.Tier, needs.Priorities, map[builder.Category]category{}}
 	for c, list := range cands {
 		entry := category{Want: needs.Parts[c].Want, TargetTomans: targetTomans(needs, c)}
 		for _, cand := range list {

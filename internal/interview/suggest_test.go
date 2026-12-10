@@ -775,3 +775,34 @@ func TestRetryFailureKeepsFirstAttempt(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 }
+
+func TestSuggestPassesPreferences(t *testing.T) {
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	n, err := Needs{BudgetTomans: 60_000_000, NeedsGraphics: true, Tier: TierPremium, Priorities: []string{PriorityQuiet, PriorityPowerCuts}}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.run(t, n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := r.chat.calls["Step: pick"][0][1].Content
+	if !strings.Contains(payload, `"tier":"premium"`) || !strings.Contains(payload, `"quiet"`) {
+		t.Fatalf("payload lacks preferences: %s", payload)
+	}
+	if !slices.Equal(res.Tips, []string{"ups"}) {
+		t.Fatalf("tips %v", res.Tips)
+	}
+	plain, err := newRigWithPicks(t).run(t, needsFor(t, 60_000_000, true))
+	if err != nil || plain.Tips == nil {
+		t.Fatalf("tips must be non-nil: %v %v", plain.Tips, err)
+	}
+}
+
+func newRigWithPicks(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	return r
+}
