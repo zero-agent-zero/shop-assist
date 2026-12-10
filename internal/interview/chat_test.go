@@ -189,3 +189,65 @@ func TestNormalizeBudgetBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizePreferences(t *testing.T) {
+	base := func(n Needs) Needs {
+		n.BudgetTomans = 50_000_000
+		out, err := n.Normalize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	cases := []struct {
+		name string
+		in   Needs
+		tier string
+		cpu  string
+		gpu  string
+	}{
+		{"defaults", Needs{}, "balanced", "", ""},
+		{"premium spaced", Needs{Tier: " Premium "}, "premium", "", ""},
+		{"unknown tier", Needs{Tier: "ultra"}, "balanced", "", ""},
+		{"amd upper", Needs{CPUBrand: "AMD"}, "balanced", "amd", ""},
+		{"intel persian", Needs{CPUBrand: "اینتل"}, "balanced", "intel", ""},
+		{"unknown cpu", Needs{CPUBrand: "via"}, "balanced", "", ""},
+		{"gpu without graphics", Needs{GPUBrand: "Nvidia"}, "balanced", "", ""},
+		{"gpu with graphics", Needs{GPUBrand: "Nvidia", NeedsGraphics: true}, "balanced", "", "nvidia"},
+		{"nvidia is not a cpu", Needs{CPUBrand: "nvidia"}, "balanced", "", ""},
+	}
+	for _, c := range cases {
+		n := base(c.in)
+		if n.Tier != c.tier || n.CPUBrand != c.cpu || n.GPUBrand != c.gpu {
+			t.Errorf("%s: got tier=%q cpu=%q gpu=%q", c.name, n.Tier, n.CPUBrand, n.GPUBrand)
+		}
+		if n.Priorities == nil {
+			t.Errorf("%s: nil priorities", c.name)
+		}
+	}
+	n := base(Needs{Priorities: []string{"x", "quiet", "QUIET", "power_cuts"}})
+	if !reflect.DeepEqual(n.Priorities, []string{"quiet", "power_cuts"}) {
+		t.Fatalf("priorities %v", n.Priorities)
+	}
+	n = base(Needs{Priorities: []string{"wifi", "quiet"}})
+	if !reflect.DeepEqual(n.Priorities, []string{"quiet", "wifi"}) {
+		t.Fatalf("priorities not canonical order: %v", n.Priorities)
+	}
+}
+
+func TestNormalizePreferencesIdempotent(t *testing.T) {
+	in := Needs{BudgetTomans: 50_000_000, NeedsGraphics: true, Tier: "Economy", CPUBrand: "ای ام دی", GPUBrand: "انویدیا",
+		Priorities: []string{"rgb", "upgrade", "rgb"}}
+	once, err := in.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	twice, _ := once.Normalize()
+	if once.Tier != twice.Tier || once.CPUBrand != twice.CPUBrand || once.GPUBrand != twice.GPUBrand ||
+		!reflect.DeepEqual(once.Priorities, twice.Priorities) {
+		t.Fatalf("not idempotent: %+v vs %+v", once, twice)
+	}
+	if once.Tier != "economy" || once.CPUBrand != "amd" || once.GPUBrand != "nvidia" || !reflect.DeepEqual(once.Priorities, []string{"upgrade", "rgb"}) {
+		t.Fatalf("got %+v", once)
+	}
+}

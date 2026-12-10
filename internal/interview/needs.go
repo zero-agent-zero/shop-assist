@@ -23,6 +23,73 @@ type Needs struct {
 	Summary       string                        `json:"summary"` // at most 200 runes
 	NeedsGraphics bool                          `json:"needsGraphics"`
 	Parts         map[builder.Category]PartNeed `json:"parts"`
+	Tier          string                        `json:"tier"`       // TierEconomy, TierBalanced or TierPremium
+	CPUBrand      string                        `json:"cpuBrand"`   // "intel", "amd" or ""
+	GPUBrand      string                        `json:"gpuBrand"`   // "nvidia", "amd", "intel" or ""
+	Priorities    []string                      `json:"priorities"` // a subset of priorityOrder
+}
+
+// Build tiers.
+const (
+	TierEconomy  = "economy"
+	TierBalanced = "balanced"
+	TierPremium  = "premium"
+)
+
+// Priorities the visitor may name.
+const (
+	PriorityQuiet     = "quiet"
+	PriorityUpgrade   = "upgrade"
+	PriorityPowerCuts = "power_cuts"
+	PrioritySmall     = "small"
+	PriorityRGB       = "rgb"
+	PriorityWifi      = "wifi"
+)
+
+var priorityOrder = []string{PriorityQuiet, PriorityUpgrade, PriorityPowerCuts, PrioritySmall, PriorityRGB, PriorityWifi}
+
+// brandAliases maps a written brand, lower-cased, to its id.
+var brandAliases = map[string]string{
+	"intel": "intel", "اینتل": "intel",
+	"amd": "amd", "ای ام دی": "amd", "ای‌ام‌دی": "amd", "ایامدی": "amd",
+	"nvidia": "nvidia", "انویدیا": "nvidia", "ان ویدیا": "nvidia",
+}
+
+var (
+	cpuBrands = map[string]bool{"intel": true, "amd": true}
+	gpuBrands = map[string]bool{"nvidia": true, "amd": true, "intel": true}
+)
+
+// normBrand returns the brand id for s when it is one of allowed, else "".
+func normBrand(s string, allowed map[string]bool) string {
+	id := brandAliases[strings.ToLower(strings.Join(strings.Fields(s), " "))]
+	if !allowed[id] {
+		return ""
+	}
+	return id
+}
+
+func normTier(s string) string {
+	switch t := strings.ToLower(strings.TrimSpace(s)); t {
+	case TierEconomy, TierPremium:
+		return t
+	}
+	return TierBalanced
+}
+
+// normPriorities keeps the known priorities once each, in priorityOrder.
+func normPriorities(in []string) []string {
+	seen := map[string]bool{}
+	for _, p := range in {
+		seen[strings.ToLower(strings.TrimSpace(p))] = true
+	}
+	out := []string{}
+	for _, p := range priorityOrder {
+		if seen[p] {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // ErrBudgetNeeded means the shopping list has no budget yet.
@@ -70,6 +137,12 @@ func (n Needs) Normalize() (Needs, error) {
 		Summary:       truncateRunes(strings.TrimSpace(n.Summary), 200),
 		NeedsGraphics: n.NeedsGraphics,
 		Parts:         map[builder.Category]PartNeed{},
+		Tier:          normTier(n.Tier),
+		CPUBrand:      normBrand(n.CPUBrand, cpuBrands),
+		Priorities:    normPriorities(n.Priorities),
+	}
+	if n.NeedsGraphics {
+		out.GPUBrand = normBrand(n.GPUBrand, gpuBrands)
 	}
 	var total float64
 	for _, c := range builder.Categories {
