@@ -578,7 +578,8 @@ export function Builder() {
   }
 
   const parts = resolvedParts(draft, catalog)
-  const showTotal = review && review.missingPrices < installedCount
+  // Missing prices count rows (each drive is one), so compare with the rows sent, not the categories filled.
+  const showTotal = review && review.missingPrices < selections.length
   const statusText = buildId ? (dirty ? t('builder.statusUnsaved') : t('builder.statusSaved')) : t('builder.statusDraft')
   const caseLabel = installedCount === categories.length ? t('builder.caseComplete') : t('builder.caseLabel', { count: installedCount, total: categories.length })
   const selected = slot ? draft.parts[slot] : undefined
@@ -595,7 +596,7 @@ export function Builder() {
     </div>
     <Summary idPrefix={idPrefix} review={review} reviewError={reviewError} budget={draft.budget}
       onBudget={budget => edit(current => ({ ...current, budget }))}
-      partCount={installedCount} totalParts={categories.length} psuWattage={psuWattage} />
+      partCount={installedCount} rowCount={selections.length} totalParts={categories.length} psuWattage={psuWattage} />
   </>
 
   return <section className="builder">

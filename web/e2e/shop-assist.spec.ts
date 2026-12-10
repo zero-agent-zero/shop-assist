@@ -458,6 +458,20 @@ test.describe('several drives and a RAM count', () => {
     await expect(page.getByTestId('drive-add')).toBeVisible()
   })
 
+  test('unpriced drives do not hide the total of priced parts', async ({ page }) => {
+    await page.goto('/builder?start=1')
+    await rail(page).nth(2).click()
+    await page.locator('.part-option', { hasText: 'Ryzen 5 7600' }).click()
+    await page.locator('#cpu-price').fill('10000000')
+    await rail(page).nth(5).click()
+    await page.locator('.part-option', { hasText: 'SN850X' }).click()
+    await page.getByTestId('drive-add').click()
+    await page.locator('.part-option', { hasText: '990 PRO' }).click()
+    await expect(page.getByTestId('drive-row')).toHaveCount(2)
+    await expect(total(page)).toHaveText(toman(10_000_000))
+    await expect(page.locator('.mobile-summary .money')).toHaveText(toman(10_000_000))
+  })
+
   test('an old v3 draft opens with its drive and RAM count 1', async ({ page }) => {
     await page.addInitScript(() => {
       if (localStorage.getItem('shop-assist:draft:v4')) return

@@ -6,13 +6,16 @@ import { amountValue } from '../../lib/draft'
 import { AmountField } from './fields'
 
 /** Running total, budget, power and compatibility. Shown beside every step. */
-export function Summary({ idPrefix, review, reviewError, budget, onBudget, partCount, totalParts, psuWattage }: {
+export function Summary({ idPrefix, review, reviewError, budget, onBudget, partCount, rowCount, totalParts, psuWattage }: {
   idPrefix: string
   review?: Review
   reviewError: string
   budget: string
   onBudget: (value: string) => void
+  /** Categories filled, for the "n of 8" progress. */
   partCount: number
+  /** Parts sent for review (each drive is one), which missing prices are counted against. */
+  rowCount: number
   totalParts: number
   psuWattage?: number
 }) {
@@ -30,7 +33,7 @@ export function Summary({ idPrefix, review, reviewError, budget, onBudget, partC
   return <div className="summary card">
     <div className="summary-total" aria-live="polite">
       <span className="summary-label"><Icon name="wallet" size="sm" />{t('summary.total')}</span>
-      <strong className="money">{review && review.missingPrices < partCount ? formatToman(total) : '—'}</strong>
+      <strong className="money">{review && review.missingPrices < rowCount ? formatToman(total) : '—'}</strong>
       <span className="summary-sub">
         {t('summary.progress', { count: partCount, total: totalParts })}
         {review && review.missingPrices > 0 && <> · {tp('summary.missingPrices', review.missingPrices)}</>}
