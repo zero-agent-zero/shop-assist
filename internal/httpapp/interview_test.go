@@ -200,3 +200,9 @@ func TestSuggestEndpointBrandUnavailable(t *testing.T) {
 	suggester.err = fmt.Errorf("%w: cpu", interview.ErrBrandUnavailable)
 	expectError(t, priceCall(mux, "POST", suggestPath, suggestBody, "10.0.0.1:1"), 422, "brand_unavailable")
 }
+
+func TestSuggestEndpointAISlow(t *testing.T) {
+	mux, _, suggester := interviewFixture(``, 500)
+	suggester.err = fmt.Errorf("%w: pick", interview.ErrAISlow)
+	expectError(t, priceCall(mux, "POST", suggestPath, suggestBody, "10.0.0.1:1"), 503, "ai_slow")
+}

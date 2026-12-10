@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,9 +102,17 @@ func (f *fakePrices) Specs(_ context.Context, id int64) (pricing.ProductSpecs, e
 // fakeReader mimics specread.Reader: categories without fields need no AI
 // call; others ask allow once.
 type fakeReader struct {
+	mu      sync.Mutex
 	results map[int64]specread.Result
 	errs    map[int64]error
 	reads   []int64
+	delay   time.Duration
+}
+
+func (f *fakeReader) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.reads)
 }
 
 func (f *fakeReader) Read(ctx context.Context, id int64, cat builder.Category,
@@ -117,6 +126,15 @@ func (f *fakeReader) Read(ctx context.Context, id int64, cat builder.Category,
 	if !allow() {
 		return specread.Result{}, specread.ErrRateLimited
 	}
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return specread.Result{}, ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.reads = append(f.reads, id)
 	if err := f.errs[id]; err != nil {
 		return specread.Result{}, err
@@ -129,6 +147,8 @@ func (f *fakeReader) Read(ctx context.Context, id int64, cat builder.Category,
 }
 
 type fakeLearner struct{ got []specverify.Candidate }
+
+func (r *rig) allowCount() int { return int(r.allowed.Load()) }
 
 func (f *fakeLearner) Learn(c specverify.Candidate) { f.got = append(f.got, c) }
 
@@ -224,7 +244,7 @@ type rig struct {
 	reader  *fakeReader
 	learner *fakeLearner
 	signer  pricing.Signer
-	allowed int
+	allowed atomic.Int32
 	deny    bool
 }
 
@@ -266,7 +286,7 @@ func (r *rig) suggester() *Suggester {
 }
 
 func (r *rig) allow() bool {
-	r.allowed++
+	r.allowed.Add(1)
 	return !r.deny
 }
 
@@ -415,38 +435,17 @@ func TestCandidatesFilterAndKeepNearest(t *testing.T) {
 
 func TestPickRejectsUnknownIDs(t *testing.T) {
 	r := newRig(baseParts())
-	r.chat.replies["Step: pick"] = []string{
-		pickReply(with(goodPicks, "graphics", "d:1"), nil),
-		pickReply(goodPicks, nil),
-	}
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "d:1"), nil)}
 	res, err := r.run(t, needsFor(t, 60_000_000, true))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := r.chat.count("Step: pick"); n != 2 {
+	if n := r.chat.count("Step: pick"); n != 1 {
 		t.Fatalf("%d pick calls", n)
 	}
-	if !res.Passing {
-		t.Fatalf("failures %v", res.Failures)
-	}
-}
-
-func TestRetryFixesMismatch(t *testing.T) {
-	r := newRig(baseParts())
-	r.chat.replies["Step: pick"] = []string{
-		pickReply(with(goodPicks, "cpu", dk("cpu-5600")), nil),
-		pickReply(goodPicks, nil),
-	}
-	res, err := r.run(t, needsFor(t, 60_000_000, true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls := r.chat.calls["Step: pick"]
-	if len(calls) != 2 || !strings.Contains(calls[1][3].Content, builder.RuleCPUSocket) {
-		t.Fatalf("retry %+v", calls)
-	}
-	if !res.Passing || selectionFor(res, builder.CPU).Digikala.ProductID != dkID("cpu-7600") {
-		t.Fatalf("result %+v", res)
+	// The unknown id is replaced by the cheapest graphics card.
+	if g := selectionFor(res, builder.Graphics); !res.Passing || g.Digikala.ProductID != dkID("gpu-7600") {
+		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 	}
 }
 
@@ -466,8 +465,10 @@ func TestOverBudgetReportsShortfall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Passing || res.TotalTomans != 70_000_000 || res.ShortTomans != 10_000_000 || !slices.Contains(res.Failures, "budget") {
-		t.Fatalf("result %+v", res)
+	// Repair saves what it can, but the build stays over budget.
+	if res.Passing || res.TotalTomans > 70_000_000 || res.ShortTomans != res.TotalTomans-60_000_000 || res.ShortTomans <= 0 ||
+		!slices.Equal(res.Failures, []string{"budget"}) || r.chat.count("Step: pick") != 1 {
+		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 	}
 }
 
@@ -480,8 +481,9 @@ func TestNoGraphicsNeedsIntegratedGraphics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Passing || !slices.Contains(res.Failures, "display_output") {
-			t.Fatalf("result %+v", res)
+		// Go swaps in the CPU with integrated graphics.
+		if !res.Passing || selectionFor(res, builder.CPU).Digikala.ProductID != dkID("cpu-7600") {
+			t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 		}
 	})
 	t.Run("flag true", func(t *testing.T) {
@@ -492,7 +494,7 @@ func TestNoGraphicsNeedsIntegratedGraphics(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !res.Passing || selectionFor(res, builder.Graphics) != nil || len(res.Selections) != 7 {
-			t.Fatalf("result %+v", res)
+			t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 		}
 		if strings.Contains(r.chat.calls["Step: pick"][0][1].Content, dk("gpu-4060")+`"`) {
 			t.Fatal("offered graphics cards")
@@ -510,7 +512,7 @@ func TestWarningsDoNotFail(t *testing.T) {
 	}
 	warned := slices.ContainsFunc(res.Review.Checks, func(c builder.Check) bool { return c.Status == builder.StatusWarning })
 	if !res.Passing || !warned || r.chat.count("Step: pick") != 1 {
-		t.Fatalf("result %+v", res)
+		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 	}
 }
 
@@ -522,8 +524,8 @@ func TestAICallCap(t *testing.T) {
 		if !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("err %v", err)
 		}
-		if r.allowed > MaxAICalls {
-			t.Fatalf("%d allow calls", r.allowed)
+		if r.allowCount() > MaxAICalls {
+			t.Fatalf("%d allow calls", r.allowCount())
 		}
 	})
 	t.Run("spec reads", func(t *testing.T) {
@@ -543,16 +545,13 @@ func TestAICallCap(t *testing.T) {
 		}
 		r.reader.results[1004] = specread.Result{Specs: builder.Specs{Socket: "AM4"}, MatchesCategory: true} // cpu
 		r.reader.results[1002] = specread.Result{Specs: builder.Specs{Socket: "AM5"}, MatchesCategory: true} // motherboard
-		r.chat.replies["Step: pick"] = []string{pickReply(first, nil), pickReply(second, nil)}
-		res, err := r.run(t, needs)
-		if err != nil {
+		_ = second
+		r.chat.replies["Step: pick"] = []string{pickReply(first, nil)}
+		if _, err := r.run(t, needs); err != nil {
 			t.Fatal(err)
 		}
-		if r.allowed > MaxAICalls {
-			t.Fatalf("%d allow calls", r.allowed)
-		}
-		if res.Passing || !slices.Contains(res.Failures, builder.RuleCPUSocket) {
-			t.Fatalf("result %+v", res)
+		if r.allowCount() > MaxAICalls || r.chat.count("Step: pick") != 1 {
+			t.Fatalf("%d allow calls, %d picks", r.allowCount(), r.chat.count("Step: pick"))
 		}
 	})
 }
@@ -568,10 +567,7 @@ func TestCategoryMismatchFailsAttempt(t *testing.T) {
 	}
 	r.reader.results[9001] = specread.Result{MatchesCategory: false}
 	r.reader.results[9003] = specread.Result{Specs: builder.Specs{PowerWatts: 115}, MatchesCategory: true}
-	r.chat.replies["Step: pick"] = []string{
-		pickReply(with(goodPicks, "graphics", "d:9001"), nil),
-		pickReply(with(goodPicks, "graphics", "d:9003"), nil),
-	}
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "d:9001"), nil)}
 	res, err := r.run(t, needs)
 	if err != nil {
 		t.Fatal(err)
@@ -632,69 +628,24 @@ func TestSuggestMapsFailures(t *testing.T) {
 	})
 }
 
-func TestAttemptTieBreak(t *testing.T) {
-	cheap := &attempt{failures: []string{"budget"}, warning: true}
-	cheap.review.TotalTomans = 1
-	dear := &attempt{failures: []string{"budget"}}
-	dear.review.TotalTomans = 2
-	if !cheap.better(dear) {
-		t.Fatal("failing attempts: lower total must win over no warning")
-	}
-	warned := &attempt{warning: true}
-	warned.review.TotalTomans = 1
-	clean := &attempt{}
-	clean.review.TotalTomans = 2
-	if !clean.better(warned) {
-		t.Fatal("passing attempts: no warning must win")
-	}
-}
-
 func TestAlternativeNeedsEveryField(t *testing.T) {
-	parts := slices.DeleteFunc(baseParts(), func(p fixturePart) bool { return p.part.Category == builder.Graphics })
-	r := newRig(parts)
-	needs := needsFor(t, 60_000_000, true)
+	r := newRig(nil)
 	price := int64(16_000_000)
-	q := needs.Parts[builder.Graphics].Query
-	r.prices.searches[q] = []pricing.Product{
-		{ID: 9001, Title: "RTX 4060", PriceTomans: &price, InStock: true},
-		{ID: 9002, Title: "RX 7600", PriceTomans: &price, InStock: true},
+	cand := func(id int64) candidate {
+		return candidate{id: fmt.Sprintf("d:%d", id), category: builder.Graphics, product: pricing.Product{ID: id, Title: "card", PriceTomans: &price}}
 	}
-	r.reader.results[9001] = specread.Result{Specs: builder.Specs{PowerWatts: 170}, AIFields: []string{"powerWatts"}, MatchesCategory: true}
-	r.reader.results[9002] = specread.Result{MatchesCategory: true} // read, but no fields
-	r.chat.replies["Step: pick"] = []string{
-		pickReply(with(goodPicks, "graphics", "d:9002", "cpu", dk("cpu-5600")), nil), // mismatch: both reads happen
-		pickReply(with(goodPicks, "graphics", "d:9001"), map[builder.Category][]string{builder.Graphics: {"d:9002"}}),
+	run := &run{s: r.suggester(), reads: map[readKey]specRead{
+		{9001, builder.Graphics}: {result: specread.Result{Specs: builder.Specs{PowerWatts: 170}, MatchesCategory: true}, known: true},
+		{9002, builder.Graphics}: {result: specread.Result{MatchesCategory: true}, known: true}, // read, but no fields
+	}}
+	if _, ok := run.knownSelection(cand(9001)); !ok {
+		t.Fatal("fully read card not offered")
 	}
-	res, err := r.run(t, needs)
-	if err != nil {
-		t.Fatal(err)
+	if _, ok := run.knownSelection(cand(9002)); ok {
+		t.Fatal("card without fields offered")
 	}
-	if !res.Passing || len(res.Alternatives[builder.Graphics]) != 0 {
-		t.Fatalf("result %+v", res.Alternatives)
-	}
-}
-
-// failSecondPick fails the retry pick as the relay would on an outage.
-type failSecondPick struct{ *scriptedChat }
-
-func (f failSecondPick) Chat(ctx context.Context, msgs []llm.Message) (string, error) {
-	if step, _, _ := strings.Cut(msgs[0].Content, "\n"); step == "Step: pick" && f.count(step) >= 1 {
-		return "", errors.New("relay down")
-	}
-	return f.scriptedChat.Chat(ctx, msgs)
-}
-
-func TestRetryFailureKeepsFirstAttempt(t *testing.T) {
-	r := newRig(baseParts())
-	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "cpu", dk("cpu-5600")), nil)}
-	s := r.suggester()
-	s.o.Chat = failSecondPick{r.chat}
-	res, err := s.Suggest(context.Background(), needsFor(t, 60_000_000, true), "en", r.allow)
-	if err != nil {
-		t.Fatalf("err %v", err)
-	}
-	if res.Passing || !slices.Equal(res.Failures, []string{builder.RuleCPUSocket}) {
-		t.Fatalf("result %+v", res)
+	if _, ok := run.knownSelection(cand(9003)); ok {
+		t.Fatal("unread card offered")
 	}
 }
 
@@ -778,5 +729,136 @@ func TestSuggestBrandUnavailable(t *testing.T) {
 	}
 	if r.chat.count("Step: pick") != 0 {
 		t.Fatal("picked although the brand is unavailable")
+	}
+}
+
+// --- repair, time limits, parallel reads ---
+
+func TestRepairFixesSocketMismatch(t *testing.T) {
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "cpu", dk("cpu-5600")), nil)}
+	res, err := r.run(t, needsFor(t, 60_000_000, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Passing || r.chat.count("Step: pick") != 1 {
+		t.Fatalf("result %+v, %d picks", res, r.chat.count("Step: pick"))
+	}
+	if cpu := selectionFor(res, builder.CPU); cpu.Specs.Socket != "AM5" {
+		t.Fatalf("cpu %+v", cpu)
+	}
+}
+
+func TestRepairFixesBudget(t *testing.T) {
+	t.Run("cheaper parts", func(t *testing.T) {
+		r := newRig(baseParts())
+		r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)} // 45.5M
+		res, err := r.run(t, needsFor(t, 43_000_000, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The most over-target parts go first: graphics, then the motherboard.
+		if !res.Passing || res.TotalTomans > 43_000_000 || r.chat.count("Step: pick") != 1 ||
+			selectionFor(res, builder.Graphics).Digikala.ProductID != dkID("gpu-7600") {
+			t.Fatalf("passing %v total %d failures %v", res.Passing, res.TotalTomans, res.Failures)
+		}
+	})
+	t.Run("every candidate over target", func(t *testing.T) {
+		parts := slices.DeleteFunc(baseParts(), func(p fixturePart) bool { return p.part.Category == builder.Case })
+		parts = append(parts,
+			fp("case-dear", builder.Case, builder.Specs{FormFactors: []string{"ATX"}}, 9_000_000),
+			fp("case-dearer", builder.Case, builder.Specs{FormFactors: []string{"ATX"}}, 10_000_000))
+		r := newRig(parts)
+		r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "case", dk("case-dearer")), nil)}
+		res, err := r.run(t, needsFor(t, 60_000_000, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c := selectionFor(res, builder.Case); c == nil {
+			t.Fatalf("no case: %+v", res)
+		}
+	})
+}
+
+func TestRepairSkipsWrongCategory(t *testing.T) {
+	r := newRig(baseParts())
+	fans := fp("case-fans", builder.Case, builder.Specs{}, 500_000)
+	r.add(fans)
+	r.reader.results[dkID("case-fans")] = specread.Result{MatchesCategory: false}
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "case", dk("case-fans")), nil)}
+	res, err := r.run(t, needsFor(t, 60_000_000, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := selectionFor(res, builder.Case); !res.Passing || c.Digikala.ProductID != dkID("case-a") {
+		t.Fatalf("case %+v, result %+v", c, res)
+	}
+}
+
+func TestRepairOfficeWithoutIGPU(t *testing.T) {
+	parts := slices.DeleteFunc(baseParts(), func(p fixturePart) bool { return p.part.ID == "cpu-7600" })
+	r := newRig(parts)
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "", "cpu", dk("cpu-7500f")), nil)}
+	res, err := r.run(t, needsFor(t, 60_000_000, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Passing || !slices.Equal(res.Failures, []string{"display_output"}) || len(res.Selections) != 7 {
+		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
+	}
+}
+
+func TestRepairReadCap(t *testing.T) {
+	parts := baseParts()
+	for i := range 5 {
+		parts = append(parts, fp(fmt.Sprintf("cpu-am4-%d", i), builder.CPU, builder.Specs{Socket: "AM4", PowerWatts: 65}, int64(5_000_000+i)))
+	}
+	parts = append(parts, fp("mb-b550", builder.Motherboard, builder.Specs{Socket: "AM4", Memory: "DDR4", FormFactor: "ATX"}, 4_000_000))
+	r := newRig(parts)
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "cpu", dk("cpu-5600")), nil)}
+	res, err := r.run(t, needsFor(t, 60_000_000, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 7 picked parts with fields, then 3 repair reads of AM4 CPUs; the
+	// AM5 CPUs and other boards stay unread.
+	if n := r.reader.count(); n != 7+maxRepairReads {
+		t.Fatalf("%d reads", n)
+	}
+	if res.Passing || !slices.Contains(res.Failures, builder.RuleCPUSocket) {
+		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
+	}
+}
+
+// blockingChat never answers before the context ends.
+type blockingChat struct{}
+
+func (blockingChat) Chat(ctx context.Context, _ []llm.Message) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestPickTimeoutIsAISlow(t *testing.T) {
+	r := newRig(baseParts())
+	s := r.suggester()
+	s.o.Chat = blockingChat{}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := s.Suggest(ctx, needsFor(t, 60_000_000, true), "en", r.allow); !errors.Is(err, ErrAISlow) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestParallelReads(t *testing.T) {
+	r := newRig(baseParts())
+	r.reader.delay = 50 * time.Millisecond
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	start := time.Now()
+	res, err := r.run(t, needsFor(t, 60_000_000, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 250*time.Millisecond || !res.Passing || r.reader.count() != 7 {
+		t.Fatalf("took %v, %d reads, %+v", took, r.reader.count(), res.Failures)
 	}
 }

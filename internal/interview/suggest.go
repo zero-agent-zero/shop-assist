@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"sync"
 	"time"
 
 	"shop-assist/internal/builder"
@@ -60,23 +60,35 @@ var (
 	// ErrBrandUnavailable means Digikala has no sellable part of the brand
 	// the visitor chose for a category.
 	ErrBrandUnavailable = errors.New("brand unavailable")
+	// ErrAISlow means an AI call on the build path passed its own time limit.
+	ErrAISlow = errors.New("ai slow")
 )
 
 // MaxAICalls bounds the AI calls of one suggestion, spec reads included.
 const MaxAICalls = 12
 
+// Per-call limits inside the request's own limit, so one stalled call cannot
+// use the whole request.
+const (
+	pickTimeout = 20 * time.Second
+	readTimeout = 12 * time.Second
+)
+
 // errCapped means MaxAICalls were used; the caller skips optional work.
 var errCapped = errors.New("ai call cap reached")
 
 // aiBudget wraps the caller's allow: it grants at most MaxAICalls and
-// remembers whether the caller itself said no.
+// remembers whether the caller itself said no. It is safe for concurrent use.
 type aiBudget struct {
+	mu      sync.Mutex
 	allow   func() bool
 	granted int
 	denied  bool
 }
 
 func (b *aiBudget) take() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if b.denied || b.granted >= MaxAICalls {
 		return false
 	}
@@ -86,6 +98,12 @@ func (b *aiBudget) take() bool {
 	}
 	b.granted++
 	return true
+}
+
+func (b *aiBudget) wasDenied() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.denied
 }
 
 // Suggester turns a shopping list into a checked, priced build from live
@@ -105,7 +123,7 @@ func NewSuggester(o Options) *Suggester {
 // chat makes one AI call through the budget.
 func (s *Suggester) chat(ctx context.Context, calls *aiBudget, msgs []llm.Message) (string, error) {
 	if !calls.take() {
-		if calls.denied {
+		if calls.wasDenied() {
 			return "", ErrRateLimited
 		}
 		return "", errCapped
@@ -117,8 +135,9 @@ func (s *Suggester) chat(ctx context.Context, calls *aiBudget, msgs []llm.Messag
 	return reply, nil
 }
 
-// Suggest gathers candidates, has the AI pick once (and retry once on a
-// failed check), and returns the best attempt with signed quotes.
+// Suggest gathers candidates, has the AI pick once, reads the picked parts'
+// specs in parallel, lets Go repair failed checks, and returns the build with
+// signed quotes. The pick is the only AI call besides spec reads.
 func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, allow func() bool) (Result, error) {
 	needs, err := needs.Normalize()
 	if err != nil {
@@ -133,47 +152,26 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	r := &run{s: s, needs: needs, cands: cands, calls: calls, reads: map[readKey]specRead{},
 		now: s.o.Now().UTC(), locale: locale}
 
-	var attempts []*attempt
-	var first *attempt
-	for try := 0; try < 2; try++ {
-		reply, err := s.chat(ctx, calls, r.pickMessages(first))
-		var a *attempt
-		if err == nil {
-			a, err = r.evaluate(ctx, reply)
-		}
-		if err != nil && try == 1 && first != nil && first.invalid == "" {
-			// The retry could not finish (quota, outage), but the first
-			// attempt is complete and still usable.
-			log.Printf("interview: retry pick: %v", err)
-			break
-		}
-		if err != nil && try == 1 && !errors.Is(err, ErrRateLimited) {
-			log.Printf("interview: retry pick: %v", err)
-			break
-		}
-		if err != nil {
-			if errors.Is(err, errCapped) {
-				err = ErrUnavailable
-			}
-			return Result{}, err
-		}
-		attempts = append(attempts, a)
-		if a.invalid == "" && len(a.failures) == 0 {
-			break
-		}
-		first = a
+	pickCtx, cancel := context.WithTimeout(ctx, pickTimeout)
+	reply, err := s.chat(pickCtx, calls, r.pickMessages())
+	slow := errors.Is(pickCtx.Err(), context.DeadlineExceeded)
+	cancel()
+	switch {
+	case err != nil && slow:
+		return Result{}, fmt.Errorf("%w: pick: %v", ErrAISlow, err)
+	case errors.Is(err, errCapped):
+		return Result{}, ErrUnavailable
+	case err != nil:
+		return Result{}, err
 	}
-
-	var chosen *attempt
-	for _, a := range attempts {
-		if a.invalid == "" && (chosen == nil || a.better(chosen)) {
-			chosen = a
-		}
+	a, err := r.evaluate(ctx, reply)
+	if err != nil {
+		return Result{}, err
 	}
-	if chosen == nil {
-		return Result{}, fmt.Errorf("%w: no usable pick", ErrUnavailable)
+	if a, err = r.repair(ctx, a); err != nil {
+		return Result{}, err
 	}
-	return r.result(chosen), nil
+	return r.result(a), nil
 }
 
 func (r *run) result(a *attempt) Result {
@@ -194,7 +192,7 @@ func (r *run) result(a *attempt) Result {
 	if r.s.o.Learner != nil {
 		for _, sel := range a.selections {
 			c := a.picks[sel.Category]
-			if read := r.reads[readKey{c.product.ID, c.category}]; (read.known || len(builder.CategoryFields(c.category)) == 0) {
+			if read, _ := r.known(c); read.known || len(builder.CategoryFields(c.category)) == 0 {
 				r.s.o.Learner.Learn(specverify.Candidate{
 					ProductID: c.product.ID, Category: sel.Category, Title: c.product.Title, Specs: sel.Specs,
 				})

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"shop-assist/internal/builder"
@@ -74,29 +75,15 @@ func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 	return string(raw)
 }
 
-// attempt is one pick and what Go found when checking it.
+// attempt is one set of picks and what Go found when checking it.
 type attempt struct {
-	reply      string // the AI's reply, kept for the retry conversation
-	invalid    string // why the pick could not be used; "" when complete
 	picks      map[builder.Category]candidate
 	why        map[builder.Category]string
 	alts       map[builder.Category][]string
-	selections []builder.Selection
+	selections []builder.Selection // in neededCategories order
 	review     builder.Review
 	failures   []string
 	warning    bool
-}
-
-// better reports whether complete attempt a beats complete attempt b: fewer
-// failures, then (among passing attempts) no warnings, then a lower total.
-func (a *attempt) better(b *attempt) bool {
-	if len(a.failures) != len(b.failures) {
-		return len(a.failures) < len(b.failures)
-	}
-	if len(a.failures) == 0 && a.warning != b.warning {
-		return !a.warning
-	}
-	return a.review.TotalTomans < b.review.TotalTomans
 }
 
 // specRead is a remembered spec read; known is false when the AI call cap
@@ -111,15 +98,17 @@ type readKey struct {
 	category builder.Category
 }
 
-// run carries one Suggest call's state.
+// run carries one Suggest call's state. reads is shared by concurrent reads.
 type run struct {
-	s      *Suggester
-	needs  Needs
-	cands  map[builder.Category][]candidate
-	calls  *aiBudget
-	reads  map[readKey]specRead
-	now    time.Time
-	locale string
+	s           *Suggester
+	needs       Needs
+	cands       map[builder.Category][]candidate
+	calls       *aiBudget
+	mu          sync.Mutex
+	reads       map[readKey]specRead
+	repairReads int // reads of parts the AI did not pick, at most maxRepairReads
+	now         time.Time
+	locale      string
 }
 
 func neededCategories(needs Needs) []builder.Category {
@@ -129,52 +118,127 @@ func neededCategories(needs Needs) []builder.Category {
 	})
 }
 
-// evaluate parses a pick reply and checks it. The error is only for a
-// rate-limited spec read; an unusable pick sets attempt.invalid.
+// pickMessages is the single pick conversation.
+func (r *run) pickMessages() []llm.Message {
+	return []llm.Message{
+		{Role: "system", Content: pickSystem(r.needs, r.locale)},
+		{Role: "user", Content: pickPayload(r.needs, r.cands)},
+	}
+}
+
+// evaluate parses the pick reply, reads the picked parts' specs in parallel
+// and checks the build. A category whose pick is unknown, or reads as not of
+// its category, gets the cheapest candidate that does. A reply without one
+// usable pick is unavailable.
 func (r *run) evaluate(ctx context.Context, reply string) (*attempt, error) {
-	a := &attempt{reply: reply, picks: map[builder.Category]candidate{}, why: map[builder.Category]string{},
+	a := &attempt{picks: map[builder.Category]candidate{}, why: map[builder.Category]string{},
 		alts: map[builder.Category][]string{}}
 	obj, ok := specread.FirstObject(reply)
 	var picks map[builder.Category]string
 	if !ok || json.Unmarshal(obj["picks"], &picks) != nil {
-		a.invalid = "the reply was not the JSON object asked for"
-		return a, nil
+		return nil, fmt.Errorf("%w: the pick reply was not the JSON asked for", ErrUnavailable)
 	}
 	var why map[builder.Category]string
 	_ = json.Unmarshal(obj["why"], &why) // optional
 	var alts map[builder.Category][]string
 	_ = json.Unmarshal(obj["alternatives"], &alts) // optional
-	var problems []string
+	var picked []candidate
 	for _, c := range neededCategories(r.needs) {
 		cand, ok := findCandidate(r.cands[c], picks[c])
 		if !ok {
-			problems = append(problems, fmt.Sprintf("%s: pick one id from the %s list", c, c))
 			continue
 		}
 		a.picks[c] = cand
+		picked = append(picked, cand)
 		if text := strings.TrimSpace(why[c]); text != "" {
 			a.why[c] = truncateRunes(text, maxWhyRunes)
 		}
 		a.alts[c] = alts[c]
 	}
-	if len(problems) > 0 {
-		a.invalid = strings.Join(problems, "; ")
-		return a, nil
+	if len(picked) == 0 {
+		return nil, fmt.Errorf("%w: no usable pick", ErrUnavailable)
+	}
+	if err := r.readAll(ctx, picked); err != nil {
+		return nil, err
 	}
 	for _, c := range neededCategories(r.needs) {
-		sel, problem, err := r.pickedSelection(ctx, a.picks[c])
+		if cand, ok := a.picks[c]; ok && r.usable(cand) {
+			continue
+		}
+		delete(a.why, c)
+		cand, ok, err := r.fill(ctx, c, a.picks[c])
 		if err != nil {
 			return nil, err
 		}
-		if problem != "" {
-			problems = append(problems, problem)
+		if !ok {
+			return nil, fmt.Errorf("%w: no usable %s", ErrUnavailable, c)
+		}
+		a.picks[c] = cand
+	}
+	return r.check(a), nil
+}
+
+// readAll reads candidates' specs concurrently.
+func (r *run) readAll(ctx context.Context, cands []candidate) error {
+	errs := make([]error, len(cands))
+	var wg sync.WaitGroup
+	for i, c := range cands {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = r.read(ctx, c)
+		}()
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// usable reports whether a candidate was read as being of its category.
+func (r *run) usable(c candidate) bool {
+	read, ok := r.known(c)
+	return ok && read.known && read.result.MatchesCategory
+}
+
+// fill returns the cheapest other candidate of a category that reads as of
+// that category, within the repair read cap.
+func (r *run) fill(ctx context.Context, category builder.Category, not candidate) (candidate, bool, error) {
+	for _, cand := range r.cands[category] {
+		if cand.id == not.id {
 			continue
 		}
-		a.selections = append(a.selections, sel)
+		ok, err := r.tryRead(ctx, cand)
+		if err != nil {
+			return candidate{}, false, err
+		}
+		if ok && r.usable(cand) {
+			return cand, true, nil
+		}
 	}
-	if len(problems) > 0 {
-		a.invalid = strings.Join(problems, "; ")
-		return a, nil
+	return candidate{}, false, nil
+}
+
+// tryRead makes sure a candidate the AI did not pick is read, counting
+// against maxRepairReads; false when the cap leaves it unread.
+func (r *run) tryRead(ctx context.Context, c candidate) (bool, error) {
+	if _, ok := r.known(c); ok {
+		return true, nil
+	}
+	if r.repairReads >= maxRepairReads {
+		return false, nil
+	}
+	r.repairReads++
+	_, err := r.read(ctx, c)
+	return err == nil, err
+}
+
+// check builds the selections of an attempt's picks, all read, and records
+// its failures.
+func (r *run) check(a *attempt) *attempt {
+	a.selections, a.failures, a.warning = nil, nil, false
+	for _, c := range neededCategories(r.needs) {
+		cand := a.picks[c]
+		read, _ := r.known(cand)
+		a.selections = append(a.selections, r.selection(cand, read.result.Specs, read.result.AIFields))
 	}
 	a.review = builder.ReviewSelections(a.selections)
 	for _, check := range a.review.Checks {
@@ -191,7 +255,7 @@ func (r *run) evaluate(ctx context.Context, reply string) (*attempt, error) {
 	if !r.needs.NeedsGraphics && !cpuHasIntegratedGraphics(a.selections) {
 		a.failures = append(a.failures, "display_output")
 	}
-	return a, nil
+	return a
 }
 
 // hasIntegratedGraphics is true only for specs read as having built-in
@@ -205,28 +269,29 @@ func cpuHasIntegratedGraphics(sels []builder.Selection) bool {
 	return i >= 0 && hasIntegratedGraphics(sels[i].Specs)
 }
 
-// pickedSelection builds the selection for a pick, reading the Digikala
-// product's specs. A non-empty problem makes the attempt invalid: the
-// product is not of its category, or the AI call cap left its specs unread.
-func (r *run) pickedSelection(ctx context.Context, c candidate) (builder.Selection, string, error) {
-	read, err := r.read(ctx, c)
-	switch {
-	case err != nil:
-		return builder.Selection{}, "", err
-	case !read.known:
-		return builder.Selection{}, fmt.Sprintf("%s: the specs of %s could not be read", c.category, c.id), nil
-	case !read.result.MatchesCategory:
-		return builder.Selection{}, fmt.Sprintf("%s: %s is not a %s", c.category, c.id, c.category), nil
+// known returns a remembered read.
+func (r *run) known(c candidate) (specRead, bool) {
+	if len(builder.CategoryFields(c.category)) == 0 {
+		return specRead{result: specread.Result{MatchesCategory: true}, known: true}, true
 	}
-	return r.selection(c, read.result.Specs, read.result.AIFields), "", nil
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	read, ok := r.reads[readKey{c.product.ID, c.category}]
+	return read, ok
 }
 
-// read reads a Digikala candidate's specs once per Suggest. The caller's
-// allow saying no gives ErrRateLimited; the AI call cap leaves the read
-// unknown; any other failure (spec table, AI, context) gives ErrUnavailable.
+func (r *run) remember(c candidate, read specRead) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reads[readKey{c.product.ID, c.category}] = read
+}
+
+// read reads a Digikala candidate's specs once per Suggest, within
+// readTimeout. The caller's allow saying no gives ErrRateLimited; the AI call
+// cap leaves the read unknown; passing the time limit gives ErrAISlow; any
+// other failure (spec table, AI) gives ErrUnavailable.
 func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
-	key := readKey{c.product.ID, c.category}
-	if read, ok := r.reads[key]; ok {
+	if read, ok := r.known(c); ok {
 		return read, nil
 	}
 	load := func(ctx context.Context) (pricing.ProductSpecs, error) {
@@ -235,18 +300,22 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 		}
 		return r.s.o.Tables.Specs(ctx, c.product.ID)
 	}
-	res, err := r.s.o.Reader.Read(ctx, c.product.ID, c.category, load, r.calls.take)
+	readCtx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	res, err := r.s.o.Reader.Read(readCtx, c.product.ID, c.category, load, r.calls.take)
 	switch {
-	case r.calls.denied:
+	case r.calls.wasDenied():
 		return specRead{}, ErrRateLimited
 	case err == nil:
 		read := specRead{result: res, known: true}
-		r.reads[key] = read
+		r.remember(c, read)
 		return read, nil
-	case errors.Is(err, specread.ErrRateLimited) && ctx.Err() == nil:
+	case errors.Is(err, specread.ErrRateLimited) && readCtx.Err() == nil:
 		read := specRead{} // the call cap was reached
-		r.reads[key] = read
+		r.remember(c, read)
 		return read, nil
+	case errors.Is(readCtx.Err(), context.DeadlineExceeded):
+		return specRead{}, fmt.Errorf("%w: spec read: %v", ErrAISlow, err)
 	}
 	return specRead{}, unavailable("spec read", err)
 }
@@ -266,48 +335,6 @@ func (r *run) selection(c candidate, specs builder.Specs, aiFields []string) bui
 	sel.Digikala = &quote
 	sel.DigikalaToken = r.s.o.Signer.Sign(quote)
 	return sel
-}
-
-// feedback tells the AI why its first pick failed.
-func (r *run) feedback(a *attempt) string {
-	var b strings.Builder
-	if a.invalid != "" {
-		fmt.Fprintf(&b, "Your picks could not be used: %s.\n", a.invalid)
-	} else {
-		b.WriteString("Your picks failed these checks:\n")
-		for _, f := range a.failures {
-			switch f {
-			case "budget":
-				fmt.Fprintf(&b, "- budget: total %d tomans, budget %d tomans, over by %d tomans\n",
-					a.review.TotalTomans, r.needs.BudgetTomans, a.review.TotalTomans-r.needs.BudgetTomans)
-			case "display_output":
-				b.WriteString("- display_output: there is no graphics card, so the CPU must have \"integratedGraphics\": true\n")
-			default:
-				for _, check := range a.review.Checks {
-					if check.Rule == f {
-						fmt.Fprintf(&b, "- %s: %q does not fit %q\n", f, check.Actual, check.Expected)
-					}
-				}
-			}
-		}
-		fmt.Fprintf(&b, "Total %d tomans, budget %d tomans.\n", a.review.TotalTomans, r.needs.BudgetTomans)
-	}
-	b.WriteString("Pick again from the same lists and reply with the same JSON shape only.")
-	return b.String()
-}
-
-// pickMessages is the first pick conversation, or the retry after first.
-func (r *run) pickMessages(first *attempt) []llm.Message {
-	msgs := []llm.Message{
-		{Role: "system", Content: pickSystem(r.needs, r.locale)},
-		{Role: "user", Content: pickPayload(r.needs, r.cands)},
-	}
-	if first != nil {
-		msgs = append(msgs,
-			llm.Message{Role: "assistant", Content: first.reply},
-			llm.Message{Role: "user", Content: r.feedback(first)})
-	}
-	return msgs
 }
 
 // alternatives keeps the AI's alternatives whose specs are known and that
@@ -352,7 +379,7 @@ func (r *run) knownSelection(c candidate) (builder.Selection, bool) {
 	if len(builder.CategoryFields(c.category)) == 0 {
 		return r.selection(c, builder.Specs{}, nil), true
 	}
-	read, ok := r.reads[readKey{c.product.ID, c.category}]
+	read, ok := r.known(c)
 	if !ok || !read.known || !read.result.MatchesCategory {
 		return builder.Selection{}, false
 	}
