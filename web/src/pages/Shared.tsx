@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { CaseVisual } from '../components/CaseVisual'
-import { CheckList, SpecChips } from '../components/Checks'
+import { CheckList, SpecChips, SpecSourceLink } from '../components/Checks'
 import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
-import { api, categories, type Category, type Part, type SharedBuild } from '../lib/api'
+import { api, categories, type Category, type SharedBuild } from '../lib/api'
 import { fromSelections, rememberDraft } from '../lib/draft'
 import { PriceBreakdown } from './builder/PriceBreakdown'
 import { Link, navigate } from '../lib/router'
@@ -11,12 +11,11 @@ import { Link, navigate } from '../lib/router'
 export function Shared({ token }: { token: string }) {
   const { t, tp, formatToman, formatWatts, formatDate } = useI18n()
   const [build, setBuild] = useState<SharedBuild | null>()
-  const [catalog, setCatalog] = useState<Part[]>([])
 
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([api.shared(token, controller.signal), api.catalog(controller.signal)])
-      .then(([shared, parts]) => { setBuild(shared); setCatalog(parts) })
+    api.shared(token, controller.signal)
+      .then(setBuild)
       .catch(() => { if (!controller.signal.aborted) setBuild(null) })
     return () => controller.abort()
   }, [token])
@@ -74,7 +73,6 @@ export function Shared({ token }: { token: string }) {
         {categories.flatMap(category => {
           const rows = build.selections.filter(selection => selection.category === category)
           return (rows.length ? rows : [undefined]).map((selection, index) => {
-            const part = catalog.find(item => item.id === selection?.catalogId)
             const quote = selection?.priceSource === 'digikala' ? selection.digikala : undefined
             const price = quote ? quote.priceTomans : selection?.priceTomans
             const quantity = selection?.quantity && selection.quantity > 1 ? selection.quantity : 1
@@ -84,9 +82,10 @@ export function Shared({ token }: { token: string }) {
             return <li key={category + index} className={selection ? 'is-filled' : 'is-missing'}>
               <div className="review-part">
                 <span className="review-category">{name}</span>
-                <span><bdi className="review-name">{part ? `${part.manufacturer} ${part.model}` : selection?.customName ?? '—'}</bdi>
+                <span><bdi className="review-name">{selection?.customName ?? selection?.catalogName ?? selection?.catalogId ?? '—'}</bdi>
                   {quantity > 1 && <> <span className="times">{t('summary.times', { n: quantity })}</span></>}</span>
-                {selection && <SpecChips category={category} specs={part?.specs ?? selection.specs} aiFields={selection.catalogId ? undefined : selection.aiFields} />}
+                {selection && <SpecChips category={category} specs={selection.specs} aiFields={selection.catalogId ? undefined : selection.aiFields} />}
+                {selection && <SpecSourceLink sourceUrl={selection.sourceUrl} fieldSources={selection.fieldSources} />}
                 {quote && <a className="dk-link" href={quote.url} target="_blank" rel="noopener noreferrer">
                   <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
                 </a>}

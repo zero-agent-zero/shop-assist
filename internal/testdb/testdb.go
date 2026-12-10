@@ -3,7 +3,9 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"net/url"
 	"os"
 	"testing"
@@ -11,10 +13,48 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"shop-assist/internal/catalog"
 	"shop-assist/internal/postgres"
 )
 
+//go:embed testdata/legacy_catalog.json
+var legacyCatalog []byte
+
 func Open(t *testing.T) *postgres.Store {
+	t.Helper()
+	return open(t, false)
+}
+
+// OpenWithLegacyParts installs the old catalog as retired records, as found
+// in a database upgraded from before the live Digikala catalog.
+func OpenWithLegacyParts(t *testing.T) *postgres.Store {
+	t.Helper()
+	return open(t, true)
+}
+
+func legacyParts(t *testing.T) []catalog.Part {
+	t.Helper()
+	var parts []catalog.Part
+	if err := json.Unmarshal(legacyCatalog, &parts); err != nil {
+		t.Fatal(err)
+	}
+	return parts
+}
+
+func LegacyParts(t *testing.T, db *postgres.Store) []catalog.Part {
+	t.Helper()
+	var ids []string
+	for _, part := range legacyParts(t) {
+		ids = append(ids, part.ID)
+	}
+	parts, err := db.LegacyCatalogParts(context.Background(), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parts
+}
+
+func open(t *testing.T, legacy bool) *postgres.Store {
 	t.Helper()
 	raw := os.Getenv("TEST_DATABASE_URL")
 	if raw == "" {
@@ -55,6 +95,16 @@ func Open(t *testing.T) *postgres.Store {
 	t.Cleanup(db.Close)
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+	if legacy {
+		table := pgx.Identifier{schema, "catalog_parts"}.Sanitize()
+		for _, part := range legacyParts(t) {
+			if _, err := admin.Exec(ctx, "INSERT INTO "+table+
+				" (id,category,manufacturer,model,source_url,specs,origin) VALUES ($1,$2,$3,$4,$5,$6,'retired')",
+				part.ID, part.Category, part.Manufacturer, part.Model, part.SourceURL, part.Specs); err != nil {
+				t.Fatalf("legacy catalog fixture: %v", err)
+			}
+		}
 	}
 	return db
 }

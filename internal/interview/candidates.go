@@ -84,12 +84,14 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs) (map[builder.Ca
 			if err != nil {
 				return nil, unavailable("digikala search", err)
 			}
+			var observed []pricing.Product
 			for _, product := range found {
 				id := "d:" + strconv.FormatInt(product.ID, 10)
 				text := titleText(product)
 				if !sellable(product) || !matchesBrand(slot, brand, product.Title+" "+product.TitleEn) || !fitsSlot(slot, text) {
 					continue
 				}
+				observed = append(observed, product)
 				if _, dup := findCandidate(list, id); dup {
 					continue
 				}
@@ -98,6 +100,7 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs) (map[builder.Ca
 					list = append(list, cand)
 				}
 			}
+			s.observe(ctx, needs, slot, observed)
 		}
 		switch {
 		case len(list) == 0 && sized(needs, slot):

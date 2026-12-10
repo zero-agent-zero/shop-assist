@@ -3,6 +3,7 @@ package httpapp
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -20,7 +21,12 @@ const (
 	quoteBudget = 15 * time.Second
 )
 
+type productRefresher interface {
+	RefreshKnownProducts(context.Context, []pricing.Product) error
+}
+
 type prices struct {
+	parts productRefresher
 	*accounts
 	source pricing.PriceSource
 	signer pricing.Signer
@@ -37,7 +43,7 @@ type signedQuote struct {
 
 // RegisterPrices serves Digikala search and quotes. source == nil means
 // Digikala is disabled: the endpoints answer 503.
-func RegisterPrices(mux *http.ServeMux, source pricing.PriceSource, signer pricing.Signer, origin string) {
+func RegisterPrices(mux *http.ServeMux, source pricing.PriceSource, signer pricing.Signer, origin string, stores ...productRefresher) {
 	p := &prices{
 		accounts: &accounts{origin: origin, clientIP: directClient},
 		source:   source,
@@ -45,6 +51,9 @@ func RegisterPrices(mux *http.ServeMux, source pricing.PriceSource, signer prici
 		search:   newLimiter(30, time.Minute),
 		quote:    newLimiter(20, time.Minute),
 		now:      time.Now,
+	}
+	if len(stores) > 0 {
+		p.parts = stores[0]
 	}
 	mux.HandleFunc("GET /api/prices/digikala/search", p.searchProducts)
 	mux.HandleFunc("POST /api/prices/digikala/quote", p.mutation(p.quoteProducts))
@@ -83,6 +92,7 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadGateway, "digikala_unavailable")
 		return
 	}
+	p.refreshKnown(r.Context(), found)
 	now := p.now().UTC()
 	products := make([]signedQuote, 0, len(found))
 	for _, product := range found {
@@ -129,11 +139,13 @@ func (p *prices) quoteProducts(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	quotes := make([]signedQuote, 0, len(input.Items))
 	failed := make([]int64, 0)
+	refreshed := make([]pricing.Product, 0, len(input.Items))
 	for i, item := range input.Items {
 		product, err := p.source.Product(ctx, item.ProductID)
 		now := p.now().UTC()
 		switch {
 		case err == nil:
+			refreshed = append(refreshed, product)
 			quotes = append(quotes, p.sign(pricing.Refresh(previous[i], product, now)))
 		case errors.Is(err, pricing.ErrNotFound) && previous[i] != nil:
 			quotes = append(quotes, p.sign(pricing.Gone(*previous[i], now)))
@@ -141,10 +153,22 @@ func (p *prices) quoteProducts(w http.ResponseWriter, r *http.Request) {
 			failed = append(failed, item.ProductID)
 		}
 	}
+	p.refreshKnown(r.Context(), refreshed)
 	sendJSON(w, http.StatusOK, struct {
 		Quotes []signedQuote `json:"quotes"`
 		Failed []int64       `json:"failed"`
 	}{quotes, failed})
+}
+
+func (p *prices) refreshKnown(ctx context.Context, products []pricing.Product) {
+	if p.parts == nil || len(products) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := p.parts.RefreshKnownProducts(ctx, products); err != nil {
+		log.Print("prices: could not refresh stored product titles")
+	}
 }
 
 // normalizeQuery turns Persian and Arabic digits into Latin ones and

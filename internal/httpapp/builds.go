@@ -1,8 +1,10 @@
 package httpapp
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -11,6 +13,7 @@ import (
 	"shop-assist/internal/catalog"
 	"shop-assist/internal/postgres"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/specread"
 )
 
 type builds struct {
@@ -22,7 +25,7 @@ type builds struct {
 func RegisterBuilds(mux *http.ServeMux, db *postgres.Store, service *auth.Service, signer pricing.Signer, origin string, secure bool) {
 	b := &builds{accounts: defaultAccounts(service, origin, secure), db: db, signer: signer}
 	mux.HandleFunc("GET /api/catalog", b.catalog)
-	mux.HandleFunc("GET /api/presets", b.presets)
+	mux.HandleFunc("GET /api/catalog/legacy", b.legacyCatalog)
 	mux.HandleFunc("POST /api/compatibility", b.mutation(b.compatibility))
 	mux.HandleFunc("POST /api/suggestions", b.mutation(b.suggestions))
 	mux.HandleFunc("GET /api/shared/{token}", b.shared)
@@ -48,6 +51,21 @@ func (b *builds) owned(next func(http.ResponseWriter, *http.Request, int64)) htt
 
 func (b *builds) catalog(w http.ResponseWriter, r *http.Request) {
 	parts, err := b.db.Catalog(r.Context())
+	if err != nil {
+		buildError(w, err)
+		return
+	}
+	sendJSON(w, http.StatusOK, parts)
+}
+
+// legacyCatalog resolves just the IDs of a restored browser draft.
+func (b *builds) legacyCatalog(w http.ResponseWriter, r *http.Request) {
+	ids := r.URL.Query()["id"]
+	if len(ids) == 0 || len(ids) > len(builder.Categories)+builder.MaxDrives-1 {
+		apiError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	parts, err := b.db.LegacyCatalogParts(r.Context(), ids)
 	if err != nil {
 		buildError(w, err)
 		return
@@ -91,28 +109,6 @@ func (b *builds) suggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sendJSON(w, http.StatusOK, catalog.Suggest(parts, input.Category, selections))
-}
-
-func (b *builds) presets(w http.ResponseWriter, r *http.Request) {
-	parts, err := b.db.Catalog(r.Context())
-	if err != nil {
-		buildError(w, err)
-		return
-	}
-	presets, err := catalog.Presets(parts)
-	if err != nil {
-		buildError(w, err)
-		return
-	}
-	type presetView struct {
-		catalog.Preset
-		Review builder.Review `json:"review"`
-	}
-	views := make([]presetView, 0, len(presets))
-	for _, preset := range presets {
-		views = append(views, presetView{preset, builder.ReviewSelections(preset.Selections(parts))})
-	}
-	sendJSON(w, http.StatusOK, views)
 }
 
 func (b *builds) shared(w http.ResponseWriter, r *http.Request) {
@@ -251,37 +247,99 @@ func (b *builds) resolve(w http.ResponseWriter, r *http.Request, inputs []builde
 			apiError(w, http.StatusBadRequest, "invalid_quote")
 			return nil, false
 		}
+		b.resolveSources(r, &selection)
 		selections[i] = selection
 	}
 	if err := builder.ValidateSelections(selections); err != nil {
 		apiError(w, http.StatusBadRequest, "invalid_selections")
 		return nil, false
 	}
-	var catalogByID map[string]catalog.Part
+	var ids []string
+	for _, selection := range selections {
+		if selection.CatalogID != "" {
+			ids = append(ids, selection.CatalogID)
+		}
+	}
+	catalogByID := make(map[string]catalog.Part, len(ids))
+	if len(ids) != 0 {
+		parts, err := b.db.LegacyCatalogParts(r.Context(), ids)
+		if err != nil {
+			buildError(w, err)
+			return nil, false
+		}
+		for _, part := range parts {
+			catalogByID[part.ID] = part
+		}
+	}
 	for i, selection := range selections {
 		if selection.CatalogID != "" {
-			if catalogByID == nil {
-				parts, err := b.db.Catalog(r.Context())
-				if err != nil {
-					buildError(w, err)
-					return nil, false
-				}
-				catalogByID = make(map[string]catalog.Part, len(parts))
-				for _, part := range parts {
-					catalogByID[part.ID] = part
-				}
-			}
 			part, exists := catalogByID[selection.CatalogID]
 			if !exists || part.Category != selection.Category {
 				apiError(w, http.StatusBadRequest, "invalid_catalog_part")
 				return nil, false
 			}
 			selection.Specs = part.Specs
+			selection.CatalogName = part.Manufacturer + " " + part.Model
 		}
 		selections[i] = selection
 		inputs[i].Selection = selection
 	}
 	return selections, true
+}
+
+// resolveSources keeps provenance only for values currently backed by the
+// product's stored specs. A build request can contain arbitrary custom values
+// and must not be able to label arbitrary links as manufacturer evidence.
+func (b *builds) resolveSources(r *http.Request, selection *builder.Selection) {
+	fields, sourceURL := selection.FieldSources, selection.SourceURL
+	selection.FieldSources, selection.SourceURL = nil, ""
+	if selection.CatalogID != "" || len(fields) == 0 {
+		return
+	}
+	selected := specValues(selection.Specs)
+	var cached specread.Cached
+	var known map[string]json.RawMessage
+	if selection.Digikala != nil {
+		stored, ok, err := b.db.CachedSpecRead(r.Context(), selection.Digikala.ProductID, selection.Category)
+		if err == nil && ok && stored.MatchesCategory {
+			cached, known = stored, specValues(stored.Specs)
+		}
+	}
+	for field, source := range fields {
+		value := selected[field]
+		if value == nil {
+			continue
+		}
+		if source != "user" && (string(value) != string(known[field]) || cached.FieldSources[field] != source) {
+			continue
+		}
+		if source == "web" && !trustedLink(sourceURL, cached.SourceURL) {
+			continue
+		}
+		if selection.FieldSources == nil {
+			selection.FieldSources = make(map[string]string)
+		}
+		selection.FieldSources[field] = source
+		if source == "web" {
+			selection.SourceURL = cached.SourceURL
+		}
+	}
+}
+
+// Specs has a fixed JSON representation, including omission of missing values.
+func specValues(specs builder.Specs) map[string]json.RawMessage {
+	encoded, _ := json.Marshal(specs)
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(encoded, &fields)
+	return fields
+}
+
+func trustedLink(requested, stored string) bool {
+	if requested != stored || stored == "" {
+		return false
+	}
+	u, err := url.Parse(stored)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
 }
 
 // priceFromQuote makes the signed token the only source of a Digikala price:

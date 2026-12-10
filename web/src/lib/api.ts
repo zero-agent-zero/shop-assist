@@ -25,7 +25,8 @@ export const countFields: Partial<Record<SpecField, number>> = {
   powerWatts: 2000, wattage: 5000, stickGB: 256, sticks: 8, memorySlots: 16, m2Slots: 12, capacityGB: 100000,
 }
 export const driveTypes = ['NVME', 'SATA', 'HDD'] as const
-export type SpecRead = { specs: Specs; aiFields: SpecField[]; matchesCategory: boolean; cached: boolean }
+export type FieldSources = Partial<Record<SpecField | 'integratedGraphics', 'parsed' | 'table' | 'web' | 'user'>>
+export type SpecRead = { specs: Specs; aiFields: SpecField[]; matchesCategory: boolean; cached: boolean; fieldSources?: FieldSources; sourceUrl?: string }
 
 /** Fields each category's custom form has; the AI reads the same ones. Mirrors builder.CategoryFields. */
 export const categoryFields: Record<Category, SpecField[]> = {
@@ -44,9 +45,14 @@ export type Part = {
   category: Category
   manufacturer: string
   model: string
+  /** English title of an observed Digikala part, when it has one. */
+  modelEn?: string
   sourceUrl: string
   specs: Specs
-  origin?: 'seed' | 'learned'
+  origin?: 'digikala' | 'learned'
+  digikalaProductId?: number
+  aiFields?: SpecField[]
+  fieldSources?: FieldSources
 }
 export type PriceSource = 'manual' | 'digikala'
 export type DigikalaQuote = {
@@ -71,9 +77,12 @@ export type PriceBreakdown = {
 export type Selection = {
   category: Category
   catalogId?: string
+  catalogName?: string
   customName?: string
   specs: Specs
   aiFields?: SpecField[]
+  fieldSources?: FieldSources
+  sourceUrl?: string
   priceTomans: number | null
   priceUpdatedAt?: string
   priceEdited?: boolean
@@ -98,9 +107,6 @@ export type Check = { rule: Rule; status: Status; actual?: string; expected?: st
 export type PowerEstimate = { estimatedWatts: number; recommendedWatts: number }
 export type Review = { totalTomans: number; missingPrices: number; prices: PriceBreakdown; checks: Check[]; power?: PowerEstimate }
 export type Suggestion = { partId: string; status: Status; checks: Check[] }
-export const presetIds = ['starter', 'compact', 'gaming', 'enthusiast'] as const
-export type PresetId = (typeof presetIds)[number]
-export type Preset = { id: PresetId; tier: number; parts: Partial<Record<Category, string>>; review: Review }
 export type BuildSummary = {
   id: string
   name: string
@@ -228,7 +234,8 @@ const id = (value: string) => encodeURIComponent(value)
 
 export const api = {
   catalog: (signal?: AbortSignal) => request<Part[]>('/catalog', 'GET', undefined, signal),
-  presets: (signal?: AbortSignal) => request<Preset[]>('/presets', 'GET', undefined, signal),
+  legacyCatalog: (ids: string[], signal?: AbortSignal) =>
+    request<Part[]>(`/catalog/legacy?${new URLSearchParams(ids.map(id => ['id', id]))}`, 'GET', undefined, signal),
   me: (signal?: AbortSignal) => request<Account>('/me', 'GET', undefined, signal),
   requestCode: (phone: string) => request<{ stagingCode?: string }>('/auth/request-otp', 'POST', { phone }),
   verifyCode: (phone: string, code: string) => request('/auth/verify-otp', 'POST', { phone, code }),

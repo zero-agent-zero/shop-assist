@@ -969,3 +969,14 @@ func TestPickAsksForLowEffortAndShortReasons(t *testing.T) {
 		t.Fatal("pick prompt does not ask for short reasons")
 	}
 }
+
+func TestPickPayloadIncludesKnownSpecs(t *testing.T) {
+	price := int64(1)
+	needs := needsFor(t, 60_000_000, true)
+	cpu := candidate{id: "d:101", category: builder.CPU, slot: builder.CPU, product: pricing.Product{ID: 101, Title: "CPU", PriceTomans: &price}}
+	r := &run{needs: needs, reads: map[readKey]specRead{}, cands: map[builder.Category][]candidate{builder.CPU: {cpu}}}
+	r.remember(cpu, specRead{known: true, result: specread.Result{Specs: builder.Specs{Socket: "AM5"}, MatchesCategory: true}})
+	if message := r.pickMessages()[1].Content; !strings.Contains(message, `"specs":{"socket":"AM5"}`) {
+		t.Fatalf("pick lacks stored CPU specs: %s", message)
+	}
+}

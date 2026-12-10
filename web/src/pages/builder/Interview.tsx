@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
+import { SpecSourceLink } from '../../components/Checks'
 import { useI18n } from '../../i18n'
 import {
   api, errorCode, type Alternative, type Answers, type BrandGroup, type InterviewChoices, type Part, type Selection, type StorageLayout,
@@ -403,6 +404,7 @@ export function Interview({ catalog, onUse, onCancel }: {
               </div>
               <div className="interview-part-meta">
                 {price !== null && price !== undefined ? <span className="money"><bdi>{formatToman(price * count)}</bdi></span> : <span className="muted">{t('builder.price.unavailable')}</span>}
+                <SpecSourceLink sourceUrl={selection.sourceUrl} fieldSources={selection.fieldSources} />
                 {selection.digikala && (selection.digikala.inStock
                   ? <span className="pill ok">{t('interview.inStock')}</span>
                   : <span className="pill warn">{t('builder.price.outOfStock')}</span>)}
@@ -568,6 +570,7 @@ export function Interview({ catalog, onUse, onCancel }: {
       <h2 className="step-title">{title}</h2>
       {body}
       {step >= 0 && <ol className="interview-progress" data-testid="interview-progress">
+        <p className="muted">{t('interview.waitTime')}</p>
         {progressKeys.map((key, index) => <li key={key} className={index < step ? 'done' : index === step ? 'now' : undefined}>
           {index < step ? <Icon name="check" size="sm" /> : index === step ? <span className="spinner" aria-hidden="true" /> : <span className="interview-pending" aria-hidden="true" />}
           {t(key)}

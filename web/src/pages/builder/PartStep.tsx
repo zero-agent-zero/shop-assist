@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
-import { SpecChips, StatusIcon } from '../../components/Checks'
+import { SpecChips, SpecSourceLink, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
 import { categoryFields, countFields, driveTypes, requiredCategories, type Category, type Part, type SignedQuote, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
@@ -114,6 +114,7 @@ function PartSpecs({ category, selected, reading }: { category: Category; select
     {reading
       ? <p className="spec-reading" data-testid="spec-reading" role="status"><span className="spinner" aria-hidden="true" />{t('builder.ai.reading')}</p>
       : chips}
+    {!reading && <SpecSourceLink sourceUrl={selected.sourceUrl} fieldSources={selected.fieldSources} />}
     {marked && <p className="ai-legend">{t('builder.ai.legend')}</p>}
     {note && <p className="spec-note" data-testid="spec-note"><Icon name="info" size="sm" />
       <span>{t(`builder.ai.${note}`, note === 'mismatch' ? { category: t(`categories.${category}.name`) } : undefined)}</span>
@@ -295,7 +296,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
   /** Shown above the options, such as the storage step's drive list. */
   children?: ReactNode
 }) {
-  const { t, tp } = useI18n()
+  const { t, tp, locale } = useI18n()
   const [query, setQuery] = useState('')
   const [customOpen, setCustomOpen] = useState(selected?.source === 'custom')
   const [findOpen, setFindOpen] = useState(false)
@@ -305,7 +306,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
   const fit = new Map(suggestions?.map(suggestion => [suggestion.partId, suggestion.status]))
   const needle = query.trim().toLowerCase()
   const visible = parts
-    .filter(part => !needle || `${part.manufacturer} ${part.model}`.toLowerCase().includes(needle))
+    .filter(part => !needle || `${part.manufacturer} ${part.model} ${part.modelEn ?? ''}`.toLowerCase().includes(needle))
     .map((part, index) => ({ part, index, status: fit.get(part.id) }))
     .sort((a, b) => (fitOrder[a.status ?? 'insufficient'] - fitOrder[b.status ?? 'insufficient']) || a.index - b.index)
   const firstConflict = visible.findIndex(item => item.status === 'mismatch')
@@ -341,7 +342,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
 
     <ul className="part-list">
       {visible.map(({ part, status }, index) => {
-        const isSelected = selected?.source === part.id
+        const isSelected = selected?.source === part.id || selected?.storedPartId === part.id || (Boolean(part.digikalaProductId) && selected?.digikala?.quote.productId === part.digikalaProductId)
         return <li key={part.id} className={isSelected ? 'is-selected' : undefined}>
           {index === firstConflict && <h3 className="part-divider">{t('builder.conflictGroup')}</h3>}
           <div className="part-card">
@@ -350,7 +351,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
               <span className="part-radio" aria-hidden="true">{isSelected && <Icon name="check" size="sm" />}</span>
               <span className="part-main">
                 <span className="part-brand">{part.manufacturer}</span>
-                <span className="part-model"><bdi dir="ltr">{part.model}</bdi></span>
+                <span className="part-model"><bdi dir="auto">{locale === 'en' && part.modelEn ? part.modelEn : part.model}</bdi></span>
                 <SpecChips category={category} specs={part.specs} />
               </span>
               <span className="part-fit">
@@ -358,16 +359,23 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
               </span>
               <span className="visually-hidden">{isSelected ? t('builder.selected') : t('builder.choose')}</span>
             </button>
-            <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
+            {part.sourceUrl && <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
               {t('common.manufacturerSpec')}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
-            </a>
-            {isSelected && selected && <PricePanel slot={slot} label={`${part.manufacturer} ${part.model}`} selected={selected}
-              digikala={digikala} onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />}
+            </a>}
           </div>
         </li>
       })}
     </ul>
-    {visible.length === 0 && <p className="empty-note">{t('builder.noResults', { query })}</p>}
+    {/* No stored parts yet: point straight to the Digikala search, without
+        opening the modal on its own (that would block the whole page). */}
+    {parts.length === 0
+      ? <div className="empty-note empty-store" data-testid="empty-store">
+        <p>{t('builder.emptyStore')}</p>
+        {digikala.enabled && <button type="button" className="button primary" aria-haspopup="dialog" onClick={() => setFindOpen(true)}>
+          <Icon name="search" size="sm" />{t('builder.ai.find')}
+        </button>}
+      </div>
+      : visible.length === 0 && <p className="empty-note">{t('builder.noResults', { query })}</p>}
 
     <div className={'custom-box' + (customOpen ? ' is-open' : '')}>
       <div className="custom-actions">
@@ -387,6 +395,13 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
         <PricePanel slot={slot} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
       </div>}
     </div>
+
+    {selected && selected.source !== 'custom' && <div className="part-card is-selected">
+      <bdi>{selected.name}</bdi>
+      <SpecChips category={category} specs={selected.specs} />
+      <PricePanel slot={slot} label={selected.name} selected={selected} digikala={digikala}
+        onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
+    </div>}
 
     <div className="step-nav">
       <button type="button" className="button ghost" onClick={onBack} disabled={isFirst}><Icon name="back" />{t('common.back')}</button>

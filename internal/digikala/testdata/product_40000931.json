@@ -1,0 +1,52 @@
+{
+  "status": 200,
+  "data": {
+    "product": {
+      "id": 40000931,
+      "title_fa": "پردازنده اینتل مدل Core i5 14500",
+      "title_en": "Intel Core i5 14500 Processor",
+      "url": {
+        "uri": "/product/dkp-40000931/"
+      },
+      "status": "marketable",
+      "images": {
+        "main": {
+          "url": [
+            "https://dkstatics-public.digikala.com/digikala-products/40000931.jpg"
+          ]
+        }
+      },
+      "default_variant": {
+        "price": {
+          "selling_price": 190000000,
+          "rrp_price": 190000000
+        }
+      },
+      "specifications": [
+        {
+          "title": "مشخصات فنی",
+          "attributes": [
+            {
+              "title": "سوکت",
+              "values": [
+                "LGA 1700"
+              ]
+            },
+            {
+              "title": "حداکثر توان مصرفی",
+              "values": [
+                "154 وات"
+              ]
+            },
+            {
+              "title": "پردازنده گرافیکی مجتمع",
+              "values": [
+                "دارای پردازنده گرافیکی مجتمع"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

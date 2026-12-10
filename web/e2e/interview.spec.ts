@@ -3,21 +3,16 @@ import fa from '../src/i18n/locales/fa.json' with { type: 'json' }
 
 // The "Help me choose" guided steps against cmd/fake-digikala. The steps make no AI calls: the brands,
 // memory and storage steps load brands and drive sizes from /api/interview/options (Digikala searches
-// only); Build sends the answers to /api/interview/suggest. Searches for the interview's Persian
-// queries return search_<category>.json (search_hdd.json for hard disks): compatible AM5/DDR5/ATX
-// parts (CPUs with integrated graphics); the fake picks the cheapest of each slot and offers the
-// others as alternatives. Only drive alternatives survive (no fields to read), so the swap happens
-// there. The fake verifier confirms only the ASUS RTX 4060 card (product 40000071), which is then
-// learned as dk-40000071.
-//
-// The server allows 3 suggestions per IP per hour for the app container's lifetime, so this file
-// makes exactly two (the priced build and the over-budget build) and the tests run in order.
-test.describe.configure({ mode: 'serial', timeout: 90_000 })
+// only). The fake API exercises a final pick, a web-backed spec, and a motherboard replacement
+// found through interview tools. The server allows three real suggestions per IP per hour, so the
+// three builds here share one serial suite.
+test.describe.configure({ mode: 'serial', timeout: 120_000 })
 
 const t = fa
 const steps = fa.interview.steps
 const fakeRelay = process.env.PLAYWRIGHT_FAKE_RELAY_URL ?? 'http://fake-digikala:8081'
 const graphicsProductId = 40000071
+const graphicsSource = 'https://fake-digikala/pages/rtx4060.html'
 const requiredCategories = ['case', 'motherboard', 'cpu', 'cooler', 'memory', 'storage', 'graphics', 'power'] as const
 
 async function fitsViewport(page: Page) {
@@ -39,7 +34,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   // The fake answers within a second; hold the suggestion briefly so the progress list can be seen.
   await page.route('**/api/interview/suggest', async route => {
-    const response = await route.fetch({ timeout: 60_000 })
+    const response = await route.fetch({ timeout: 100_000 })
     await new Promise(resolve => setTimeout(resolve, 1500))
     await route.fulfill({ response })
   })
@@ -185,7 +180,7 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   await expect(page.getByTestId('interview-progress')).toBeVisible()
 
   const result = page.getByTestId('interview-result')
-  await expect(result).toBeVisible({ timeout: 50_000 })
+  await expect(result).toBeVisible({ timeout: 95_000 })
   const statsResponse = await request.get(`${fakeRelay}/openai/_stats?scope=interview`)
   await expect(statsResponse).toBeOK()
   const stats = await statsResponse.json()
@@ -193,6 +188,8 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   expect(stats.specReads.motherboard ?? 0).toBe(0)
   expect(stats.specReads.graphics).toBeGreaterThan(0)
   expect(stats.picks).toBe(1)
+  expect(stats.agentTurns).toBe(1)
+  expect(stats.webReads).toBe(1)
   expect(sent.answers).toMatchObject({
     use: 'gaming', detail: '1440p', budgetTomans: 100_000_000, tier: 'premium', cpuBrand: 'amd', gpuBrand: 'nvidia',
     priorities: ['upgrade'], note: 'برای بازی‌های آنلاین', boardBrand: 'asus', memoryGB: 32, memorySticks: 2,
@@ -206,6 +203,7 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   }
   await expect(page.getByTestId('interview-part-graphics')).toContainText('RTX 4060')
   await expect(page.getByTestId('interview-part-graphics').locator('.ai-mark')).toHaveCount(1)
+  await expect(page.getByTestId('interview-part-graphics').getByTestId('spec-source-link')).toHaveAttribute('href', graphicsSource)
   await expect(page.getByTestId('interview-part-motherboard')).toContainText('TUF')
   const hdd = page.getByTestId('interview-part-storage#1')
   await expect(hdd).toContainText(steps.hdd)
@@ -262,7 +260,7 @@ test('an over-budget build reports the shortfall', async ({ page }) => {
   for (let i = 0; i < 4; i++) await next(page) // brands, memory (16 GB as 2 × 8 GB), storage
   await expect(page.getByText(steps.priorities)).toBeVisible()
   await page.getByTestId('step-build').click()
-  await expect(page.getByTestId('interview-result')).toBeVisible({ timeout: 50_000 })
+  await expect(page.getByTestId('interview-result')).toBeVisible({ timeout: 95_000 })
   const short = page.getByTestId('interview-short')
   await expect(short).toBeVisible()
   await expect(short).toContainText(/[0-9۰-۹]/)
@@ -283,15 +281,44 @@ test('interview is hidden when AI is off', async ({ page }) => {
   await expect(page.getByTestId('interview-start')).toHaveCount(0)
 })
 
-async function walkToBuild(page: Page) {
+async function walkToBuild(page: Page, options: { note?: string; motherboard?: string } = {}) {
   await openInterview(page)
   await choose(page, steps.use.gaming)
   await next(page)
   await next(page) // 1080p is chosen by default
   await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
-  for (let i = 0; i < 5; i++) await next(page) // tier, brands, memory, storage
+  await next(page) // budget → tier
+  await next(page) // tier → brands
+  if (options.motherboard) {
+    await page.getByTestId('step-group-motherboard-brand').getByTestId('step-option').filter({ hasText: options.motherboard }).click()
+  }
+  for (let i = 0; i < 3; i++) await next(page) // brands, memory, storage
+  if (options.note) await page.getByTestId('step-note').fill(options.note)
   await page.getByTestId('step-build').click()
 }
+
+test('the agent finds a compatible motherboard and reuses the stored web spec', async ({ page, request }) => {
+  const statsUrl = `${fakeRelay}/openai/_stats?scope=interview`
+  const before = await request.get(statsUrl)
+  await expect(before).toBeOK()
+  const previous = await before.json()
+  const suggestion = page.waitForResponse(response => response.url().endsWith('/api/interview/suggest'))
+  await walkToBuild(page, { note: 'agent-repair-fixture', motherboard: 'MSI' })
+  expect(await (await suggestion).json()).toMatchObject({ passing: true })
+  await expect(page.getByTestId('interview-result')).toBeVisible({ timeout: 95_000 })
+  await expect(page.getByTestId('interview-part-motherboard')).toContainText('PRO B650M-P')
+  await expect(page.getByTestId('interview-part-graphics').getByTestId('spec-source-link')).toHaveAttribute('href', graphicsSource)
+  await expect(page.getByTestId('interview-short')).toHaveCount(0)
+
+  const after = await request.get(statsUrl)
+  await expect(after).toBeOK()
+  const stats = await after.json()
+  expect(stats.agentTurns - previous.agentTurns).toBe(3)
+  expect(stats.mismatchChecks - previous.mismatchChecks).toBe(1)
+  expect(stats.completedSearches - previous.completedSearches).toBe(1)
+  expect(stats.webReads).toBe(previous.webReads)
+  expect(stats.specReads.graphics).toBe(previous.specReads.graphics)
+})
 
 for (const [status, code, message] of [
   [403, 'invalid_origin', t.errors.invalid_origin],

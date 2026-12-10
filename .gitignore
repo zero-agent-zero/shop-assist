@@ -7,3 +7,10 @@
 /web/test-results/
 /.superpowers/
 /bin/
+/graphify-out/
+
+# Local Claude outputs (may contain secrets)
+Claude outputs/
+
+# Other coding agents' local state
+/.codex/

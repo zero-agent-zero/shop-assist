@@ -8,7 +8,19 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"shop-assist/internal/builder"
+	"shop-assist/internal/catalog"
 )
+
+func storedParts(context.Context) ([]catalog.Part, error) {
+	return []catalog.Part{
+		{ID: "intel-core-i5-14400f", Category: builder.CPU, Specs: builder.Specs{Socket: "LGA1700"}},
+		{ID: "amd-ryzen-5-5600", Category: builder.CPU, Specs: builder.Specs{Socket: "AM4"}},
+		{ID: "amd-ryzen-5-7600", Category: builder.CPU, Specs: builder.Specs{Socket: "AM5"}},
+		{ID: "asrock-b650m-pro-rs", Category: builder.Motherboard, Specs: builder.Specs{Socket: "AM5"}},
+	}, nil
+}
 
 func call(t *testing.T, server *Server, message string) map[string]any {
 	t.Helper()
@@ -30,7 +42,7 @@ func structured(t *testing.T, reply map[string]any) map[string]any {
 }
 
 func TestStdioHandshakeAndTools(t *testing.T) {
-	server := New(EmbeddedSource, "test")
+	server := New(storedParts, "test")
 	input := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
@@ -44,13 +56,13 @@ func TestStdioHandshakeAndTools(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("expected 2 replies (notification gets none), got %d: %s", len(lines), out.String())
 	}
-	if !strings.Contains(lines[0], ProtocolVersion) || !strings.Contains(lines[1], "check_build") {
+	if !strings.Contains(lines[0], ProtocolVersion) || !strings.Contains(lines[1], "check_build") || strings.Contains(out.String(), "preset") {
 		t.Fatalf("unexpected replies: %s", out.String())
 	}
 }
 
 func TestCheckBuildFindsMismatchAndMissingParts(t *testing.T) {
-	server := New(EmbeddedSource, "test")
+	server := New(storedParts, "test")
 	reply := call(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_build","arguments":{"selections":[
 		{"category":"cpu","catalogId":"intel-core-i5-14400f"},
 		{"category":"motherboard","catalogId":"asrock-b650m-pro-rs"}]}}}`)
@@ -62,7 +74,7 @@ func TestCheckBuildFindsMismatchAndMissingParts(t *testing.T) {
 }
 
 func TestSuggestPartsExcludesConflicts(t *testing.T) {
-	server := New(EmbeddedSource, "test")
+	server := New(storedParts, "test")
 	reply := call(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"suggest_parts","arguments":{"category":"cpu","selections":[{"category":"motherboard","catalogId":"asrock-b650m-pro-rs"}]}}}`)
 	text, _ := json.Marshal(structured(t, reply))
 	if strings.Contains(string(text), "intel-core-i5-14400f") || strings.Contains(string(text), "amd-ryzen-5-5600") || !strings.Contains(string(text), "amd-ryzen-5-7600") {
@@ -71,7 +83,7 @@ func TestSuggestPartsExcludesConflicts(t *testing.T) {
 }
 
 func TestToolAndProtocolErrors(t *testing.T) {
-	server := New(EmbeddedSource, "test")
+	server := New(storedParts, "test")
 	if reply := call(t, server, `{"jsonrpc":"2.0","id":1,"method":"nope"}`); reply["error"] == nil {
 		t.Error("unknown method should be a protocol error")
 	}
@@ -85,7 +97,7 @@ func TestToolAndProtocolErrors(t *testing.T) {
 }
 
 func TestHTTPRejectsForeignOrigins(t *testing.T) {
-	handler := New(EmbeddedSource, "test").HTTPHandler("http://127.0.0.1:3000")
+	handler := New(storedParts, "test").HTTPHandler("http://127.0.0.1:3000")
 	send := func(origin, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 		if origin != "" {
@@ -108,7 +120,7 @@ func TestHTTPRejectsForeignOrigins(t *testing.T) {
 }
 
 func TestCheckBuildAcceptsDrivesAndCount(t *testing.T) {
-	server := New(EmbeddedSource, "test")
+	server := New(storedParts, "test")
 	reply := call(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_build","arguments":{"selections":[
 		{"category":"memory","customName":"RAM","priceTomans":8000000,"quantity":2},
 		{"category":"storage","customName":"SSD","priceTomans":5000000},

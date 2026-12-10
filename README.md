@@ -25,7 +25,7 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 | --- | --- |
 | Go HTTP server, embedded frontend, API under `/api` | `cmd/shop-assist`, `internal/httpapp` |
 | Compatibility rules, power estimate, part suggestions | `internal/builder`, `internal/catalog` |
-| Curated catalog and ready builds (versioned seed) | `internal/catalog/seed.json`, `presets.json` |
+| Stored Digikala parts and catalog compatibility | `internal/postgres/specreads.go`, `internal/catalog` |
 | PostgreSQL storage and migrations | `internal/postgres` |
 | MCP server (stdio and Streamable HTTP) | `internal/mcp` |
 | React + TypeScript frontend | `web/src` |
@@ -62,6 +62,8 @@ Or with Go and Node on the host:
 
 ```sh
 make install                  # npm ci
+make dev                      # all in one: PostgreSQL in Docker, Go API on :3000, Vite on http://127.0.0.1:5173
+# or in two terminals:
 make dev-api                  # PostgreSQL in Docker + Go API on :3000
 make dev-web                  # Vite on http://127.0.0.1:5173 (proxies /api and /mcp)
 ```
@@ -69,7 +71,7 @@ make dev-web                  # Vite on http://127.0.0.1:5173 (proxies /api and 
 ### MCP server
 
 ```sh
-make mcp                      # stdio, no database needed
+make mcp                      # stdio, uses the migrated local database
 ```
 
 Set `MCP_HTTP=true` to also serve `http://127.0.0.1:3000/mcp`. Client setup for Claude Desktop and Claude Code is in [docs/mcp.md](docs/mcp.md).

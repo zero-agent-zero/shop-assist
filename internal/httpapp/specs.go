@@ -69,7 +69,7 @@ func (s *specs) read(w http.ResponseWriter, r *http.Request) {
 		return s.source.Specs(ctx, quote.ProductID)
 	}
 	allow := func() bool { return s.allowRead(ip) }
-	res, err := s.reader.Read(r.Context(), quote.ProductID, input.Category, load, allow)
+	res, err := s.reader.ReadWithWeb(r.Context(), quote.ProductID, input.Category, load, allow)
 	switch {
 	case err == nil:
 	case errors.Is(err, specread.ErrRateLimited):
@@ -88,11 +88,13 @@ func (s *specs) read(w http.ResponseWriter, r *http.Request) {
 		aiFields = []string{}
 	}
 	sendJSON(w, http.StatusOK, struct {
-		Specs           builder.Specs `json:"specs"`
-		AIFields        []string      `json:"aiFields"`
-		MatchesCategory bool          `json:"matchesCategory"`
-		Cached          bool          `json:"cached"`
-	}{res.Specs, aiFields, res.MatchesCategory, res.Cached})
+		Specs           builder.Specs     `json:"specs"`
+		AIFields        []string          `json:"aiFields"`
+		MatchesCategory bool              `json:"matchesCategory"`
+		Cached          bool              `json:"cached"`
+		FieldSources    map[string]string `json:"fieldSources,omitempty"`
+		SourceURL       string            `json:"sourceUrl,omitempty"`
+	}{res.Specs, aiFields, res.MatchesCategory, res.Cached, res.FieldSources, res.SourceURL})
 }
 
 // allowRead charges one uncached read to the IP's hourly limit and the

@@ -212,11 +212,11 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestReadUsesFreshCache(t *testing.T) {
+func TestReadUsesCompleteCacheWithoutExpiry(t *testing.T) {
 	store := newMemStore()
 	store.rows[storeKey(7, builder.CPU)] = Cached{
-		ProductID: 7, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5"}, AIFields: []string{"socket"},
-		MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow.Add(-6 * 24 * time.Hour),
+		ProductID: 7, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: boolPtr(true)}, AIFields: []string{"socket"},
+		MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow.AddDate(-1, 0, 0),
 	}
 	chat := &fakeChat{reply: `{}`}
 	var loads counter
@@ -225,7 +225,7 @@ func TestReadUsesFreshCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Result{Specs: builder.Specs{Socket: "AM5"}, AIFields: []string{"socket"}, MatchesCategory: true, Cached: true}
+	want := Result{Specs: builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: boolPtr(true)}, AIFields: []string{"socket"}, FieldSources: map[string]string{"socket": "table", "powerWatts": "parsed", "integratedGraphics": "parsed"}, MatchesCategory: true, Cached: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Read = %+v, want %+v", got, want)
 	}
@@ -237,7 +237,7 @@ func TestReadUsesFreshCache(t *testing.T) {
 func TestReadRereadsStaleCache(t *testing.T) {
 	stale := []Cached{
 		{ParserVersion: 0, ReadAt: testNow},
-		{ParserVersion: ParserVersion, ReadAt: testNow.Add(-8 * 24 * time.Hour)},
+		{ParserVersion: 3, ReadAt: testNow},
 	}
 	for _, row := range stale {
 		store := newMemStore()
@@ -259,7 +259,7 @@ func TestReadRereadsStaleCache(t *testing.T) {
 	}
 }
 
-func TestReadCachesOnlyWithSpecTable(t *testing.T) {
+func TestReadStoresValidFieldsEvenWithTitleOnly(t *testing.T) {
 	store := newMemStore()
 	chat := &fakeChat{reply: `{"matchesCategory":true,"socket":"AM5","powerWatts":88}`}
 	var loads counter
@@ -270,7 +270,7 @@ func TestReadCachesOnlyWithSpecTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRow := Cached{ProductID: 1, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
-		AIFields: []string{"powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow}
+		AIFields: []string{"powerWatts"}, FieldSources: map[string]string{"socket": "parsed", "powerWatts": "table"}, Title: "پردازنده ای ام دی Ryzen 5 7600", TitleEn: "AMD Ryzen 5 7600", MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow}
 	if row, ok := store.row(1, builder.CPU); !ok || !reflect.DeepEqual(row, wantRow) {
 		t.Errorf("saved %+v, want %+v", row, wantRow)
 	}
@@ -282,8 +282,8 @@ func TestReadCachesOnlyWithSpecTable(t *testing.T) {
 	if err != nil || got.Specs.Socket != "AM5" {
 		t.Fatalf("title-only Read = %+v, %v", got, err)
 	}
-	if _, ok := store.row(2, builder.CPU); ok {
-		t.Error("title-only read was saved")
+	if row, ok := store.row(2, builder.CPU); !ok || row.Title != "Ryzen 5 7600" || row.FieldSources["socket"] != "table" {
+		t.Errorf("title-only fields were not saved: %+v", row)
 	}
 
 	chat.reply = `{"matchesCategory":false}`
@@ -360,8 +360,8 @@ func TestReadMapsFailures(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) {
 		t.Errorf("unparsable reply: err %v", err)
 	}
-	if n := store.saveCount(); n != 0 {
-		t.Errorf("%d rows saved after failures", n)
+	if row, ok := store.row(1, builder.CPU); !ok || row.Specs.Socket != "AM5" || row.FieldSources["socket"] != "parsed" || row.Specs.PowerWatts != 0 {
+		t.Errorf("expected only the Go-parsed socket to survive failed reads: %+v", row)
 	}
 }
 
@@ -625,32 +625,6 @@ func TestCPUReadsIntegratedGraphics(t *testing.T) {
 
 func boolPtr(b bool) *bool { return &b }
 
-// Stored reads are reused for a week, then read again and replaced.
-func TestCachedReadExpiresAfterAWeek(t *testing.T) {
-	if MaxAge != 7*24*time.Hour {
-		t.Fatalf("MaxAge = %v", MaxAge)
-	}
-	for days, reread := range map[int]bool{6: false, 8: true} {
-		store := newMemStore()
-		store.rows[storeKey(7, builder.CPU)] = Cached{ProductID: 7, Category: builder.CPU, Specs: builder.Specs{Socket: "AM4"},
-			AIFields: []string{"socket"}, MatchesCategory: true, ParserVersion: ParserVersion,
-			ReadAt: testNow.Add(-time.Duration(days) * 24 * time.Hour)}
-		chat := &fakeChat{reply: `{"socket":"AM5"}`}
-		var loads counter
-		var allows atomic.Int32
-		got, err := newTestReader(chat, store).Read(context.Background(), 7, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if (chat.calls.Load() == 1) != reread || got.Cached == reread {
-			t.Errorf("%d days: read %+v, chat calls %d", days, got, chat.calls.Load())
-		}
-		if saved, _ := store.row(7, builder.CPU); reread && (saved.Specs.Socket != "AM5" || !saved.ReadAt.Equal(testNow)) {
-			t.Errorf("%d days: row not replaced: %+v", days, saved)
-		}
-	}
-}
-
 func TestReadsMemoryBoardAndDriveCounts(t *testing.T) {
 	for cat, keys := range map[builder.Category][]string{
 		builder.Memory:      {`"stickGB"`, `"sticks"`},
@@ -786,5 +760,27 @@ func TestPromptCanRequestIntegratedGraphicsAlone(t *testing.T) {
 	system = Prompt(builder.CPU, ryzenSpecs, []string{"powerWatts"})[0].Content
 	if !strings.Contains(system, `"powerWatts"`) || strings.Contains(system, `"integratedGraphics"`) {
 		t.Fatalf("unexpected prompt: %s", system)
+	}
+}
+
+func TestStoredFieldsAreReusedWhenFillingGaps(t *testing.T) {
+	store := newMemStore()
+	store.rows[storeKey(19, builder.CPU)] = Cached{
+		ProductID: 19, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5"},
+		MatchesCategory: true, ParserVersion: ParserVersion, ReadAt: testNow.AddDate(-1, 0, 0),
+	}
+	chat := &fakeChat{
+		reply:    `{"socket":"LGA1700","powerWatts":88,"integratedGraphics":true}`,
+		messages: make(chan []llm.Message, 1),
+	}
+	var loads counter
+	var allows atomic.Int32
+	got, err := newTestReader(chat, store).Read(context.Background(), 19, builder.CPU,
+		loads.load(pricing.ProductSpecs{Rows: []pricing.SpecRow{{Title: "Cores", Value: "6"}}}, nil), allowWith(true, &allows))
+	if err != nil || got.Specs.Socket != "AM5" || got.Specs.PowerWatts != 88 {
+		t.Fatalf("read = %+v, %v", got, err)
+	}
+	if prompt := (<-chat.messages)[0].Content; strings.Contains(prompt, `"socket"`) {
+		t.Fatalf("prompt asks for an already stored field: %s", prompt)
 	}
 }

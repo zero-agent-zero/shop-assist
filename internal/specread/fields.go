@@ -1,0 +1,84 @@
+package specread
+
+import (
+	"context"
+	"slices"
+
+	"shop-assist/internal/builder"
+	"shop-assist/internal/pricing"
+	"shop-assist/internal/specparse"
+)
+
+// Missing lists the fields the category still needs, in prompt order.
+func Missing(category builder.Category, specs builder.Specs) []string {
+	have := fieldsOf(specs)
+	return slices.DeleteFunc(specparse.Needed(category), func(field string) bool {
+		return slices.Contains(have, field)
+	})
+}
+
+func fieldsOf(specs builder.Specs) []string {
+	have := builder.PresentFields(specs)
+	if specs.IntegratedGraphics != nil {
+		return append(have, "integratedGraphics")
+	}
+	return have
+}
+
+func intersection(fields, wanted []string) []string {
+	var common []string
+	for _, field := range fields {
+		if slices.Contains(wanted, field) {
+			common = append(common, field)
+		}
+	}
+	return common
+}
+
+func (r *Result) setSources(fields []string, source string) {
+	if len(fields) == 0 {
+		return
+	}
+	if r.FieldSources == nil {
+		r.FieldSources = make(map[string]string, len(fields))
+	}
+	for _, field := range fields {
+		r.FieldSources[field] = source
+	}
+}
+
+func aiFieldsOf(res Result) []string {
+	var ai []string
+	for _, field := range builder.PresentFields(res.Specs) {
+		if source := res.FieldSources[field]; source == "table" || source == "web" {
+			ai = append(ai, field)
+		}
+	}
+	return ai
+}
+
+// Preview returns stored specs and any additional fields Go can read.
+// It uses no model quota. Persist only data read from a usable table.
+func (r *Reader) Preview(ctx context.Context, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error)) (Result, error) {
+	res, _, ok := r.cached(ctx, productID, category)
+	if ok && (!res.MatchesCategory || len(Missing(category, res.Specs)) == 0) {
+		return res, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
+	defer cancel()
+	table, err := load(ctx)
+	if err != nil {
+		return res, err
+	}
+	parsed, have := specparse.Parse(category, table.Rows)
+	res.setSources(intersection(have, Missing(category, res.Specs)), "parsed")
+	res.Specs = fillGaps(res.Specs, parsed)
+	res.MatchesCategory = true
+	if len(have) > 0 {
+		if row := r.cacheRow(productID, category, res, "go", table); row != nil {
+			r.save(ctx, *row)
+		}
+	}
+	return res, nil
+}

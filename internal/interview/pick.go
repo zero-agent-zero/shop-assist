@@ -51,12 +51,14 @@ func pickSystem(needs Needs, locale string) string {
 }
 
 // pickPayload lists the needs and candidates for the AI, bounded in size.
-func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
+func pickPayload(needs Needs, cands map[builder.Category][]candidate, info ...func(candidate) pickSpec) string {
 	type item struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		PriceTomans int64  `json:"priceTomans"`
-		Count       int    `json:"count,omitempty"`
+		ID          string         `json:"id"`
+		Title       string         `json:"title"`
+		PriceTomans int64          `json:"priceTomans"`
+		Count       int            `json:"count,omitempty"`
+		Specs       *builder.Specs `json:"specs,omitempty"`
+		Pairing     string         `json:"pairingWarning,omitempty"`
 	}
 	type category struct {
 		Want         string `json:"want,omitempty"`
@@ -76,6 +78,10 @@ func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 		entry := category{Want: needs.Parts[c].Want, TargetTomans: targetTomans(needs, c)}
 		for _, cand := range list {
 			it := item{ID: cand.id, Title: truncateRunes(cand.title(), maxTitleRunes), PriceTomans: cand.line()}
+			if len(info) > 0 {
+				spec := info[0](cand)
+				it.Specs, it.Pairing = spec.specs, spec.warning
+			}
 			if cand.count() > 1 {
 				it.Count = cand.count()
 			}
@@ -101,8 +107,9 @@ type attempt struct {
 // specRead is a remembered spec read; known is false when the AI call cap
 // stopped it.
 type specRead struct {
-	result specread.Result
-	known  bool
+	result      specread.Result
+	known       bool
+	provisional bool
 }
 
 type readKey struct {
@@ -112,15 +119,17 @@ type readKey struct {
 
 // run carries one Suggest call's state. reads is shared by concurrent reads.
 type run struct {
-	s           *Suggester
-	needs       Needs
-	cands       map[builder.Category][]candidate
-	calls       *aiBudget
-	mu          sync.Mutex
-	reads       map[readKey]specRead
-	repairReads int // reads of parts the AI did not pick, at most maxRepairReads
-	now         time.Time
-	locale      string
+	s            *Suggester
+	needs        Needs
+	cands        map[builder.Category][]candidate
+	calls        *aiBudget
+	mu           sync.Mutex
+	reads        map[readKey]specRead
+	repairReads  int // reads of parts the AI did not pick, at most maxRepairReads
+	now          time.Time
+	locale       string
+	pairWarnings map[readKey]string
+	webReads     map[readKey]bool
 }
 
 // neededCategories lists the slots the needs ask for, in slotOrder.
@@ -135,7 +144,7 @@ func neededCategories(needs Needs) []builder.Category {
 func (r *run) pickMessages() []llm.Message {
 	return []llm.Message{
 		{Role: "system", Content: pickSystem(r.needs, r.locale)},
-		{Role: "user", Content: pickPayload(r.needs, r.cands)},
+		{Role: "user", Content: pickPayload(r.needs, r.cands, r.pickSpec)},
 	}
 }
 
@@ -233,7 +242,7 @@ func (r *run) fill(ctx context.Context, category builder.Category, not candidate
 // tryRead makes sure a candidate the AI did not pick is read, counting
 // against maxRepairReads; false when the cap leaves it unread.
 func (r *run) tryRead(ctx context.Context, c candidate) (bool, error) {
-	if _, ok := r.known(c); ok {
+	if read, ok := r.known(c); ok && !read.provisional {
 		return true, nil
 	}
 	if r.repairReads >= maxRepairReads {
@@ -251,7 +260,7 @@ func (r *run) check(a *attempt) *attempt {
 	for _, c := range neededCategories(r.needs) {
 		cand := a.picks[c]
 		read, _ := r.known(cand)
-		a.selections = append(a.selections, r.selection(cand, read.result.Specs, read.result.AIFields))
+		a.selections = append(a.selections, r.selection(cand, read.result))
 	}
 	a.review = builder.ReviewSelections(a.selections)
 	for _, check := range a.review.Checks {
@@ -291,13 +300,17 @@ func needsRead(category builder.Category) bool {
 
 // known returns a remembered read.
 func (r *run) known(c candidate) (specRead, bool) {
-	if !needsRead(c.category) {
-		return specRead{result: specread.Result{MatchesCategory: true}, known: true}, true
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	read, ok := r.reads[readKey{c.product.ID, c.category}]
+	if !ok && !r.requiresRead(c) {
+		return specRead{result: specread.Result{MatchesCategory: true}, known: true}, true
+	}
 	return read, ok
+}
+
+func (r *run) requiresRead(c candidate) bool {
+	return needsRead(c.category) || (c.category == builder.Storage && r.s != nil && (r.s.o.Parts != nil || r.s.o.Agent != nil))
 }
 
 func (r *run) remember(c candidate, read specRead) {
@@ -312,7 +325,11 @@ func (r *run) remember(c candidate, read specRead) {
 // the category with another candidate; the request itself running out gives
 // ErrAISlow; any other failure (spec table, AI) gives ErrUnavailable.
 func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
-	if read, ok := r.known(c); ok {
+	return r.readCandidate(ctx, c, false)
+}
+
+func (r *run) readCandidate(ctx context.Context, c candidate, preload bool) (specRead, error) {
+	if read, ok := r.known(c); ok && !read.provisional {
 		return read, nil
 	}
 	load := func(ctx context.Context) (pricing.ProductSpecs, error) {
@@ -323,7 +340,11 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 	}
 	readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	res, err := r.s.o.Reader.Read(readCtx, c.product.ID, c.category, load, r.calls.take)
+	allow := r.calls.take
+	if preload {
+		allow = func() bool { return r.calls.takeBefore(MaxAICalls - 6) }
+	}
+	res, err := r.s.o.Reader.Read(readCtx, c.product.ID, c.category, load, allow)
 	switch {
 	case r.calls.wasDenied():
 		return specRead{}, ErrRateLimited
@@ -333,13 +354,17 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 		return read, nil
 	case errors.Is(err, specread.ErrRateLimited) && readCtx.Err() == nil:
 		read := specRead{} // the call cap was reached
-		r.remember(c, read)
+		if !preload {
+			r.remember(c, read)
+		}
 		return read, nil
 	case ctx.Err() != nil:
 		return specRead{}, fmt.Errorf("%w: spec read: %v", ErrAISlow, err)
 	case errors.Is(readCtx.Err(), context.DeadlineExceeded):
 		read := specRead{} // this read stalled; another candidate can stand in
-		r.remember(c, read)
+		if !preload {
+			r.remember(c, read)
+		}
 		return read, nil
 	}
 	return specRead{}, unavailable("spec read", err)
@@ -350,18 +375,19 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 // Specs the read left out are taken from the title (a memory pack's sticks, a
 // drive's type and capacity), and memory gets the count of packs the chosen
 // layout takes.
-func (r *run) selection(c candidate, specs builder.Specs, aiFields []string) builder.Selection {
+func (r *run) selection(c candidate, read specread.Result) builder.Selection {
 	quote := pricing.Refresh(nil, c.product, r.now)
 	sel := builder.Selection{Category: c.category}
 	sel.CustomName = strings.TrimSpace(truncateRunes(c.title(), 160))
-	specs = withTitleSpecs(specs, c.specs)
+	specs := withTitleSpecs(read.Specs, c.specs)
 	sel.Specs = builder.KnownSpecs(c.category, specs)
 	if c.category == builder.Memory {
 		if n := r.units(c, sel.Specs); n > 1 {
 			sel.Quantity = n
 		}
 	}
-	sel.AIFields = builder.KeepAIFields(sel.Specs, aiFields)
+	sel.AIFields = builder.KeepAIFields(sel.Specs, read.AIFields)
+	sel.FieldSources, sel.SourceURL = read.FieldSources, read.SourceURL
 	sel.PriceTomans = quote.PriceTomans
 	fetched := quote.FetchedAt
 	sel.PriceUpdatedAt = &fetched
@@ -440,10 +466,12 @@ func (r *run) alternatives(a *attempt) map[builder.Category][]Alternative {
 
 // knownSelection builds an alternative's selection without new AI calls.
 func (r *run) knownSelection(c candidate) (builder.Selection, bool) {
-	if !needsRead(c.category) {
-		return r.selection(c, builder.Specs{}, nil), true
-	}
 	read, ok := r.known(c)
+	// A category the AI does not read (storage) is offered as is when its
+	// specs are not read at all, or when its title gives the capacity.
+	if !needsRead(c.category) && (!r.requiresRead(c) || withTitleSpecs(read.result.Specs, c.specs).CapacityGB > 0) {
+		return r.selection(c, read.result), true
+	}
 	if !ok || !read.known || !read.result.MatchesCategory {
 		return builder.Selection{}, false
 	}
@@ -454,7 +482,7 @@ func (r *run) knownSelection(c candidate) (builder.Selection, bool) {
 			return builder.Selection{}, false
 		}
 	}
-	return r.selection(c, read.result.Specs, read.result.AIFields), true
+	return r.selection(c, read.result), true
 }
 
 // lineOf is a selection's line price, 0 when unpriced.

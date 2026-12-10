@@ -22,6 +22,21 @@ async function signIn(page: Page, phone: string, copy: typeof en = t) {
   await page.getByRole('button', { name: copy.signin.verify }).click()
 }
 
+async function closeFinder(page: Page, copy: typeof en = t) {
+  await page.locator('.step-panel').waitFor()
+  const finder = page.getByTestId('digikala-picker')
+  if (await finder.isVisible()) await finder.getByRole('button', { name: copy.common.close }).click()
+}
+
+async function addCustom(page: Page, name: string, copy: typeof en = t) {
+  await closeFinder(page, copy)
+  const toggle = page.getByRole('button', { name: copy.builder.custom.toggle })
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+  await page.getByLabel(copy.builder.custom.name).fill(name)
+  await page.getByRole('button', { name: copy.builder.custom.add, exact: true })
+    .or(page.getByRole('button', { name: copy.builder.custom.update, exact: true })).click()
+}
+
 for (const [locale, copy, dir] of [['fa', fa, 'rtl'], ['en', en, 'ltr']] as const) {
   for (const width of [390, 768, 1440]) {
     test(`${locale} layout fits ${width}px`, async ({ page }) => {
@@ -53,8 +68,19 @@ test('language switch changes direction and copy', async ({ page }) => {
 
 test('a conflict shows on the part card and in the checks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.route('**/api/catalog', route => route.fulfill({ json: [
+    { id: 'stored-board', category: 'motherboard', manufacturer: 'ASRock', model: 'B650M Pro RS', specs: { socket: 'AM5' } },
+    { id: 'stored-cpu', category: 'cpu', manufacturer: 'Intel', model: 'Core i5-14400F', specs: { socket: 'LGA1700' } },
+  ] }))
+  await page.route('**/api/suggestions', route => {
+    const { category, selections } = route.request().postDataJSON()
+    const am5 = selections.some((selection: { category: string; specs: { socket?: string } }) =>
+      selection.category === 'motherboard' && selection.specs.socket === 'AM5')
+    return route.fulfill({ json: category === 'cpu' && am5 ? [{ partId: 'stored-cpu', status: 'mismatch', checks: [] }] : [] })
+  })
   await page.goto('/builder')
   await page.getByRole('button', { name: t.builder.startEmpty }).click()
+  await closeFinder(page)
   const rail = page.locator('.rail-step')
   await rail.nth(1).click()
   await page.locator('.part-option', { hasText: 'B650M Pro RS' }).click()
@@ -65,10 +91,13 @@ test('a conflict shows on the part card and in the checks', async ({ page }) => 
   await expect(page.locator('.slot-cpu.is-conflict')).toBeVisible()
 })
 
-test('guest preset becomes a saved, shared build', async ({ page, browser }) => {
+test('a guest build becomes a saved, shared build', async ({ page, browser }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/pc')
-  await page.getByRole('link', { name: t.landing.presetUse }).first().click()
+  await page.goto('/builder?start=1')
+  await closeFinder(page)
+  await page.locator('.rail-step').nth(2).click()
+  await addCustom(page, 'Ryzen 5 7600')
+  await page.locator('.rail-step.is-review').click()
   await expect(page.getByRole('heading', { name: t.builder.reviewStep })).toBeVisible()
   await page.locator('#review-price-cpu').fill('۱۲٬۵۰۰٬۰۰۰')
 
@@ -166,12 +195,13 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   // An empty build with a CPU priced from Digikala and a case priced by hand.
   await page.goto('/builder')
   await page.getByRole('button', { name: en.builder.startEmpty }).click()
+  await closeFinder(page, en)
   const rail = page.locator('.rail-step')
   await rail.nth(2).click()
-  await page.locator('.part-option', { hasText: 'Ryzen 5 7600' }).click()
+  await addCustom(page, 'AMD Ryzen 5 7600', en)
   await pickFromDigikala('AMD Ryzen 5 7600')
   await rail.nth(0).click()
-  await page.locator('.part-option', { hasText: 'H5 Flow' }).click()
+  await addCustom(page, 'H5 Flow', en)
   await page.locator('#case-price').fill('3000000')
 
   // Review splits the total by source.
@@ -210,8 +240,8 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   await expect(page.locator('#cpu-price')).toHaveValue(String(fixturePrice))
   await expect(page.getByTestId('digikala-card')).toHaveCount(0)
 
-  // Another catalog part starts without a price or a Digikala product.
-  await page.locator('.part-option', { hasText: 'Ryzen 7 7800X3D' }).click()
+  // A different custom part starts without a price or a Digikala product.
+  await addCustom(page, 'AMD Ryzen 7 7800X3D', en)
   await expect(page.locator('#cpu-price')).toHaveValue('')
   await expect(page.getByRole('radio', { name: dk.manual })).toBeChecked()
   await expect(page.getByTestId('digikala-card')).toHaveCount(0)
@@ -247,10 +277,7 @@ test('price a part from Digikala, update it and see the split total', async ({ p
 
   // Editing a custom part's specs under the same name keeps its Digikala price.
   await rail.nth(6).click()
-  await page.getByRole('button', { name: en.builder.custom.toggle }).click()
-  await page.getByLabel(en.builder.custom.name).fill('My GPU')
-  await page.getByLabel(en.specs.powerWatts).fill('200')
-  await page.getByRole('button', { name: en.builder.custom.add }).click()
+  await addCustom(page, 'My GPU', en)
   await pickFromDigikala('My GPU')
   await page.getByLabel(en.specs.powerWatts).fill('250')
   await page.getByRole('button', { name: en.builder.custom.update }).click()
@@ -272,15 +299,16 @@ test.describe('AI spec reading', () => {
   })
 
   async function findAndPick(page: Page, category: keyof typeof en.categories) {
-    await page.getByTestId('find-on-digikala').click()
     const picker = page.getByTestId('digikala-picker')
+    if (!await picker.isVisible()) await page.getByTestId('find-on-digikala').click()
     await expect(picker.getByRole('searchbox')).toHaveValue(en.categories[category].name)
     await picker.getByTestId('digikala-result').first().getByRole('button', { name: dk.pick }).click()
     await expect(picker).toHaveCount(0)
   }
 
-  test('read, edit and save CPU specs from a Digikala table and the relay', async ({ page }) => {
+  test('read, edit and save CPU specs from a Digikala table and the relay', async ({ page, browser }) => {
     await page.goto('/builder?start=1')
+    await closeFinder(page, en)
     await rail(page).nth(2).click()
     await findAndPick(page, 'cpu')
 
@@ -329,10 +357,31 @@ test.describe('AI spec reading', () => {
     await page.getByRole('button', { name: en.builder.custom.update }).click()
     await expect(specs.getByTestId('ai-mark')).toHaveCount(0)
     await expect(specs).toContainText('95')
+
+    const parts = await (await page.request.get('/api/catalog')).json()
+    expect(parts.some((part: { id: string }) => part.id === 'dk-12345678')).toBeTruthy()
+    expect(parts.some((part: { id: string }) => part.id === 'amd-ryzen-5-7600')).toBeFalsy()
+    expect((await page.request.get('/api/presets')).status()).toBe(404)
+
+    const later = await browser.newPage()
+    await later.addInitScript(() => localStorage.setItem('shop-assist:locale', 'en'))
+    await later.goto('/builder?start=1')
+    await closeFinder(later, en)
+    await rail(later).nth(2).click()
+    await expect(later.getByTestId('digikala-picker')).toHaveCount(0)
+    const observed = later.locator('.part-option', { hasText: 'Ryzen 5 7600 Processor' }).first()
+    await observed.click()
+    await expect(later.getByTestId('digikala-card')).toContainText(toman(10_500_000))
+    await later.close()
   })
 
   test('a failed or doubtful spec read still adds the part', async ({ page }) => {
+    await page.route('**/api/catalog', route => route.fulfill({ json: [
+      { id: 'stored-board', category: 'motherboard', manufacturer: 'ASRock', model: 'B650M Pro RS',
+        digikalaProductId: 40000021, specs: { socket: 'AM5' } },
+    ] }))
     await page.goto('/builder?start=1')
+    await closeFinder(page, en)
 
     // The LLM fails: the part is added, with a note and an empty, editable form.
     await rail(page).nth(6).click()
@@ -352,7 +401,7 @@ test.describe('AI spec reading', () => {
     await expect(page.getByTestId('spec-note')).toHaveText(en.builder.ai.mismatch.replace('{{category}}', en.categories.memory.name))
     await expect(page.getByTestId('ai-mark')).toHaveCount(0)
 
-    // Choosing a catalog part while a read is running discards the read.
+    // Choosing a stored part while a read is running discards the old read.
     await rail(page).nth(1).click()
     await findAndPick(page, 'motherboard')
     const first = page.locator('.part-option').first()
@@ -360,7 +409,8 @@ test.describe('AI spec reading', () => {
     await expect(first).toHaveAttribute('aria-pressed', 'true')
     await page.waitForTimeout(2500)
     await expect(first).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('part-specs')).toHaveCount(0)
+    await expect(page.getByTestId('part-specs')).toContainText('AM5')
+    await expect(page.getByTestId('part-specs')).not.toContainText('DDR5')
   })
 })
 
@@ -382,15 +432,16 @@ test.describe('several drives and a RAM count', () => {
     const rows = page.getByTestId('drive-row')
     const before = await rows.count()
     if (before > 0) await page.getByTestId('drive-add').click()
-    await page.locator('.part-option', { hasText: model }).click()
+    await addCustom(page, model, en)
     await page.locator(before === 0 ? '#storage-price' : `#storage-${before}-price`).fill(price)
     await expect(rows).toHaveCount(before + 1)
   }
 
   test('two drives and RAM × 2 survive save, profile and share', async ({ page, browser }) => {
     await page.goto('/builder?start=1')
+    await closeFinder(page, en)
     await rail(page).nth(4).click()
-    await page.locator('.part-option', { hasText: 'VENGEANCE LPX' }).click()
+    await addCustom(page, 'VENGEANCE LPX', en)
     await page.locator('#memory-price').fill('2000000')
     await expect(page.getByTestId('memory-count')).toHaveText('1')
     await expect(page.getByTestId('memory-count-minus')).toBeDisabled()
@@ -451,6 +502,7 @@ test.describe('several drives and a RAM count', () => {
 
   test('removing drive 1 moves drive 2 up', async ({ page }) => {
     await page.goto('/builder?start=1')
+    await closeFinder(page, en)
     await rail(page).nth(5).click()
     await addDrive(page, 'SN850X', '5000000')
     await addDrive(page, '990 PRO', '3000000')
@@ -467,19 +519,28 @@ test.describe('several drives and a RAM count', () => {
 
   test('unpriced drives do not hide the total of priced parts', async ({ page }) => {
     await page.goto('/builder?start=1')
+    await closeFinder(page, en)
     await rail(page).nth(2).click()
-    await page.locator('.part-option', { hasText: 'Ryzen 5 7600' }).click()
+    await addCustom(page, 'Ryzen 5 7600', en)
     await page.locator('#cpu-price').fill('10000000')
     await rail(page).nth(5).click()
-    await page.locator('.part-option', { hasText: 'SN850X' }).click()
+    await addCustom(page, 'SN850X', en)
     await page.getByTestId('drive-add').click()
-    await page.locator('.part-option', { hasText: '990 PRO' }).click()
+    await addCustom(page, '990 PRO', en)
     await expect(page.getByTestId('drive-row')).toHaveCount(2)
     await expect(total(page)).toHaveText(toman(10_000_000))
     await expect(page.locator('.mobile-summary .money')).toHaveText(toman(10_000_000))
   })
 
   test('an old v3 draft opens with its drive and RAM count 1', async ({ page }) => {
+    await page.route('**/api/catalog/legacy?*', route => route.fulfill({ json: [
+      { id: 'wd-black-sn850x', category: 'storage', manufacturer: 'WD', model: 'SN850X', specs: { driveType: 'NVME', capacityGB: 1000 } },
+      { id: 'corsair-cmk16gx4m2b3200c16', category: 'memory', manufacturer: 'Corsair', model: 'VENGEANCE LPX', specs: { memory: 'DDR4' } },
+    ] }))
+    await page.route('**/api/compatibility', route => route.fulfill({ json: {
+      totalTomans: 7_000_000, missingPrices: 0, checks: [],
+      prices: { manualTomans: 7_000_000, manualCount: 2, digikalaTomans: 0, digikalaCount: 0 },
+    } }))
     await page.addInitScript(() => {
       if (localStorage.getItem('shop-assist:draft:v4')) return
       localStorage.setItem('shop-assist:draft:v3', JSON.stringify({ name: 'Old draft', budget: '', parts: {

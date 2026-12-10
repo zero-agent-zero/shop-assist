@@ -64,7 +64,6 @@ export function Layout({ children }: { children: ReactNode }) {
           <Link href="/pc">{t('footer.pc')}</Link>
           <Link href="/builder">{t('footer.builder')}</Link>
           <Link href="/profile">{t('nav.builds')}</Link>
-          <Link href="/pc#presets">{t('footer.presets')}</Link>
           <Link href="/pc#checks">{t('footer.checks')}</Link>
           <Link href="/#mcp">{t('footer.mcp')}</Link>
         </nav>

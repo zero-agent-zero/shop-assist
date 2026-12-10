@@ -1,0 +1,64 @@
+{
+  "status": 200,
+  "data": {
+    "product": {
+      "id": 40000921,
+      "title_fa": "مادربرد ام اس آی مدل PRO B760M-A",
+      "title_en": "MSI PRO B760M-A Motherboard",
+      "url": {
+        "uri": "/product/dkp-40000921/"
+      },
+      "status": "marketable",
+      "images": {
+        "main": {
+          "url": [
+            "https://dkstatics-public.digikala.com/digikala-products/40000921.jpg"
+          ]
+        }
+      },
+      "default_variant": {
+        "price": {
+          "selling_price": 130000000,
+          "rrp_price": 130000000
+        }
+      },
+      "specifications": [
+        {
+          "title": "مشخصات فنی",
+          "attributes": [
+            {
+              "title": "سوکت پردازنده",
+              "values": [
+                "LGA 1700"
+              ]
+            },
+            {
+              "title": "نوع حافظه قابل پشتیبانی",
+              "values": [
+                "DDR5"
+              ]
+            },
+            {
+              "title": "فرم فاکتور",
+              "values": [
+                "microATX"
+              ]
+            },
+            {
+              "title": "تعداد اسلات حافظه",
+              "values": [
+                "چهار"
+              ]
+            },
+            {
+              "title": "تعداد اسلات M.2",
+              "values": [
+                "2 عدد"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

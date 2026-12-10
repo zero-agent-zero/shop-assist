@@ -42,7 +42,7 @@ var tools = []map[string]any{
 	{
 		"name":        "search_parts",
 		"title":       "Search the parts catalog",
-		"description": "Search curated PC parts by category, text, socket or memory generation. Each part links to its manufacturer specification.",
+		"description": "Search stored Digikala parts by category, text, socket or memory generation.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -53,13 +53,6 @@ var tools = []map[string]any{
 				"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 50},
 			},
 		},
-		"annotations": readOnly,
-	},
-	{
-		"name":        "get_presets",
-		"title":       "Get starter builds",
-		"description": "Return curated complete builds (starter, compact, gaming, enthusiast) with their compatibility review and power estimate.",
-		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		"annotations": readOnly,
 	},
 	{

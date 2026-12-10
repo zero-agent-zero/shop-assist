@@ -18,6 +18,7 @@
 // the system message:
 //   - "Step: pick": the first candidate of each category, the next two as
 //     alternatives.
+//   - "Step: build": the same picks, or a scripted tool loop for the repair fixture.
 //   - "Step: verify": for the RTX 4060 card, a fetch_spec_page tool call to
 //     /pages/rtx4060.html and then a report confirming it; not_found otherwise.
 //   - a "Category: <id>" spec read: interview fixture products get specs that
@@ -82,11 +83,16 @@ var interviewSpecs = map[string]string{
 const (
 	verifiedTitle = "RTX 4060 OC"
 	verifiedPage  = "http://fake-digikala:8081/pages/rtx4060.html"
+	webSourcePage = "https://fake-digikala/pages/rtx4060.html"
 )
 
 type relayStats struct {
-	SpecReads map[string]int `json:"specReads"`
-	Picks     int            `json:"picks"`
+	SpecReads         map[string]int `json:"specReads"`
+	Picks             int            `json:"picks"`
+	AgentTurns        int            `json:"agentTurns"`
+	MismatchChecks    int            `json:"mismatchChecks"`
+	CompletedSearches int            `json:"completedSearches"`
+	WebReads          int            `json:"webReads"`
 }
 
 type fixtures struct {
@@ -98,10 +104,14 @@ type fixtures struct {
 	pages       string
 	wikiArticle string
 
-	statsMu        sync.Mutex
-	specReads      map[string]int
-	interviewReads map[string]int
-	picks          int
+	statsMu           sync.Mutex
+	specReads         map[string]int
+	interviewReads    map[string]int
+	picks             int
+	agentTurns        int
+	mismatchChecks    int
+	completedSearches int
+	webReads          int
 }
 
 func main() {
@@ -153,6 +163,13 @@ func main() {
 		}
 		reply, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": message}}})
 		writeJSON(w, reply)
+	})
+	mux.HandleFunc("POST /openai/v1/responses", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+*llmKey {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		f.respond(w, r)
 	})
 	mux.HandleFunc("GET /openai/_stats", f.getStats)
 	mux.HandleFunc("POST /openai/_stats/reset", func(w http.ResponseWriter, _ *http.Request) {
@@ -249,10 +266,21 @@ func load(dir string) (*fixtures, error) {
 			}
 		}
 	}
+	if err := f.installAgentSearches(); err != nil {
+		return nil, err
+	}
 	return f, nil
 }
 
 func (f *fixtures) searchFor(query string) []byte {
+	switch {
+	case strings.Contains(query, agentSearchQuery) && f.searches["agent_replacement"] != nil:
+		return f.searches["agent_replacement"]
+	case query == "پردازنده" && f.searches["agent_cpu"] != nil:
+		return f.searches["agent_cpu"]
+	case query == "مادربرد ام اس آی" && f.searches["agent_motherboard"] != nil:
+		return f.searches["agent_motherboard"]
+	}
 	for _, s := range searchWords {
 		if strings.Contains(query, s.word) {
 			return f.searches[s.category]
@@ -345,6 +373,14 @@ func (f *fixtures) reply(req chatRequest) (map[string]any, bool) {
 		f.picks++
 		f.statsMu.Unlock()
 		return assistant(pickReply(req.firstUser())), true
+	case "Step: build":
+		f.statsMu.Lock()
+		if len(req.Messages) == 2 {
+			f.picks++
+		}
+		f.agentTurns++
+		f.statsMu.Unlock()
+		return f.agentReply(req)
 	case "Step: verify":
 		return verifyReply(req), true
 	}
@@ -386,7 +422,10 @@ func (f *fixtures) getStats(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("scope") == "interview" {
 		reads = f.interviewReads
 	}
-	body, _ := json.Marshal(relayStats{SpecReads: reads, Picks: f.picks})
+	body, _ := json.Marshal(relayStats{
+		SpecReads: reads, Picks: f.picks, AgentTurns: f.agentTurns, MismatchChecks: f.mismatchChecks,
+		CompletedSearches: f.completedSearches, WebReads: f.webReads,
+	})
 	f.statsMu.Unlock()
 	writeJSON(w, body)
 }
@@ -397,6 +436,10 @@ func (f *fixtures) resetStats() {
 	f.specReads = make(map[string]int)
 	f.interviewReads = make(map[string]int)
 	f.picks = 0
+	f.agentTurns = 0
+	f.mismatchChecks = 0
+	f.completedSearches = 0
+	f.webReads = 0
 }
 
 // interviewRead answers a spec read of an interview fixture product; the
@@ -413,6 +456,9 @@ func (f *fixtures) interviewRead(category, user string) (string, bool) {
 	}
 	if categoryOf(fixture) != category {
 		return `{"matchesCategory": false}`, true
+	}
+	if category == "graphics" && strings.Contains(english, verifiedTitle) {
+		return `{"matchesCategory": true, "powerWatts": null}`, true
 	}
 	if own, ok := f.ownSpecs[strings.TrimSpace(english)]; ok {
 		return own, true

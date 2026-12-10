@@ -22,11 +22,16 @@ type Config struct {
 	DigikalaBaseURL  string
 	DigikalaProxyURL string
 
-	OpenAIBaseURL  string
-	OpenAIAPIKey   string // secret: never logged or included in errors
-	OpenAIModel    string
-	OpenAIProxyURL string
-	AIDailyLimit   int
+	OpenAIBaseURL string
+	OpenAIAPIKey  string // secret: never logged or included in errors
+	OpenAIModel   string
+	// OpenAIFallbackModels are tried in order when OpenAIModel fails.
+	OpenAIFallbackModels []string
+	OpenAIProxyURL       string
+	AIDailyLimit         int
+	InterviewAgent       bool
+	WebSpecLookup        bool
+	WebSpecMakerDomains  []string
 
 	SpecSourcesProxyURL string
 	WikipediaBaseURL    string
@@ -122,6 +127,11 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	if cfg.OpenAIModel == "" {
 		cfg.OpenAIModel = "cx/gpt-5.6-luna"
 	}
+	for _, m := range strings.Split(get("OPENAI_FALLBACK_MODELS"), ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			cfg.OpenAIFallbackModels = append(cfg.OpenAIFallbackModels, m)
+		}
+	}
 	cfg.OpenAIBaseURL = strings.TrimSuffix(get("OPENAI_BASE_URL"), "/")
 	if cfg.OpenAIBaseURL == "" {
 		cfg.OpenAIBaseURL = "https://api.openai.com/v1"
@@ -132,6 +142,23 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	}
 	if cfg.OpenAIProxyURL = get("OPENAI_PROXY_URL"); cfg.OpenAIProxyURL != "" && !validProxyURL(cfg.OpenAIProxyURL) {
 		return Config{}, errors.New("OPENAI_PROXY_URL must be an HTTP(S) proxy address")
+	}
+	for _, flag := range []struct {
+		name  string
+		value *bool
+	}{{"INTERVIEW_AGENT", &cfg.InterviewAgent}, {"WEB_SPEC_LOOKUP", &cfg.WebSpecLookup}} {
+		switch strings.ToLower(strings.TrimSpace(get(flag.name))) {
+		case "on":
+			*flag.value = true
+		case "", "off":
+		default:
+			return Config{}, errors.New(flag.name + " must be on or off")
+		}
+	}
+	for _, domain := range strings.Split(get("WEB_SPEC_MAKER_DOMAINS"), ",") {
+		if domain = strings.TrimSpace(domain); domain != "" {
+			cfg.WebSpecMakerDomains = append(cfg.WebSpecMakerDomains, domain)
+		}
 	}
 	cfg.AIDailyLimit = 500
 	if value := get("AI_DAILY_LIMIT"); value != "" {

@@ -87,6 +87,8 @@ services:
       OPENAI_BASE_URL: http://fake-digikala:8081/openai/v1
       OPENAI_API_KEY: test-only-key
       OPENAI_MODEL: fake-model
+      INTERVIEW_AGENT: 'on'
+      WEB_SPEC_LOOKUP: 'on'
       SPEC_SOURCE_HOSTS: fake-digikala
       WIKIPEDIA_BASE_URL: http://fake-digikala:8081
     command: ["migrate"]

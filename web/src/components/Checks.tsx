@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n'
-import { driveTypes, type Category, type Check, type SpecField, type Specs, type Status } from '../lib/api'
+import { driveTypes, type Category, type Check, type FieldSources, type SpecField, type Specs, type Status } from '../lib/api'
 
 export function StatusIcon({ status }: { status: Status }) {
   const paths: Record<Status, string> = {
@@ -66,4 +66,15 @@ export function SpecChips({ category, specs, aiFields }: { category: Category; s
       </li>
     })}
   </ul>
+}
+
+/** Identifies the source of web-verified fields with its hostname. */
+export function SpecSourceLink({ sourceUrl, fieldSources }: { sourceUrl?: string; fieldSources?: FieldSources }) {
+  const { t } = useI18n()
+  if (!sourceUrl || !Object.values(fieldSources ?? {}).includes('web')) return null
+  let url: URL
+  try { url = new URL(sourceUrl) } catch { return null }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return null
+  return <a className="spec-link" data-testid="spec-source-link" href={url.href} target="_blank" rel="noopener noreferrer"
+    title={t('common.manufacturerSpec')}><bdi>{url.hostname}</bdi><span className="visually-hidden"> {t('common.opensNewTab')}</span></a>
 }

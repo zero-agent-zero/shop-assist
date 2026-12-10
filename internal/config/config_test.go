@@ -90,6 +90,13 @@ func TestAISettings(t *testing.T) {
 		cfg.AIDailyLimit != 500 || cfg.OpenAIAPIKey != "" || cfg.OpenAIProxyURL != "" || cfg.AISpecsEnabled() {
 		t.Fatalf("defaults: %+v, %v", cfg, err)
 	}
+	if len(cfg.OpenAIFallbackModels) != 0 {
+		t.Fatalf("default fallbacks: %v", cfg.OpenAIFallbackModels)
+	}
+	cfg, err = read(map[string]string{"OPENAI_FALLBACK_MODELS": " cx/gpt-6-luna , ,cx/gpt-5.6-luna[1m] "})
+	if err != nil || strings.Join(cfg.OpenAIFallbackModels, "|") != "cx/gpt-6-luna|cx/gpt-5.6-luna[1m]" {
+		t.Fatalf("fallbacks: %v, %v", cfg.OpenAIFallbackModels, err)
+	}
 	cfg, err = read(map[string]string{"OPENAI_API_KEY": "test-only-key"})
 	if err != nil || !cfg.AISpecsEnabled() {
 		t.Fatalf("enabled: %+v, %v", cfg, err)

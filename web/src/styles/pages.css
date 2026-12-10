@@ -231,6 +231,8 @@
 .price-panel .text-button { justify-self: start; }
 .byline { display: flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: var(--text-sm); }
 .empty-note { color: var(--muted); padding: var(--s4); text-align: center; border: 1px dashed var(--line-strong); border-radius: var(--radius); }
+.empty-store { display: grid; gap: var(--s3); justify-items: center; }
+.empty-store p { margin: 0; }
 
 .custom-box { display: grid; gap: var(--s3); }
 .custom-toggle {

@@ -17,8 +17,7 @@ import (
 
 const ProtocolVersion = "2025-06-18"
 
-// Source returns the current catalog: the embedded seed for stdio, or the
-// database catalog inside the web server.
+// Source returns stored Digikala parts.
 type Source func(context.Context) ([]catalog.Part, error)
 
 type Server struct {
@@ -29,10 +28,6 @@ type Server struct {
 func New(source Source, version string) *Server {
 	return &Server{source: source, version: version}
 }
-
-// EmbeddedSource serves the catalog compiled into the binary, so the stdio
-// server runs without a database.
-func EmbeddedSource(context.Context) ([]catalog.Part, error) { return catalog.Load() }
 
 type request struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -109,7 +104,7 @@ func (s *Server) dispatch(ctx context.Context, method string, params json.RawMes
 			"protocolVersion": ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "shop-assist", "title": "Shop Assist PC Builder", "version": s.version},
-			"instructions": "Use these tools to plan desktop PC builds: browse curated parts, start from presets, " +
+			"instructions": "Use these tools to plan desktop PC builds: browse stored Digikala parts, " +
 				"and check CPU socket, memory generation, case form factor, cooler socket and power supply compatibility. " +
 				"Prices are not part of the catalog; pass priceTomans on selections when the user provides them.",
 		}, nil
@@ -167,7 +162,6 @@ func (s *Server) handlers() map[string]handler {
 	return map[string]handler{
 		"list_categories": listCategories,
 		"search_parts":    searchParts,
-		"get_presets":     getPresets,
 		"check_build":     checkBuild,
 		"suggest_parts":   suggestParts,
 	}
@@ -236,22 +230,6 @@ func searchParts(parts []catalog.Part, raw json.RawMessage) (map[string]any, err
 		}
 	}
 	return map[string]any{"parts": result, "count": len(result)}, nil
-}
-
-func getPresets(parts []catalog.Part, _ json.RawMessage) (map[string]any, error) {
-	presets, err := catalog.Presets(parts)
-	if err != nil {
-		return nil, err
-	}
-	result := make([]map[string]any, 0, len(presets))
-	for _, preset := range presets {
-		selections := preset.Selections(parts)
-		result = append(result, map[string]any{
-			"id": preset.ID, "tier": preset.Tier, "parts": preset.Parts,
-			"review": builder.ReviewSelections(selections),
-		})
-	}
-	return map[string]any{"presets": result}, nil
 }
 
 type selectionArgs struct {

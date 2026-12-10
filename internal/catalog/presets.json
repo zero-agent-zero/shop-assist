@@ -1,6 +1,0 @@
-[
-  {"id":"starter","tier":1,"parts":{"case":"fractal-pop-air-rgb-black-tg","motherboard":"msi-mag-b550-tomahawk-wifi","cpu":"amd-ryzen-5-5600","cooler":"deepcool-ak400","memory":"corsair-cmk16gx4m2b3200c16","storage":"crucial-p3-plus-1tb","graphics":"asus-dual-rtx4060-o8g","power":"corsair-cp-9020262-na"}},
-  {"id":"compact","tier":1,"parts":{"case":"coolermaster-q300l","motherboard":"asus-prime-b760m-a-wifi-d4","cpu":"intel-core-i5-14400f","cooler":"deepcool-ak400","memory":"corsair-cmk16gx4m2b3200c16","storage":"crucial-p3-plus-1tb","graphics":"asus-dual-rtx4060-o8g","power":"corsair-cp-9020262-na"}},
-  {"id":"gaming","tier":2,"parts":{"case":"nzxt-h5-flow-2024","motherboard":"asrock-b650m-pro-rs","cpu":"amd-ryzen-5-7600","cooler":"deepcool-ak400","memory":"kingston-kf556c40bbk2-32","storage":"wd-black-sn850x","graphics":"nvidia-rtx-4070-super-fe","power":"corsair-cp-9020262-na"}},
-  {"id":"enthusiast","tier":3,"parts":{"case":"nzxt-h5-flow-2024","motherboard":"msi-mag-b650-tomahawk-wifi","cpu":"amd-ryzen-7-7800x3d","cooler":"noctua-nh-d15-g2","memory":"gskill-f5-6000j3038f16gx2-tz5rk","storage":"samsung-990-pro-2tb","graphics":"amd-radeon-rx-7800-xt","power":"seasonic-focus-gx-850-atx3"}}
-]

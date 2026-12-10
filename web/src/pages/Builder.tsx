@@ -4,10 +4,10 @@ import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import {
   api, categories, categoryFields, errorCode, isUnauthenticated, quoteFailed, ruleCategories,
-  type Account, type Category, type Part, type Preset, type Review, type SignedQuote, type Specs, type Suggestion, type SuggestResult,
+  type Account, type Category, type Part, type Review, type SignedQuote, type Specs, type Suggestion, type SuggestResult,
 } from '../lib/api'
 import {
-  amountValue, categoryOf, driveSlots, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, nextDriveSlot, readDraft, rememberDraft, slotOrder,
+  amountValue, categoryOf, driveSlots, emptyDraft, fromSelections, isCustomIncomplete, nextDriveSlot, readDraft, rememberDraft, slotOrder,
   fromDigikalaProduct, fromSuggestion, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withoutSlot, withSpecNote, withSpecRead,
   type Draft, type DraftPart, type Slot,
 } from '../lib/draft'
@@ -29,14 +29,13 @@ export function Builder() {
   const { t, tp, formatToman } = useI18n()
   const { query } = useLocation()
   const [initialId] = useState(() => query.get('id') ?? '')
-  const [presetParam] = useState(() => query.get('preset'))
-  const [restoredDraft] = useState(() => initialId || presetParam ? null : readDraft())
+  const [restoredDraft] = useState(() => initialId ? null : readDraft())
   const [resuming] = useState(() => query.get('resume') === '1' && restoredDraft !== null)
   const [startParam] = useState(() => query.get('start') === '1')
 
   const [buildId, setBuildId] = useState(initialId)
   const [draft, setDraft] = useState<Draft>(restoredDraft ?? emptyDraft)
-  const [started, setStarted] = useState(() => Boolean(initialId || presetParam || restoredDraft || startParam))
+  const [started, setStarted] = useState(() => Boolean(initialId || restoredDraft || startParam))
   const [snapshot, setSnapshot] = useState('')
   const [shareToken, setShareToken] = useState<string>()
   const [shareBusy, setShareBusy] = useState(false)
@@ -48,7 +47,6 @@ export function Builder() {
   /** Slots whose spec read is running; each has its controller in specReads. */
   const [reading, setReading] = useState<Slot[]>([])
   const specReads = useRef<Partial<Record<Slot, AbortController>>>({})
-  const [presets, setPresets] = useState<Preset[]>([])
   const [account, setAccount] = useState<Account | null>()
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -86,20 +84,23 @@ export function Builder() {
     setLoadError('')
     Promise.all([
       api.catalog(controller.signal),
-      api.presets(controller.signal),
       api.me(controller.signal).catch(failure => {
         if (isUnauthenticated(failure)) return null
         throw failure
       }),
       initialId ? api.build(initialId, controller.signal) : Promise.resolve(null),
+      (() => {
+        const ids = [...new Set(Object.values(restoredDraft?.parts ?? {})
+          .filter(part => part.source !== 'custom' && !part.name.trim()).map(part => part.source))]
+        return ids.length ? api.legacyCatalog(ids, controller.signal) : Promise.resolve([])
+      })(),
       // Without the feature flag the builder still works: manual prices only.
       api.features(controller.signal).catch(() => ({ digikala: false, aiSpecs: false, interview: false })),
-    ]).then(([parts, ready, current, saved, features]) => {
+    ]).then(([parts, current, saved, legacy, features]) => {
       setDigikalaEnabled(features.digikala)
       setAiSpecs(features.digikala && features.aiSpecs)
       setInterviewEnabled(features.interview)
       setCatalog(parts)
-      setPresets(ready)
       setAccount(current)
       if (saved) {
         const loaded = fromSelections(saved.name, saved.budgetTomans, saved.selections)
@@ -107,24 +108,30 @@ export function Builder() {
         setSnapshot(JSON.stringify(loaded))
         setShareToken(saved.shareToken || undefined)
         setStep(reviewIndex)
-      } else if (presetParam) {
-        const preset = ready.find(item => item.id === presetParam)
-        if (preset) {
-          setDraft(current => fromPreset(preset, current))
-          setNotice(t('builder.presetApplied', { name: t(`presets.${preset.id}.name`) }))
-          setStep(reviewIndex)
-        }
+      } else if (legacy.length) {
+        const byId = new Map(legacy.map(part => [part.id, part]))
+        setDraft(current => {
+          const parts = { ...current.parts }
+          for (const target of slotOrder) {
+            const item = parts[target]
+            const retired = item && byId.get(item.source)
+            if (item && retired) {
+              parts[target] = { ...item, name: [retired.manufacturer, retired.model].filter(Boolean).join(' '), specs: retired.specs }
+            }
+          }
+          return { ...current, parts }
+        })
       }
     }).catch(failure => {
       if (!controller.signal.aborted) setLoadError(t(`errors.${errorCode(failure)}`))
     })
     return () => controller.abort()
-  }, [initialId, presetParam, retry])
+  }, [initialId, restoredDraft, retry])
 
-  // Drop one-time flags from the address after returning from sign-in or a preset link.
+  // Drop one-time flags from the address after returning from sign-in or an empty build link.
   useEffect(() => {
-    if (resuming || presetParam || startParam) navigate('/builder', { replace: true })
-  }, [resuming, presetParam, startParam])
+    if (resuming || startParam) navigate('/builder', { replace: true })
+  }, [resuming, startParam])
 
   // Stop every running spec read when the builder goes away.
   useEffect(() => () => Object.values(specReads.current).forEach(controller => controller?.abort()), [])
@@ -284,9 +291,28 @@ export function Builder() {
   }
 
   function choose(target: Slot, part: Part) {
-    if (draft.parts[target]?.source === part.id) return
+    if (part.digikalaProductId && draft.parts[target]?.digikala?.quote.productId === part.digikalaProductId) return
     stopRead(target)
-    setPart(target, keepCount(target, { source: part.id, name: '', specs: {}, price: '' }))
+    const fallback: DraftPart = {
+      source: 'custom',
+      name: part.model.trim().slice(0, 160),
+      storedPartId: part.id,
+      specs: part.specs,
+      aiFields: part.aiFields,
+      fieldSources: part.fieldSources,
+      sourceUrl: Object.values(part.fieldSources ?? {}).includes('web') ? part.sourceUrl : undefined,
+      price: '',
+    }
+    const selected = keepCount(target, fallback)
+    setPart(target, selected)
+    if (!digikalaEnabled || !part.digikalaProductId) return
+    void api.digikalaQuote([{ productId: part.digikalaProductId }]).then(result => {
+      const signed = result.quotes[0]
+      if (!signed) return
+      edit(current => current.parts[target] === selected
+        ? { ...current, parts: { ...current.parts, [target]: withDigikalaPrice(selected, signed) } }
+        : current)
+    }).catch(() => { /* The stored specs remain available with a manual price. */ })
   }
 
   function addCustom(target: Slot, name: string, specs: Specs) {
@@ -300,7 +326,8 @@ export function Builder() {
     // A new name is a different part: the price starts over, but specs the AI read keep their marks while unchanged.
     stopRead(target)
     const edited = custom ? withEditedSpecs(custom, specs) : undefined
-    setPart(target, keepCount(target, { source: 'custom', name, specs, price: '', ...(edited?.aiFields ? { aiFields: edited.aiFields } : {}) }))
+    setPart(target, keepCount(target, { source: 'custom', name, specs, price: '', ...(edited?.aiFields ? { aiFields: edited.aiFields } : {}),
+      fieldSources: edited?.fieldSources, sourceUrl: edited?.sourceUrl }))
   }
 
   /** Uses a Digikala product as a custom part and, when AI reading is on, reads its specs for the user to check. */
@@ -404,20 +431,10 @@ export function Builder() {
     goTo(0)
   }
 
-  function applyPreset(preset: Preset) {
-    stopAllReads()
-    edit(current => fromPreset(preset, current))
-    setNotice(t('builder.presetApplied', { name: t(`presets.${preset.id}.name`) }))
-    setStarted(true)
-    goTo(reviewIndex)
-  }
-
   async function useInterview(result: SuggestResult) {
     stopAllReads()
-    // A part learned since the page loaded is missing from the catalog: reload it first.
-    if (result.selections.some(selection => selection.catalogId && !catalog?.some(part => part.id === selection.catalogId))) {
-      setCatalog(await api.catalog())
-    }
+    // The interview may have added products to the stored parts list.
+    void api.catalog().then(setCatalog, () => undefined)
     edit(current => fromSuggestion(result, current))
     setInterviewing(false)
     setStarted(true)
@@ -573,8 +590,7 @@ export function Builder() {
     return <Interview catalog={catalog} onUse={useInterview} onCancel={() => setInterviewing(false)} />
   }
   if (!started) {
-    return <StartScreen presets={presets} catalog={catalog} interview={interviewEnabled}
-      onEmpty={startEmpty} onInterview={() => setInterviewing(true)} onPreset={applyPreset} />
+    return <StartScreen interview={interviewEnabled} onEmpty={startEmpty} onInterview={() => setInterviewing(true)} />
   }
 
   const parts = resolvedParts(draft, catalog)

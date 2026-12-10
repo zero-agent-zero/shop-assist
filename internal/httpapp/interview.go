@@ -20,8 +20,8 @@ type Suggester interface {
 // A suggest is one AI pick (up to two tries of 22 s) and parallel spec reads (12 s each),
 // plus repair reads when time is left.
 const (
-	suggestTimeout = 60 * time.Second
-	suggestWrite   = 65 * time.Second
+	suggestTimeout = 90 * time.Second
+	suggestWrite   = 95 * time.Second
 	// Choices are four Digikala searches, made at once, no AI.
 	choicesTimeout = 15 * time.Second
 )

@@ -39,11 +39,8 @@ func catalogPart(t *testing.T, db *postgres.Store, id string) catalog.Part {
 
 func TestMatchCatalogPart(t *testing.T) {
 	ctx := context.Background()
-	db := testdb.Open(t)
-	if err := db.Seed(ctx); err != nil {
-		t.Fatal(err)
-	}
-	parts, _ := db.Catalog(ctx)
+	db := testdb.OpenWithLegacyParts(t)
+	parts := testdb.LegacyParts(t, db)
 	cpus := firstParts(parts, builder.CPU, 2)
 	a, b := cpus[0].ID, cpus[1].ID
 	if ok, err := db.MatchCatalogPart(ctx, a, 501); err != nil || !ok {
@@ -52,8 +49,9 @@ func TestMatchCatalogPart(t *testing.T) {
 	if ok, err := db.MatchCatalogPart(ctx, a, 502); err != nil || ok {
 		t.Fatalf("rematch = %v, %v", ok, err)
 	}
-	if got := catalogPart(t, db, a); got.DigikalaProductID != 501 || got.Origin != catalog.OriginSeed {
-		t.Fatalf("part = %+v", got)
+	legacy, err := db.LegacyCatalogParts(ctx, []string{a})
+	if err != nil || len(legacy) != 1 || legacy[0].DigikalaProductID != 501 || legacy[0].Origin != catalog.OriginRetired {
+		t.Fatalf("part = %+v, %v", legacy, err)
 	}
 	if ok, err := db.MatchCatalogPart(ctx, b, 501); err != nil || ok {
 		t.Fatalf("taken product = %v, %v", ok, err)
@@ -61,8 +59,9 @@ func TestMatchCatalogPart(t *testing.T) {
 	if ok, err := db.ClearCatalogMatch(ctx, a); err != nil || !ok {
 		t.Fatalf("clear = %v, %v", ok, err)
 	}
-	if got := catalogPart(t, db, a); got.DigikalaProductID != 0 {
-		t.Fatalf("still matched: %+v", got)
+	legacy, err = db.LegacyCatalogParts(ctx, []string{a})
+	if err != nil || len(legacy) != 1 || legacy[0].DigikalaProductID != 0 {
+		t.Fatalf("still matched: %+v, %v", legacy, err)
 	}
 	if ok, _ := db.ClearCatalogMatch(ctx, a); ok {
 		t.Fatal("clearing twice reported true")
@@ -72,9 +71,6 @@ func TestMatchCatalogPart(t *testing.T) {
 func TestLearnPartAndList(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Open(t)
-	if err := db.Seed(ctx); err != nil {
-		t.Fatal(err)
-	}
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	if ok, err := db.LearnPart(ctx, learnedCPU(777), at); err != nil || !ok {
 		t.Fatalf("learn = %v, %v", ok, err)
@@ -95,9 +91,6 @@ func TestLearnPartAndList(t *testing.T) {
 		}
 	}
 	check()
-	if err := db.Seed(ctx); err != nil {
-		t.Fatal(err)
-	}
 	check()
 }
 
@@ -115,33 +108,34 @@ func TestLearnPartUpdatesLearnedRow(t *testing.T) {
 	if ok, err := db.LearnPart(ctx, again, later); err != nil || !ok {
 		t.Fatalf("relearn = %v, %v", ok, err)
 	}
-	got := catalogPart(t, db, "dk-790")
+	rows, err := db.LearnedParts(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("learned rows: %+v, %v", rows, err)
+	}
+	got := rows[0]
 	if got.Model != "Ryzen 5 7600" || got.Manufacturer != "AMD Inc" || got.Specs.PowerWatts != 88 ||
 		got.Specs.IntegratedGraphics == nil || *got.Specs.IntegratedGraphics || got.LearnedAt == nil || !got.LearnedAt.Equal(later) {
 		t.Fatalf("part = %+v", got)
 	}
 }
 
-func TestLearnPartNeverTouchesSeed(t *testing.T) {
+func TestLearnPartKeepsRetiredRecordsAndUpdatesStoredSpecs(t *testing.T) {
 	ctx := context.Background()
-	db := testdb.Open(t)
-	if err := db.Seed(ctx); err != nil {
-		t.Fatal(err)
-	}
-	parts, err := db.Catalog(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seed := firstParts(parts, builder.CPU, 1)[0]
+	db := testdb.OpenWithLegacyParts(t)
+	seed := firstParts(testdb.LegacyParts(t, db), builder.CPU, 1)[0]
 	if ok, err := db.MatchCatalogPart(ctx, seed.ID, 791); err != nil || !ok {
 		t.Fatalf("match = %v, %v", ok, err)
 	}
-	// A seed row owns product 791: learning it changes nothing.
+	// A retired row keeps its legacy product association while verification updates the new store.
 	if ok, err := db.LearnPart(ctx, learnedCPU(791), time.Now()); err != nil || ok {
 		t.Fatalf("learn over seed = %v, %v", ok, err)
 	}
-	if got := catalogPart(t, db, seed.ID); got.Origin != catalog.OriginSeed || got.Model != seed.Model || got.LearnedAt != nil {
-		t.Fatalf("seed changed: %+v", got)
+	retired, err := db.LegacyCatalogParts(ctx, []string{seed.ID})
+	if err != nil || len(retired) != 1 || retired[0].Origin != catalog.OriginRetired || retired[0].Model != seed.Model || retired[0].LearnedAt != nil {
+		t.Fatalf("retired row changed: %+v, %v", retired, err)
+	}
+	if got := catalogPart(t, db, "dk-791"); got.Specs.Socket != "AM5" {
+		t.Fatalf("verified specs missing from stored catalog: %+v", got)
 	}
 	if learned, err := db.LearnedParts(ctx); err != nil || len(learned) != 0 {
 		t.Fatalf("learned = %+v, %v", learned, err)

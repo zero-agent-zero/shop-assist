@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/pricing"
 )
 
 // BrandChoice is a brand the steps offer for a part.
@@ -80,11 +81,13 @@ func (s *Suggester) groupChoices(ctx context.Context, group string) (GroupChoice
 	}
 	counts := map[string]int{}
 	offers := map[DriveOffer]int64{} // brand and capacity → lowest price
+	var observed []pricing.Product
 	for _, product := range found {
 		text := titleText(product)
 		if !sellable(product) || !fitsSlot(slot, text) {
 			continue
 		}
+		observed = append(observed, product)
 		id := brandOf(group, text)
 		if id != "" {
 			counts[id]++
@@ -101,6 +104,7 @@ func (s *Suggester) groupChoices(ctx context.Context, group string) (GroupChoice
 			offers[key] = *product.PriceTomans
 		}
 	}
+	s.observe(ctx, Needs{}, slot, observed)
 	out := GroupChoices{Brands: []BrandChoice{}}
 	for _, b := range brandTable[group] {
 		if counts[b.id] > 0 {

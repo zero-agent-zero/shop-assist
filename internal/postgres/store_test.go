@@ -14,12 +14,17 @@ import (
 	"shop-assist/internal/testdb"
 )
 
-func TestMigrationAndSeedAreRepeatable(t *testing.T) {
+func TestFreshDatabaseHasNoSeedCatalog(t *testing.T) {
+	db := testdb.Open(t)
+	parts, err := db.Catalog(context.Background())
+	if err != nil || len(parts) != 0 {
+		t.Fatalf("fresh catalog = %+v, %v", parts, err)
+	}
+}
+
+func TestMigrationIsRepeatable(t *testing.T) {
 	db := testdb.Open(t)
 	if err := db.Migrate(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Seed(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Ready(context.Background()); err != nil {
@@ -30,10 +35,7 @@ func TestMigrationAndSeedAreRepeatable(t *testing.T) {
 func openWithOwner(t *testing.T) (*postgres.Store, int64, []catalog.Part) {
 	t.Helper()
 	ctx := context.Background()
-	db := testdb.Open(t)
-	if err := db.Seed(ctx); err != nil {
-		t.Fatal(err)
-	}
+	db := testdb.OpenWithLegacyParts(t)
 	now := time.Now().UTC()
 	challenge := auth.Challenge{Phone: "+989120000000", Digest: []byte("code"), CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
 	if err := db.SaveChallenge(ctx, challenge, "test"); err != nil {
@@ -46,11 +48,7 @@ func openWithOwner(t *testing.T) (*postgres.Store, int64, []catalog.Part) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts, err := db.Catalog(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return db, account.ID, parts
+	return db, account.ID, testdb.LegacyParts(t, db)
 }
 
 func firstParts(parts []catalog.Part, category builder.Category, n int) []catalog.Part {
@@ -91,7 +89,7 @@ func TestSaveBuildKeepsDigikalaSnapshot(t *testing.T) {
 			byCategory[selection.Category] = selection
 		}
 		cpu, box := byCategory[builder.CPU], byCategory[builder.Case]
-		if cpu.PriceSource != builder.PriceDigikala || cpu.Digikala == nil || cpu.Digikala.ProductID != 7 ||
+		if cpu.CatalogName != cpus[0].Manufacturer+" "+cpus[0].Model || cpu.PriceSource != builder.PriceDigikala || cpu.Digikala == nil || cpu.Digikala.ProductID != 7 ||
 			cpu.PriceTomans == nil || *cpu.PriceTomans != 9_800_000 || cpu.PriceUpdatedAt == nil || !cpu.PriceUpdatedAt.Equal(fetched) {
 			t.Fatalf("cpu: %+v", cpu)
 		}
@@ -178,7 +176,8 @@ func TestSpecReadCacheRoundTrip(t *testing.T) {
 		t.Fatalf("empty: ok=%v err=%v", ok, err)
 	}
 	read := specread.Cached{ProductID: 12345678, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
-		AIFields: []string{"socket", "powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: 1,
+		FieldSources: map[string]string{"socket": "table", "powerWatts": "table"},
+		AIFields:     []string{"socket", "powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: 1,
 		ReadAt: time.Date(2026, 12, 1, 8, 30, 0, 0, time.UTC)}
 	if err := db.SaveSpecRead(ctx, read); err != nil {
 		t.Fatal(err)
@@ -195,7 +194,7 @@ func TestSpecReadCacheRoundTrip(t *testing.T) {
 		t.Fatalf("got %+v want %+v", got, read)
 	}
 	replaced := read
-	replaced.Specs, replaced.AIFields, replaced.MatchesCategory, replaced.Model = builder.Specs{}, []string{}, false, "m2"
+	replaced.Specs, replaced.AIFields, replaced.FieldSources, replaced.MatchesCategory, replaced.Model = builder.Specs{}, []string{}, nil, false, "m2"
 	if err := db.SaveSpecRead(ctx, replaced); err != nil {
 		t.Fatal(err)
 	}

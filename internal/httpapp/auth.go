@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -114,7 +115,10 @@ func (a *accounts) setCookie(w http.ResponseWriter, value string, maxAge int) {
 
 func (a *accounts) mutation(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Origin") != a.origin {
+		if got := r.Header.Get("Origin"); got != a.origin {
+			// %q quotes the client-supplied header so it cannot forge log lines.
+			log.Printf("rejected %s %s: origin %q, want %q (open the app at the PUBLIC_ORIGIN address)",
+				r.Method, r.URL.Path, got, a.origin)
 			apiError(w, http.StatusForbidden, "invalid_origin")
 			return
 		}

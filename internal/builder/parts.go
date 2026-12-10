@@ -51,16 +51,19 @@ type Specs struct {
 }
 
 type Selection struct {
-	Category       Category       `json:"category"`
-	CatalogID      string         `json:"catalogId,omitempty"`
-	CustomName     string         `json:"customName,omitempty"`
-	Specs          Specs          `json:"specs"`
-	PriceTomans    *int64         `json:"priceTomans"`
-	PriceUpdatedAt *time.Time     `json:"priceUpdatedAt,omitempty"`
-	PriceSource    string         `json:"priceSource,omitempty"` // "" == manual
-	Digikala       *DigikalaQuote `json:"digikala,omitempty"`
-	DigikalaToken  string         `json:"digikalaToken,omitempty"`
-	AIFields       []string       `json:"aiFields,omitempty"` // spec fields read by AI from a Digikala listing
+	Category       Category          `json:"category"`
+	CatalogName    string            `json:"catalogName,omitempty"`
+	CatalogID      string            `json:"catalogId,omitempty"`
+	CustomName     string            `json:"customName,omitempty"`
+	Specs          Specs             `json:"specs"`
+	PriceTomans    *int64            `json:"priceTomans"`
+	PriceUpdatedAt *time.Time        `json:"priceUpdatedAt,omitempty"`
+	PriceSource    string            `json:"priceSource,omitempty"` // "" == manual
+	Digikala       *DigikalaQuote    `json:"digikala,omitempty"`
+	DigikalaToken  string            `json:"digikalaToken,omitempty"`
+	FieldSources   map[string]string `json:"fieldSources,omitempty"`
+	SourceURL      string            `json:"sourceUrl,omitempty"`
+	AIFields       []string          `json:"aiFields,omitempty"` // spec fields read by AI from a Digikala listing
 	// Quantity is how many units of the part the build holds; 0 means 1.
 	// Only memory may hold more than one (up to MaxMemoryCount).
 	Quantity int `json:"quantity,omitempty"`

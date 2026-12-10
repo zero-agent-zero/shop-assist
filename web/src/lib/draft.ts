@@ -1,4 +1,4 @@
-import { categories, type Alternative, type Category, type Part, type Preset, type PriceSource, type Selection, type SignedQuote, type SpecField, type SpecRead, type Specs, type SuggestResult } from './api'
+import { categories, type Alternative, type Category, type FieldSources, type Part, type PriceSource, type Selection, type SignedQuote, type SpecField, type SpecRead, type Specs, type SuggestResult } from './api'
 
 /** One part slot as the builder edits it. Prices stay strings while typing. */
 export type SpecNote = 'failed' | 'limited' | 'mismatch' | 'manual'
@@ -8,6 +8,9 @@ export type DraftPart = {
   name: string
   specs: Specs
   aiFields?: SpecField[] // specs the AI read and the user has not changed
+  fieldSources?: FieldSources
+  sourceUrl?: string
+  storedPartId?: string
   specNote?: SpecNote // draft-only, never sent
   price: string
   priceEdited?: boolean
@@ -131,7 +134,8 @@ export function toSelections(draft: Draft): Selection[] {
     const quantity = category === 'memory' && unitsOf(part) > 1 ? { quantity: unitsOf(part) } : {}
     const price = amountValue(part.price)
     const source = part.source === 'custom'
-      ? { customName: part.name.trim(), specs: part.specs, ...(part.aiFields?.length ? { aiFields: part.aiFields } : {}) }
+      ? { customName: part.name.trim(), specs: part.specs, fieldSources: part.fieldSources, sourceUrl: part.sourceUrl,
+          ...(part.aiFields?.length ? { aiFields: part.aiFields } : {}) }
       : { catalogId: part.source, specs: {} }
     if (part.priceSource === 'digikala' && part.digikala) {
       // The server owns a Digikala price: send the signed token, never an amount.
@@ -155,8 +159,10 @@ export function fromSelections(name: string, budget: number | null, selections: 
       : undefined
     parts[slot] = {
       source: selection.catalogId ?? 'custom',
-      name: selection.customName ?? '',
-      specs: selection.catalogId ? {} : selection.specs ?? {},
+      name: selection.customName ?? selection.catalogName ?? selection.catalogId ?? '',
+      specs: selection.specs ?? {},
+      ...(selection.fieldSources ? { fieldSources: selection.fieldSources } : {}),
+      ...(selection.sourceUrl ? { sourceUrl: selection.sourceUrl } : {}),
       ...(!selection.catalogId && selection.aiFields?.length ? { aiFields: selection.aiFields } : {}),
       price: signed || selection.priceTomans === null || selection.priceTomans === undefined ? '' : String(selection.priceTomans),
       // A Digikala part shows its own fetched and checked times, never the manual "price saved" note.
@@ -225,8 +231,9 @@ function isTarget(part: DraftPart, expected: ReadTarget) {
 /** Applies a finished read only if the part is still a custom part that matches `expected`. */
 export function withSpecRead(part: DraftPart, expected: ReadTarget, read: SpecRead): DraftPart {
   if (!isTarget(part, expected)) return part
-  if (!read.matchesCategory) return { ...part, specs: {}, aiFields: undefined, specNote: 'mismatch' }
-  return { ...part, specs: read.specs, aiFields: read.aiFields.length ? read.aiFields : undefined, specNote: undefined }
+  if (!read.matchesCategory) return { ...part, specs: {}, aiFields: undefined, fieldSources: undefined, sourceUrl: undefined, specNote: 'mismatch' }
+  return { ...part, specs: read.specs, aiFields: read.aiFields.length ? read.aiFields : undefined,
+    fieldSources: read.fieldSources, sourceUrl: read.sourceUrl, specNote: undefined }
 }
 
 /** Sets a read's note only if the part is still a custom part that matches `expected`. */
@@ -242,7 +249,16 @@ function sameValue(a: unknown, b: unknown) {
 export function withEditedSpecs(part: DraftPart, specs: Specs): DraftPart {
   const aiFields = part.aiFields?.filter(field => sameValue(part.specs[field], specs[field]))
   const entered = Object.values(specs).some(value => value !== undefined && !(Array.isArray(value) && value.length === 0) && value !== '')
-  return { ...part, specs, aiFields: aiFields?.length ? aiFields : undefined, specNote: entered ? undefined : part.specNote }
+  const fieldSources: FieldSources = {}
+  for (const field of Object.keys(specs) as (keyof Specs)[]) {
+    const value = specs[field]
+    if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue
+    const source = sameValue(part.specs[field], value) ? part.fieldSources?.[field] : 'user'
+    if (source) fieldSources[field] = source
+  }
+  return { ...part, specs, aiFields: aiFields?.length ? aiFields : undefined, specNote: entered ? undefined : part.specNote,
+    fieldSources: Object.keys(fieldSources).length ? fieldSources : undefined,
+    sourceUrl: Object.values(fieldSources).includes('web') ? part.sourceUrl : undefined }
 }
 
 /** Switches to a typed price, starting from the last Digikala price if there was one. */
@@ -256,15 +272,6 @@ export function withManualPrice(part: DraftPart): DraftPart {
     priceEdited: true,
     priceUpdatedAt: undefined,
   }
-}
-
-export function fromPreset(preset: Preset, current: Draft): Draft {
-  const parts: Draft['parts'] = {}
-  for (const category of categories) {
-    const id = preset.parts[category]
-    if (id) parts[category] = { source: id, name: '', specs: {}, price: '' }
-  }
-  return { ...current, parts }
 }
 
 /** The parts and specs the case visual and summaries display, one per filled slot, drives in order. */

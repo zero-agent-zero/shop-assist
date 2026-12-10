@@ -28,7 +28,6 @@
     "checks": "What we check",
     "mcp": "Use from your AI assistant",
     "disclaimer": "Compatibility covers the five rules listed on this site. Confirm details on the manufacturer page before you buy.",
-    "presets": "Ready builds",
     "pc": "PC assembly"
   },
   "common": {
@@ -181,19 +180,14 @@
     "heroTitle": "Plan your PC one part at a time",
     "heroBody": "Pick parts in the order they go into the case. Each one is checked against the rest of your build, and the total stays in tomans.",
     "heroCta": "Start building",
-    "heroSecondary": "See ready builds",
     "heroCaseLabel": "A PC case assembling itself, part by part",
     "stepsTitle": "How it works",
     "step1Title": "Pick a starting point",
-    "step1Body": "Begin with an empty case, or load a ready build and change what you like.",
+    "step1Body": "Begin with an empty case, or answer a few questions to get a suggested build.",
     "step2Title": "Add parts in install order",
     "step2Body": "Case, motherboard, processor and onward. Every option shows whether it fits before you choose it.",
     "step3Title": "Save, share, shop",
     "step3Body": "Set a budget, name your build and send a read-only link to a friend or a shop.",
-    "presetsTitle": "Ready builds",
-    "presetsBody": "Every ready build passes all five checks. Use one as-is or as a starting point.",
-    "presetUse": "Use this build",
-    "presetPower": "Draws about {{value}}",
     "checksTitle": "What we check",
     "checksBody": "Five rules that catch the most common build mistakes. We tell you when we don't have enough data instead of guessing.",
     "mcpTitle": "Use Shop Assist from your AI assistant",
@@ -251,24 +245,6 @@
     "finalTitle": "Start with your next PC",
     "finalBody": "PC assembly is live now. Other categories will appear here as they launch."
   },
-  "presets": {
-    "starter": {
-      "name": "Starter 1080p",
-      "use": "Esports and 1080p gaming on a tight budget"
-    },
-    "compact": {
-      "name": "Compact Intel",
-      "use": "A small Micro-ATX tower for a desk or a dorm"
-    },
-    "gaming": {
-      "name": "1440p Gaming",
-      "use": "High settings at 1440p with room to upgrade"
-    },
-    "enthusiast": {
-      "name": "Enthusiast",
-      "use": "The fastest gaming CPU here with a 16 GB graphics card"
-    }
-  },
   "builder": {
     "title": "Build your PC",
     "stepsLabel": "Assembly steps",
@@ -276,14 +252,13 @@
     "reviewStep": "Review & save",
     "startTitle": "How do you want to start?",
     "startEmpty": "Start with an empty case",
-    "startPreset": "Or start from a ready build",
-    "presetApplied": "{{name}} is loaded. Change any part you like.",
     "draftRestored": "Your unsaved build is back where you left it.",
     "clear": "Clear build",
     "clearConfirm": "Remove every part?",
     "clearYes": "Yes, clear",
     "cleared": "Build cleared.",
     "search": "Search by brand or model",
+    "emptyStore": "No saved parts here yet. Find this part on Digikala, or add it yourself.",
     "noResults": "Nothing matches “{{query}}”. Try another word, or add the part yourself.",
     "fit": {
       "match": "Fits your build",
@@ -339,7 +314,7 @@
     "caseComplete": "All parts installed",
     "editPart": "Change {{name}}",
     "emptySlot": "{{name}}: empty slot",
-    "startBody": "Pick parts one by one, or load a ready build and swap what you like. You can change everything later.",
+    "startBody": "Pick parts one by one, or answer a few questions for a suggested build. You can change every part later.",
     "startEmptyBody": "Choose every part yourself, in install order. Each option shows whether it fits.",
     "statusSaved": "Saved to your account",
     "statusUnsaved": "Unsaved changes",
@@ -520,6 +495,7 @@
       "upgrade_psu": "The power supply leaves room for a stronger graphics card later.",
       "left_over": "This build leaves part of your budget unspent."
     },
+    "waitTime": "This may take up to about a minute and a half.",
     "aiSlow": "The AI is slow right now. Try again in a minute.",
     "steps": {
       "useTitle": "What will you use the PC for?",

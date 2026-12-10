@@ -24,7 +24,15 @@ type SpecReader interface {
 type Learner interface{ Learn(c specverify.Candidate) }
 
 // Options configures a Suggester.
+type PartObserver interface {
+	ObserveProducts(context.Context, builder.Category, string, []pricing.Product) error
+}
+
 type Options struct {
+	Parts PartObserver
+	Agent interface {
+		Converse(context.Context, []llm.Message, []llm.Tool) (llm.Reply, error)
+	}
 	Chat    specread.Chatter
 	Prices  pricing.PriceSource
 	Tables  pricing.SpecSource
@@ -71,7 +79,7 @@ var (
 )
 
 // MaxAICalls bounds the AI calls of one suggestion, spec reads included.
-const MaxAICalls = 12
+const MaxAICalls = 24
 
 // Per-call limits inside the request's own limit, so one stalled call cannot
 // use the whole request. With low effort the relay answers a pick in 10-14 s.
@@ -98,9 +106,13 @@ type aiBudget struct {
 }
 
 func (b *aiBudget) take() bool {
+	return b.takeBefore(MaxAICalls)
+}
+
+func (b *aiBudget) takeBefore(limit int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.denied || b.granted >= MaxAICalls {
+	if b.denied || b.granted >= limit {
 		return false
 	}
 	if !b.allow() {
@@ -163,6 +175,17 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	r := &run{s: s, needs: needs, cands: cands, calls: calls, reads: map[readKey]specRead{},
 		now: s.o.Now().UTC(), locale: locale}
 
+	if s.o.Parts != nil || s.o.Agent != nil {
+		r.preload(ctx)
+	}
+	if s.o.Agent != nil {
+		a, err := r.agent(ctx, s.o.Agent)
+		if err != nil {
+			return Result{}, err
+		}
+		return r.result(a), nil
+	}
+
 	reply, slow, err := s.pick(ctx, calls, r.pickMessages())
 	switch {
 	case err != nil && slow:
@@ -175,6 +198,9 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	a, err := r.evaluate(ctx, reply)
 	if err != nil {
 		return Result{}, err
+	}
+	if s.o.Parts != nil {
+		r.enrichSelected(ctx, a)
 	}
 	if a, err = r.repair(ctx, a); err != nil {
 		return Result{}, err

@@ -5,7 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
+	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,10 +18,6 @@ import (
 
 // ParserVersion invalidates cached reads when the prompt or parser changes.
 const ParserVersion = 4 // Go parses the spec table first.
-
-// MaxAge is how long a cached read stays fresh; older reads are read again
-// and replaced, so part data follows Digikala's pages.
-const MaxAge = 7 * 24 * time.Hour
 
 var (
 	ErrRateLimited       = errors.New("spec read rate limited")
@@ -36,6 +33,8 @@ type Chatter interface {
 // Result is one product's specs for a category.
 type Result struct {
 	Specs           builder.Specs
+	FieldSources    map[string]string
+	SourceURL       string
 	AIFields        []string // PresentFields(Specs) contributed by the model
 	MatchesCategory bool
 	Cached          bool
@@ -44,8 +43,12 @@ type Result struct {
 // Cached is a stored read.
 type Cached struct {
 	ProductID       int64
+	Title           string
+	TitleEn         string
 	Category        builder.Category
 	Specs           builder.Specs
+	FieldSources    map[string]string
+	SourceURL       string
 	AIFields        []string
 	MatchesCategory bool
 	Model           string
@@ -59,13 +62,19 @@ type Store interface {
 	SaveSpecRead(ctx context.Context, read Cached) error
 }
 
+// WebSource looks up missing fields on manufacturer websites.
+type WebSource interface {
+	Lookup(context.Context, builder.Category, string, []string) (builder.Specs, string, error)
+}
+
 // Options configures a Reader.
 type Options struct {
 	Chat        Chatter
-	Store       Store // optional
+	Web         WebSource // optional
+	Store       Store     // optional
 	Model       string
 	LoadTimeout time.Duration // default 6s
-	ChatTimeout time.Duration // default 12s
+	ChatTimeout time.Duration // default 25s; the relayed model can take 10-20s
 	SaveTimeout time.Duration // default 2s
 	Now         func() time.Time
 }
@@ -79,6 +88,8 @@ type Reader struct {
 	onWait  func() // test hook: called after a caller joins a flight
 
 	cacheTimeout time.Duration // bounds the cache lookup; a timeout is a miss
+	webQueue     chan webJob
+	queuedWeb    map[string]bool
 }
 
 type flight struct {
@@ -94,7 +105,7 @@ func NewReader(o Options) *Reader {
 		o.LoadTimeout = 6 * time.Second
 	}
 	if o.ChatTimeout <= 0 {
-		o.ChatTimeout = 12 * time.Second
+		o.ChatTimeout = 25 * time.Second
 	}
 	if o.SaveTimeout <= 0 {
 		o.SaveTimeout = 2 * time.Second
@@ -102,7 +113,12 @@ func NewReader(o Options) *Reader {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Reader{o: o, flights: map[string]*flight{}, cacheTimeout: time.Second}
+	r := &Reader{o: o, flights: map[string]*flight{}, cacheTimeout: time.Second}
+	if o.Web != nil {
+		r.webQueue = make(chan webJob, 32)
+		r.queuedWeb = make(map[string]bool)
+	}
+	return r
 }
 
 func flightKey(productID int64, category builder.Category) string {
@@ -117,18 +133,32 @@ func (r *Reader) Read(ctx context.Context, productID int64, category builder.Cat
 	if len(builder.CategoryFields(category)) == 0 {
 		return Result{MatchesCategory: true}, nil
 	}
-	if res, ok := r.cached(ctx, productID, category); ok {
-		return res, nil
-	}
+	return r.readWith(ctx, productID, category, load, allow, false)
+}
 
-	f, joined := r.join(ctx, productID, category, load, allow, nil)
+// ReadWithWeb also tries the optional manufacturer lookup for gaps.
+func (r *Reader) ReadWithWeb(ctx context.Context, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, error) {
+	return r.readWith(ctx, productID, category, load, allow, r.o.Web != nil)
+}
+
+func (r *Reader) readWith(ctx context.Context, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool, web bool) (Result, error) {
+	if len(builder.CategoryFields(category)) == 0 {
+		return Result{MatchesCategory: true}, nil
+	}
+	stored, title, ok := r.cached(ctx, productID, category)
+	if ok && (!stored.MatchesCategory || len(Missing(category, stored.Specs)) == 0) {
+		return stored, nil
+	}
+	f, joined := r.join(ctx, productID, category, load, allow, nil, stored, title, web)
 	res, err := wait(ctx, f)
 	if joined && errors.Is(err, ErrRateLimited) && f.specs != nil {
 		// The leader's caller ran out of budget; this caller may still have
 		// some. Reuse the loaded table so only allow and the LLM call remain,
 		// and collapse with other waiters retrying at the same time. A retry
 		// that is rate limited too is final.
-		f, _ = r.join(ctx, productID, category, load, allow, f.specs)
+		f, _ = r.join(ctx, productID, category, load, allow, f.specs, stored, title, web)
 		res, err = wait(ctx, f)
 	}
 	return res, err
@@ -139,12 +169,15 @@ func (r *Reader) Read(ctx context.Context, productID int64, category builder.Cat
 // skips load.
 func (r *Reader) join(ctx context.Context, productID int64, category builder.Category,
 	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool,
-	loaded *pricing.ProductSpecs) (*flight, bool) {
+	loaded *pricing.ProductSpecs, stored Result, title string, web bool) (*flight, bool) {
 	key := flightKey(productID, category)
+	if web {
+		key += "/web"
+	}
 	r.mu.Lock()
 	f, joined := r.flights[key]
 	if !joined {
-		f = r.start(ctx, productID, category, load, allow, loaded, func() {
+		f = r.start(ctx, productID, category, load, allow, loaded, stored, title, web, func() {
 			r.mu.Lock()
 			delete(r.flights, key)
 			r.mu.Unlock()
@@ -167,24 +200,34 @@ func wait(ctx context.Context, f *flight) (Result, error) {
 	}
 }
 
-func (r *Reader) cached(ctx context.Context, productID int64, category builder.Category) (Result, bool) {
+func (r *Reader) cached(ctx context.Context, productID int64, category builder.Category) (Result, string, bool) {
 	if r.o.Store == nil {
-		return Result{}, false
+		return Result{}, "", false
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.cacheTimeout)
 	defer cancel()
 	row, ok, err := r.o.Store.CachedSpecRead(ctx, productID, category)
 	if err != nil {
 		log.Printf("specread: cache lookup for product %d (%s): %v", productID, category, err)
-		return Result{}, false
+		return Result{}, "", false
 	}
-	if !ok || row.ParserVersion != ParserVersion || r.o.Now().Sub(row.ReadAt) >= MaxAge {
-		return Result{}, false
+	if !ok || row.ParserVersion < 4 || row.ParserVersion > ParserVersion {
+		return Result{}, "", false
 	}
 	if len(row.AIFields) == 0 {
 		row.AIFields = nil
 	}
-	return Result{Specs: row.Specs, AIFields: row.AIFields, MatchesCategory: row.MatchesCategory, Cached: true}, true
+	res := Result{Specs: row.Specs, AIFields: row.AIFields, FieldSources: row.FieldSources, SourceURL: row.SourceURL,
+		MatchesCategory: row.MatchesCategory, Cached: true}
+	if row.MatchesCategory && len(res.FieldSources) == 0 {
+		res.setSources(fieldsOf(row.Specs), "parsed")
+		res.setSources(row.AIFields, "table")
+	}
+	title := row.Title
+	if row.TitleEn != "" {
+		title += " / " + row.TitleEn
+	}
+	return res, title, true
 }
 
 // start runs one uncached read detached from the caller, so a result that is
@@ -196,7 +239,7 @@ func (r *Reader) cached(ctx context.Context, productID int64, category builder.C
 // ErrUnavailable.
 func (r *Reader) start(ctx context.Context, productID int64, category builder.Category,
 	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool,
-	loaded *pricing.ProductSpecs, finish func()) *flight {
+	loaded *pricing.ProductSpecs, stored Result, title string, web bool, finish func()) *flight {
 	f := &flight{done: make(chan struct{}), specs: loaded}
 	base := context.WithoutCancel(ctx)
 	go func() {
@@ -215,7 +258,11 @@ func (r *Reader) start(ctx context.Context, productID int64, category builder.Ca
 				close(f.done)
 			}
 		}()
-		res, row, err := r.read(base, f, productID, category, load, allow)
+		res, row, err := r.read(base, ctx, f, productID, category, load, allow, stored, title, web)
+		if err != nil && row != nil {
+			r.save(base, *row)
+			row = nil
+		}
 		if row == nil {
 			finish()
 			finished = true
@@ -232,8 +279,8 @@ func (r *Reader) start(ctx context.Context, productID int64, category builder.Ca
 
 // read runs one uncached read for flight f; f.specs is set when load
 // succeeded, so a retry can skip it. A non-nil row is the read to cache.
-func (r *Reader) read(ctx context.Context, f *flight, productID int64, category builder.Category,
-	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, *Cached, error) {
+func (r *Reader) read(ctx, request context.Context, f *flight, productID int64, category builder.Category,
+	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool, stored Result, title string, web bool) (Result, *Cached, error) {
 	if f.specs == nil {
 		loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
 		loaded, err := load(loadCtx)
@@ -244,43 +291,66 @@ func (r *Reader) read(ctx context.Context, f *flight, productID int64, category 
 		}
 		f.specs = &loaded
 	}
-	specs := *f.specs
-	parsed, have := specparse.Parse(category, specs.Rows)
-	missing := slices.DeleteFunc(specparse.Needed(category), func(field string) bool {
-		return slices.Contains(have, field)
-	})
-	if len(missing) == 0 {
-		res := Result{Specs: parsed, MatchesCategory: true}
-		return res, r.cacheRow(productID, category, res, "go", specs), nil
+	table := *f.specs
+	if table.Title == "" {
+		table.Title = title
 	}
-	if !allow() {
-		return Result{}, nil, ErrRateLimited
+	parsed, have := specparse.Parse(category, table.Rows)
+	res := stored
+	res.Cached, res.MatchesCategory = false, true
+	res.FieldSources = maps.Clone(res.FieldSources)
+	res.setSources(intersection(have, Missing(category, res.Specs)), "parsed")
+	res.Specs = fillGaps(res.Specs, parsed)
+	model := "go"
+	missing := Missing(category, res.Specs)
+	if len(missing) > 0 {
+		if !allow() {
+			return Result{}, r.parsedRow(productID, category, res, table), ErrRateLimited
+		}
+		chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
+		reply, err := r.o.Chat.Chat(chatCtx, Prompt(category, table, missing))
+		cancel()
+		if err != nil {
+			log.Printf("specread: chat for product %d (%s): %v", productID, category, err)
+			return Result{}, r.parsedRow(productID, category, res, table), ErrUnavailable
+		}
+		ai, err := Parse(category, reply)
+		if err != nil {
+			return Result{}, r.parsedRow(productID, category, res, table), ErrUnavailable
+		}
+		model = r.o.Model
+		if !ai.MatchesCategory {
+			res = ai
+		} else {
+			res.Specs = fillGaps(res.Specs, ai.Specs)
+			res.setSources(intersection(fieldsOf(ai.Specs), missing), "table")
+		}
 	}
+	if web {
+		res = r.webLookup(request, webJob{productID, category, table.Title, res}, allow, true)
+	}
+	res.AIFields = aiFieldsOf(res)
+	return res, r.cacheRow(productID, category, res, model, table), nil
+}
 
-	chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
-	reply, err := r.o.Chat.Chat(chatCtx, Prompt(category, specs, missing))
-	cancel()
-	if err != nil {
-		log.Printf("specread: chat for product %d (%s): %v", productID, category, err)
-		return Result{}, nil, ErrUnavailable
+func (r *Reader) parsedRow(productID int64, category builder.Category, res Result, table pricing.ProductSpecs) *Cached {
+	if len(fieldsOf(res.Specs)) == 0 {
+		return nil
 	}
-	res, err := Parse(category, reply)
-	if err != nil {
-		log.Printf("specread: unusable reply for product %d (%s)", productID, category)
-		return Result{}, nil, ErrUnavailable
-	}
-	if res.MatchesCategory {
-		res.Specs = fillGaps(parsed, res.Specs)
-		res.AIFields = builder.KeepAIFields(res.Specs, missing)
-	}
-	return res, r.cacheRow(productID, category, res, r.o.Model, specs), nil
+	res.AIFields = aiFieldsOf(res)
+	return r.cacheRow(productID, category, res, "go", table)
 }
 
 func (r *Reader) cacheRow(productID int64, category builder.Category, res Result, model string, specs pricing.ProductSpecs) *Cached {
-	if len(specs.Rows) == 0 || r.o.Store == nil {
+	if r.o.Store == nil || (len(specs.Rows) == 0 && len(fieldsOf(res.Specs)) == 0) {
 		return nil
 	}
+	title, titleEn, _ := strings.Cut(specs.Title, " / ")
 	return &Cached{
+		Title:           title,
+		TitleEn:         titleEn,
+		FieldSources:    res.FieldSources,
+		SourceURL:       res.SourceURL,
 		ProductID:       productID,
 		Category:        category,
 		Specs:           res.Specs,

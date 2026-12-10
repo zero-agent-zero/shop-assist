@@ -3,9 +3,8 @@ import { CaseVisual } from '../components/CaseVisual'
 import { StatusIcon } from '../components/Checks'
 import { Icon, type IconName } from '../components/Icon'
 import { useI18n } from '../i18n'
-import { api, categories, rules, type Category, type Part, type Preset } from '../lib/api'
+import { categories, rules, type Category } from '../lib/api'
 import { Link } from '../lib/router'
-import { PresetCard } from './builder/StartScreen'
 
 const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -57,17 +56,6 @@ const ruleIcons: Record<(typeof rules)[number], IconName> = {
 export function PcLanding() {
   const { t, formatNumber } = useI18n()
   const { stage, installed, count, done, current, replay } = useAutoAssemble()
-  const [catalog, setCatalog] = useState<Part[]>([])
-  const [presets, setPresets] = useState<Preset[]>([])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    Promise.all([api.catalog(controller.signal), api.presets(controller.signal)])
-      .then(([parts, ready]) => { setCatalog(parts); setPresets(ready) })
-      .catch(() => { /* The page stays useful without the live catalog. */ })
-    return () => controller.abort()
-  }, [])
-
   const steps: { icon: IconName; title: string; body: string }[] = [
     { icon: 'sparkle', title: t('landing.step1Title'), body: t('landing.step1Body') },
     { icon: 'shield', title: t('landing.step2Title'), body: t('landing.step2Body') },
@@ -88,7 +76,6 @@ export function PcLanding() {
           <p className="lede">{t('landing.heroBody')}</p>
           <div className="actions">
             <Link className="button primary large" href="/builder">{t('landing.heroCta')}<Icon name="arrow" /></Link>
-            <Link className="button secondary large" href="/pc#presets">{t('landing.heroSecondary')}</Link>
           </div>
           <ul className="trust-list">
             {trust.map(item => <li key={item.text}><Icon name={item.icon} size="sm" />{item.text}</li>)}
@@ -136,20 +123,6 @@ export function PcLanding() {
             <p>{step.body}</p>
           </li>)}
         </ol>
-      </div>
-    </section>
-
-    <section className="section section-band" id="presets" aria-labelledby="presets-title">
-      <div className="container">
-        <div className="section-head">
-          <h2 id="presets-title" className="section-title">{t('landing.presetsTitle')}</h2>
-          <p>{t('landing.presetsBody')}</p>
-        </div>
-        <div className="preset-grid">
-          {presets.length === 0 && [0, 1, 2, 3].map(index => <div key={index} className="skeleton preset-skeleton" />)}
-          {presets.map(preset => <PresetCard key={preset.id} preset={preset} catalog={catalog}
-            action={<Link className="button secondary wide" href={'/builder?preset=' + encodeURIComponent(preset.id)}>{t('landing.presetUse')}</Link>} />)}
-        </div>
       </div>
     </section>
 

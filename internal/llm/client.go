@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,11 +20,49 @@ import (
 const (
 	maxBody   = 1 << 20
 	userAgent = "shop-assist/1.0"
+	// maxLogBody caps each request or response body written to the log.
+	maxLogBody = 32 << 10
 )
 
 // ErrUnavailable is wrapped by every Chat failure. Errors never carry the
 // response body or the API key.
 var ErrUnavailable = errors.New("language model unavailable")
+
+// providerCode returns the error code (or, without one, the type) of an
+// OpenAI-style error body, such as insufficient_quota, so a spent balance can
+// be told apart from a rate limit. Only a short snake_case token is returned,
+// never the message, which may echo the request or the key.
+func providerCode(body io.Reader) string {
+	var out struct {
+		Error struct {
+			Code any    `json:"code"`
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&out) != nil {
+		return ""
+	}
+	for _, candidate := range []any{out.Error.Code, out.Error.Type} {
+		if code, ok := candidate.(string); ok && safeCode(code) {
+			return code
+		}
+	}
+	return ""
+}
+
+// safeCode accepts only lowercase letters and underscores. API keys mix case,
+// digits and dashes, so a body that echoes the key as its code is dropped.
+func safeCode(code string) bool {
+	if code == "" || len(code) > 48 {
+		return false
+	}
+	for _, r := range code {
+		if !(r >= 'a' && r <= 'z' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
 
 // Message is one chat message.
 type Message struct {
@@ -51,11 +90,16 @@ type Reply struct {
 
 // Options configures a Client.
 type Options struct {
-	BaseURL  string        // e.g. https://dev.xaviro.ir/v1 (path kept, trailing slash trimmed)
-	APIKey   string        // required
-	Model    string        // required
-	ProxyURL string        // optional http(s) proxy
-	Timeout  time.Duration // default 15s; callers bound each call with ctx
+	BaseURL string // e.g. https://dev.xaviro.ir/v1 (path kept, trailing slash trimmed)
+	APIKey  string // required
+	Model   string // required
+	// FallbackModels are tried in order when a call to Model fails.
+	FallbackModels []string
+	ProxyURL       string        // optional http(s) proxy
+	Timeout        time.Duration // default 15s; callers bound each call with ctx
+	// Logf receives one line per call attempt: the request, then the
+	// response or the error. Defaults to log.Printf. The API key is redacted.
+	Logf func(format string, args ...any)
 }
 
 // Client posts chat completions.
@@ -63,7 +107,9 @@ type Client struct {
 	endpoint string
 	key      string
 	model    string
+	fallback []string
 	http     *http.Client
+	logf     func(format string, args ...any)
 }
 
 // New builds a Client.
@@ -82,6 +128,9 @@ func New(o Options) (*Client, error) {
 	if o.Timeout <= 0 {
 		o.Timeout = 15 * time.Second
 	}
+	if o.Logf == nil {
+		o.Logf = log.Printf
+	}
 	tr := &http.Transport{}
 	if o.ProxyURL != "" {
 		pu, err := url.Parse(o.ProxyURL)
@@ -99,6 +148,8 @@ func New(o Options) (*Client, error) {
 		endpoint: base.String() + "/chat/completions",
 		key:      o.APIKey,
 		model:    o.Model,
+		fallback: append([]string(nil), o.FallbackModels...),
+		logf:     o.Logf,
 		http: &http.Client{
 			Transport: tr,
 			Timeout:   o.Timeout,
@@ -167,13 +218,49 @@ func (c *Client) Chat(ctx context.Context, messages []Message) (string, error) {
 
 // Converse posts the messages, offering the tools when there are any, and
 // returns the model's text and tool calls. A reply with neither is an error.
+// When the call fails it is retried with each fallback model in turn, while
+// ctx has time left.
 func (c *Client) Converse(ctx context.Context, messages []Message, tools []Tool) (Reply, error) {
+	rep, err := c.converse(ctx, c.model, messages, tools)
+	for _, model := range c.fallback {
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+		rep, err = c.converse(ctx, model, messages, tools)
+	}
+	return rep, err
+}
+
+// logBody makes a body safe and short enough for the log: the key is
+// redacted and anything past maxLogBody is cut.
+func (c *Client) logBody(b []byte) string {
+	s := strings.ReplaceAll(string(b), c.key, "[REDACTED]")
+	if len(s) > maxLogBody {
+		s = fmt.Sprintf("%s…(%d more bytes)", s[:maxLogBody], len(s)-maxLogBody)
+	}
+	return s
+}
+
+func (c *Client) converse(ctx context.Context, model string, messages []Message, tools []Tool) (rep Reply, err error) {
 	release, err := acquire(ctx)
 	if err != nil {
 		return Reply{}, err
 	}
 	defer release()
-	req := chatRequest{Model: c.model, Messages: make([]wireMessage, 0, len(messages)),
+	var reqBody, respBody []byte
+	status := 0
+	start := time.Now()
+	defer func() {
+		elapsed := time.Since(start).Round(time.Millisecond)
+		if err != nil {
+			c.logf("llm: call model=%s failed after %s status=%d err=%s request=%s response=%s",
+				model, elapsed, status, c.logBody([]byte(err.Error())), c.logBody(reqBody), c.logBody(respBody))
+			return
+		}
+		c.logf("llm: call model=%s ok in %s request=%s response=%s",
+			model, elapsed, c.logBody(reqBody), c.logBody(respBody))
+	}()
+	req := chatRequest{Model: model, Messages: make([]wireMessage, 0, len(messages)),
 		ReasoningEffort: ReasoningEffort(ctx)}
 	for _, m := range messages {
 		wm := wireMessage{Role: m.Role, ToolCallID: m.ToolCallID}
@@ -195,6 +282,7 @@ func (c *Client) Converse(ctx context.Context, messages []Message, tools []Tool)
 		}})
 	}
 	body, err := json.Marshal(req)
+	reqBody = body
 	if err != nil {
 		return Reply{}, fmt.Errorf("%w: encode request", ErrUnavailable)
 	}
@@ -208,24 +296,33 @@ func (c *Client) Converse(ctx context.Context, messages []Message, tools []Tool)
 	httpReq.Header.Set("User-Agent", userAgent)
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
-		// The transport error embeds the URL; report only the cause class.
+		// The transport error embeds the URL; report only the cause class to
+		// the caller, but keep the full cause in the log.
+		c.logf("llm: transport error model=%s: %s", model, c.logBody([]byte(err.Error())))
 		if ctx.Err() != nil {
 			return Reply{}, fmt.Errorf("%w: %v", ErrUnavailable, ctx.Err())
 		}
 		return Reply{}, fmt.Errorf("%w: request failed", ErrUnavailable)
 	}
 	defer resp.Body.Close()
+	status = resp.StatusCode
+	respBody, err = io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return Reply{}, fmt.Errorf("%w: read response", ErrUnavailable)
+	}
 	if resp.StatusCode != http.StatusOK {
+		if code := providerCode(bytes.NewReader(respBody)); code != "" {
+			return Reply{}, fmt.Errorf("%w: status %d (%s)", ErrUnavailable, resp.StatusCode, code)
+		}
 		return Reply{}, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
 	}
 	var out chatResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&out); err != nil {
+	if err := json.Unmarshal(respBody, &out); err != nil {
 		return Reply{}, fmt.Errorf("%w: invalid response", ErrUnavailable)
 	}
 	if len(out.Choices) == 0 {
 		return Reply{}, fmt.Errorf("%w: empty response", ErrUnavailable)
 	}
-	var rep Reply
 	{
 		m := out.Choices[0].Message
 		if m.Content != nil {

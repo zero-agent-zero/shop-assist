@@ -69,7 +69,7 @@ func (m *memSpecStore) SaveSpecRead(_ context.Context, row specread.Cached) erro
 
 func specsFixture(dailyLimit int) (*http.ServeMux, *fakeSpecSource, *fakeChatter) {
 	source := &fakeSpecSource{}
-	chat := &fakeChatter{reply: `{"socket":"AM5","powerWatts":88}`}
+	chat := &fakeChatter{reply: `{"socket":"AM5","powerWatts":88,"integratedGraphics":true}`}
 	reader := specread.NewReader(specread.Options{Chat: chat, Store: &memSpecStore{rows: map[string]specread.Cached{}}, Model: "m"})
 	mux := http.NewServeMux()
 	RegisterSpecs(mux, source, reader, testSigner, testOrigin, aiquota.NewDaily(dailyLimit, time.Now))
@@ -84,7 +84,7 @@ const specsPath = "/api/specs/digikala"
 
 func TestSpecsEndpointReadsVerifiedProduct(t *testing.T) {
 	mux, source, chat := specsFixture(500)
-	want := `{"specs":{"socket":"AM5","powerWatts":88},"aiFields":["socket","powerWatts"],"matchesCategory":true,"cached":false}`
+	want := `{"specs":{"socket":"AM5","powerWatts":88,"integratedGraphics":true},"aiFields":["socket","powerWatts"],"matchesCategory":true,"cached":false,"fieldSources":{"integratedGraphics":"table","powerWatts":"table","socket":"table"}}`
 	w := priceCall(mux, "POST", specsPath, specBody(7, "cpu"), "10.0.0.1:1")
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Fatalf("got %d %s", w.Code, w.Body)
@@ -193,7 +193,7 @@ func TestStorageSpecsAreRead(t *testing.T) {
 	mux, source, chat := specsFixture(500)
 	chat.reply = `{"driveType":"NVME","capacityGB":1000}`
 	w := priceCall(mux, "POST", specsPath, specBody(1, "storage"), "")
-	want := `{"specs":{"driveType":"NVME","capacityGB":1000},"aiFields":["driveType","capacityGB"],"matchesCategory":true,"cached":false}`
+	want := `{"specs":{"driveType":"NVME","capacityGB":1000},"aiFields":["driveType","capacityGB"],"matchesCategory":true,"cached":false,"fieldSources":{"capacityGB":"table","driveType":"table"}}`
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}

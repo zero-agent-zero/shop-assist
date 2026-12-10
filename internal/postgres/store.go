@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	"shop-assist/internal/catalog"
 )
 
 //go:embed migrations/*.sql
@@ -87,42 +84,5 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := seed(ctx, tx); err != nil {
-		return err
-	}
 	return tx.Commit(ctx)
-}
-
-func (s *Store) Seed(ctx context.Context) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(781580774)"); err != nil {
-		return err
-	}
-	if err := seed(ctx, tx); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
-func seed(ctx context.Context, tx pgx.Tx) error {
-	parts, err := catalog.Load()
-	if err != nil {
-		return err
-	}
-	for _, part := range parts {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO catalog_parts (id,category,manufacturer,model,source_url,specs)
-			VALUES ($1,$2,$3,$4,$5,$6)
-			ON CONFLICT (id) DO UPDATE SET manufacturer=excluded.manufacturer,
-				model=excluded.model, source_url=excluded.source_url, specs=excluded.specs
-			WHERE catalog_parts.category=excluded.category AND catalog_parts.origin='seed'
-		`, part.ID, part.Category, part.Manufacturer, part.Model, part.SourceURL, part.Specs); err != nil {
-			return fmt.Errorf("catalog seed %s: %w", part.ID, err)
-		}
-	}
-	return nil
 }

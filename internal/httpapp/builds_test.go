@@ -18,7 +18,7 @@ import (
 )
 
 func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
-	db := testdb.Open(t)
+	db := testdb.OpenWithLegacyParts(t)
 	service, err := auth.New(db, strings.Repeat("x", 32), nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,11 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	owner := signIn("09120000001")
 	other := signIn("09120000002")
 
-	expectStatus(call("GET", "/api/catalog", "", nil), 200)
+	listed := call("GET", "/api/catalog", "", nil)
+	expectStatus(listed, 200)
+	if strings.TrimSpace(listed.Body.String()) != "[]" {
+		t.Fatalf("retired parts visible: %s", listed.Body)
+	}
 	guest := call("POST", "/api/compatibility", `{"selections":[{"category":"cpu","customName":"Old CPU","specs":{"socket":"LGA1155"}},{"category":"motherboard","catalogId":"asrock-b650m-pro-rs"}]}`, nil)
 	expectStatus(guest, 200)
 	if !strings.Contains(guest.Body.String(), `"status":"mismatch"`) {
@@ -162,7 +166,7 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	if budgeted.BudgetTomans == nil || *budgeted.BudgetTomans != 45000000 {
 		t.Fatalf("budget not stored: %+v", budgeted)
 	}
-	expectStatus(call("GET", "/api/presets", "", nil), 200)
+	expectStatus(call("GET", "/api/presets", "", nil), 404)
 
 	expectStatus(call("DELETE", path, "", owner), 204)
 	expectStatus(call("GET", path, "", owner), 404)
@@ -200,7 +204,7 @@ func (h buildHarness) build(w *httptest.ResponseRecorder, status int) builder.Bu
 // newBuildHarness registers builds against a test database and signs one
 // account in. The price source is nil, as when Digikala is disabled.
 func newBuildHarness(t *testing.T) (buildHarness, *http.Cookie) {
-	db := testdb.Open(t)
+	db := testdb.OpenWithLegacyParts(t)
 	service, err := auth.New(db, strings.Repeat("x", 32), nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -325,20 +329,12 @@ func TestSaveKeepsOnlyPresentAIFields(t *testing.T) {
 	if got := saved.Selections[0].AIFields; len(got) != 1 || got[0] != "socket" {
 		t.Fatalf("custom aiFields %v", got)
 	}
-	catalogCPU := h.call("GET", "/api/catalog", "", nil)
+	catalogCPU := h.call("GET", "/api/catalog/legacy?id=amd-ryzen-5-7600", "", nil)
 	var parts []struct{ ID, Category string }
-	_ = json.Unmarshal(catalogCPU.Body.Bytes(), &parts)
-	id := ""
-	for _, part := range parts {
-		if part.Category == "cpu" {
-			id = part.ID
-			break
-		}
+	if err := json.Unmarshal(catalogCPU.Body.Bytes(), &parts); catalogCPU.Code != 200 || err != nil || len(parts) != 1 || parts[0].Category != "cpu" {
+		t.Fatalf("no retired catalog cpu in %s", catalogCPU.Body)
 	}
-	if id == "" {
-		t.Fatalf("no catalog cpu in %s", catalogCPU.Body)
-	}
-	catalog := `{"name":"Cat","selections":[{"category":"cpu","catalogId":"` + id + `","aiFields":["socket"]}]}`
+	catalog := `{"name":"Cat","selections":[{"category":"cpu","catalogId":"` + parts[0].ID + `","aiFields":["socket"]}]}`
 	saved = h.build(h.call("POST", "/api/builds", catalog, owner), 201)
 	if got := saved.Selections[0].AIFields; len(got) != 0 {
 		t.Fatalf("catalog aiFields %v", got)

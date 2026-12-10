@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -86,6 +87,34 @@ var failures = map[string]http.HandlerFunc{
 		io.WriteString(w, "bad key "+testKey)
 	},
 	"slow": func(w http.ResponseWriter, r *http.Request) { time.Sleep(300 * time.Millisecond) },
+	"code echoes key": func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(401)
+		io.WriteString(w, `{"error":{"message":"bad key `+testKey+`","code":"`+testKey+`"}}`)
+	},
+}
+
+// The provider's error code (e.g. insufficient_quota) tells a spent balance
+// apart from a rate limit; the message, which may echo input, stays out.
+func TestStatusErrorNamesProviderCode(t *testing.T) {
+	cases := map[string]struct{ body, want, absent string }{
+		"string code": {`{"error":{"message":"balance 0.08 left","type":"insufficient_quota","code":"insufficient_quota"}}`, "status 429 (insufficient_quota)", "balance"},
+		"type only":   {`{"error":{"message":"slow down","type":"rate_limit_exceeded","code":null}}`, "status 429 (rate_limit_exceeded)", "slow down"},
+		"no json":     {`Too Many Requests`, "status 429", "("},
+		"odd code":    {`{"error":{"code":"has spaces and <b>"}}`, "status 429", "("},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(429)
+				io.WriteString(w, tc.body)
+			}))
+			defer srv.Close()
+			_, err := newClient(t, srv.URL).Chat(context.Background(), []Message{{Role: "user", Content: "x"}})
+			if !errors.Is(err, ErrUnavailable) || !strings.HasSuffix(err.Error(), tc.want) || strings.Contains(err.Error(), tc.absent) {
+				t.Fatalf("err = %v, want suffix %q without %q", err, tc.want, tc.absent)
+			}
+		})
+	}
 }
 
 func TestChatFailuresAreUnavailable(t *testing.T) {
@@ -282,5 +311,99 @@ func TestLiveTools(t *testing.T) {
 	}
 	if len(rep.ToolCalls) != 1 || rep.ToolCalls[0].Name != "ping" {
 		t.Fatalf("expected one ping tool call, got %d calls", len(rep.ToolCalls))
+	}
+}
+
+func TestFallbackModelsTriedInOrderAfterFailure(t *testing.T) {
+	var tried []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Model string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		tried = append(tried, body.Model)
+		if body.Model != "third" {
+			http.Error(w, "locked", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+	c, err := New(Options{BaseURL: srv.URL + "/v1", APIKey: testKey, Model: "first", FallbackModels: []string{"second", "third"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}})
+	if err != nil || got != "ok" {
+		t.Fatalf("Chat = %q, %v", got, err)
+	}
+	if strings.Join(tried, ",") != "first,second,third" {
+		t.Errorf("tried %v", tried)
+	}
+}
+
+func TestFallbackNotUsedOnSuccessOrWhenAllFail(t *testing.T) {
+	var tried []string
+	fail := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Model string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		tried = append(tried, body.Model)
+		if fail {
+			http.Error(w, "locked", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+	c, err := New(Options{BaseURL: srv.URL + "/v1", APIKey: testKey, Model: "first", FallbackModels: []string{"second"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("all failing: err = %v", err)
+	}
+	if strings.Join(tried, ",") != "first,second" {
+		t.Errorf("all failing tried %v", tried)
+	}
+	tried, fail = nil, false
+	if _, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "hi"}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(tried, ",") != "first" {
+		t.Errorf("success tried %v", tried)
+	}
+}
+
+func TestCallsAreLoggedWithKeyRedacted(t *testing.T) {
+	fail := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"code":"rate_limited","message":"bad key ` + testKey + `"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"pong"}}]}`))
+	}))
+	defer srv.Close()
+	var lines []string
+	c, err := New(Options{BaseURL: srv.URL + "/v1", APIKey: testKey, Model: "m",
+		Logf: func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "ping"}}); err == nil {
+		t.Fatal("want error")
+	}
+	fail = false
+	if _, err := c.Chat(context.Background(), []Message{{Role: "user", Content: "ping"}}); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(lines, "\n")
+	if strings.Contains(all, testKey) {
+		t.Errorf("key leaked into log:\n%s", all)
+	}
+	for _, want := range []string{"failed", "status=429", "rate_limited", "[REDACTED]", `"content":"ping"`, "ok in", `"content":"pong"`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("log missing %q:\n%s", want, all)
+		}
 	}
 }

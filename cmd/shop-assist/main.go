@@ -39,12 +39,24 @@ var version = "dev"
 
 func run() error {
 	if len(os.Args) == 2 && os.Args[1] == "mcp" {
-		// The stdio MCP server reads the embedded catalog and needs no database,
-		// so desktop AI clients can launch it directly. Logs must not use stdout.
+		// Logs must not use stdout in an MCP stdio session.
 		log.SetOutput(os.Stderr)
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return mcp.New(mcp.EmbeddedSource, version).ServeStdio(ctx, os.Stdin, os.Stdout)
+		if os.Getenv("DATABASE_URL") == "" {
+			return errors.New("DATABASE_URL is required for MCP")
+		}
+		db, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"))
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		ready, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := db.Ready(ready); err != nil {
+			return errors.New("database unavailable or migrations required")
+		}
+		return mcp.New(db.Catalog, version).ServeStdio(ctx, os.Stdin, os.Stdout)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -94,11 +106,20 @@ func run() error {
 	var reader *specread.Reader
 	var suggester httpapp.Suggester
 	if cfg.AISpecsEnabled() {
-		chat, err := llm.New(llm.Options{BaseURL: cfg.OpenAIBaseURL, APIKey: cfg.OpenAIAPIKey, Model: cfg.OpenAIModel, ProxyURL: cfg.OpenAIProxyURL})
+		// Each caller bounds its own calls with a context; this is only a backstop.
+		chat, err := llm.New(llm.Options{BaseURL: cfg.OpenAIBaseURL, APIKey: cfg.OpenAIAPIKey, Model: cfg.OpenAIModel, FallbackModels: cfg.OpenAIFallbackModels, ProxyURL: cfg.OpenAIProxyURL, Timeout: 60 * time.Second})
 		if err != nil {
 			return err
 		}
-		reader = specread.NewReader(specread.Options{Chat: chat, Store: db, Model: cfg.OpenAIModel})
+		readerOptions := specread.Options{Chat: chat, Store: db, Model: cfg.OpenAIModel}
+		if cfg.WebSpecLookup {
+			domains := append(append([]string(nil), cfg.WebSpecMakerDomains...), cfg.SpecSourceHosts...)
+			readerOptions.Web = specread.NewWebLookup(chat, domains)
+		}
+		reader = specread.NewReader(readerOptions)
+		if cfg.WebSpecLookup {
+			go reader.RunWebQueue(appCtx, daily.Allow)
+		}
 		if cfg.InterviewEnabled() && source != nil {
 			pages, err := specsource.New(specsource.Options{
 				Hosts:            cfg.SpecSourceHosts,
@@ -113,16 +134,20 @@ func run() error {
 			learnQuota := aiquota.NewDaily(max(1, cfg.AIDailyLimit/4), time.Now)
 			queue := specverify.NewQueue(specverify.NewVerifier(chat, pages), db, aiquota.Both(learnQuota, daily), time.Now)
 			go queue.Run(appCtx)
-			suggester = interview.NewSuggester(interview.Options{
-				Chat: chat, Prices: source, Tables: specSource,
+			options := interview.Options{
+				Chat: chat, Prices: source, Tables: specSource, Parts: db,
 				Reader: reader, Signer: signer, Learner: queue, Now: time.Now,
-			})
+			}
+			if cfg.InterviewAgent {
+				options.Agent = chat
+			}
+			suggester = interview.NewSuggester(options)
 		}
 	}
 	api := http.NewServeMux()
 	httpapp.RegisterAuth(api, service, cfg.PublicOrigin, cfg.SecureCookies)
 	httpapp.RegisterBuilds(api, db, service, signer, cfg.PublicOrigin, cfg.SecureCookies)
-	httpapp.RegisterPrices(api, source, signer, cfg.PublicOrigin)
+	httpapp.RegisterPrices(api, source, signer, cfg.PublicOrigin, db)
 	httpapp.RegisterSpecs(api, specSource, reader, signer, cfg.PublicOrigin, daily)
 	httpapp.RegisterInterview(api, suggester, cfg.PublicOrigin, daily)
 	httpapp.RegisterFeatures(api, httpapp.Features{Digikala: source != nil, AISpecs: reader != nil, Interview: suggester != nil})
@@ -155,11 +180,11 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 	}
 }
 
-const usage = "usage: shop-assist [migrate|seed|mcp|catalog learned|catalog remove <id>|catalog unmatch <id>]"
+const usage = "usage: shop-assist [migrate|mcp|catalog learned|catalog remove <id>|catalog unmatch <id>]"
 
 // runCommand runs an owner command that needs only the database.
 func runCommand(ctx context.Context, args []string) error {
-	valid := (len(args) == 1 && (args[0] == "migrate" || args[0] == "seed")) ||
+	valid := (len(args) == 1 && args[0] == "migrate") ||
 		(len(args) == 2 && args[0] == "catalog" && args[1] == "learned") ||
 		(len(args) == 3 && args[0] == "catalog" && (args[1] == "remove" || args[1] == "unmatch"))
 	if !valid {
@@ -177,10 +202,6 @@ func runCommand(ctx context.Context, args []string) error {
 	case "migrate":
 		if err := db.Migrate(ctx); err != nil {
 			return errors.New("database migration failed")
-		}
-	case "seed":
-		if err := db.Seed(ctx); err != nil {
-			return errors.New("catalog seed failed")
 		}
 	default:
 		return catalogCommand(ctx, db, args[1:], os.Stdout)
