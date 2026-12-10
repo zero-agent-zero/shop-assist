@@ -100,3 +100,25 @@ func (s *Store) RefreshKnownProducts(ctx context.Context, products []pricing.Pro
 	}
 	return s.pool.SendBatch(ctx, batch).Close()
 }
+
+// ChipPower returns the stored board power for a graphics chip.
+func (s *Store) ChipPower(ctx context.Context, chip string) (int, string, bool, error) {
+	var watts int
+	var source string
+	err := s.pool.QueryRow(ctx, `SELECT power_watts, source_url FROM gpu_chip_power WHERE chip = $1`, chip).Scan(&watts, &source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, "", false, nil
+	}
+	if err != nil {
+		return 0, "", false, err
+	}
+	return watts, source, true, nil
+}
+
+// SaveChipPower stores a graphics chip's board power.
+func (s *Store) SaveChipPower(ctx context.Context, chip string, watts int, source string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO gpu_chip_power (chip, power_watts, source_url) VALUES ($1, $2, $3)
+		ON CONFLICT (chip) DO UPDATE SET power_watts = EXCLUDED.power_watts, source_url = EXCLUDED.source_url, updated_at = now()`,
+		chip, watts, source)
+	return err
+}

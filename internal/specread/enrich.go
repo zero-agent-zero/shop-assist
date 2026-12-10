@@ -36,8 +36,9 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 	if r.o.Web == nil || !res.MatchesCategory || job.title == "" {
 		return res
 	}
+	res = r.fromChip(ctx, job.category, job.title, res)
 	missing := Missing(job.category, res.Specs)
-	if len(missing) == 0 {
+	if len(missing) == 0 || r.recentMiss(job) {
 		return res
 	}
 	if deadline, ok := ctx.Deadline(); canDefer && ok && time.Until(deadline) < webTimeout {
@@ -50,9 +51,13 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 	ctx, cancel := context.WithTimeout(ctx, webTimeout)
 	defer cancel()
 	specs, sourceURL, err := r.o.Web.Lookup(ctx, job.category, job.title, missing)
+	if err == nil && sourceURL == "" {
+		r.noteMiss(job) // searched and found nothing: no maker page for it
+	}
 	if err != nil || sourceURL == "" {
 		return res
 	}
+	r.rememberChip(ctx, job.category, job.title, specs, sourceURL)
 	res.Specs = fillGaps(res.Specs, specs)
 	res.FieldSources = maps.Clone(res.FieldSources)
 	res.setSources(intersection(fieldsOf(specs), missing), "web")
@@ -61,7 +66,31 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 	return res
 }
 
+// webMissTTL is how long a lookup that found nothing is not repeated. A
+// part from a brand with no maker page on the allowed list would otherwise
+// be searched again on every interview.
+const webMissTTL = 24 * time.Hour
+
+func (r *Reader) recentMiss(job webJob) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	at, ok := r.webMisses[flightKey(job.productID, job.category)]
+	return ok && r.o.Now().Sub(at) < webMissTTL
+}
+
+func (r *Reader) noteMiss(job webJob) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.webMisses == nil {
+		r.webMisses = make(map[string]time.Time)
+	}
+	r.webMisses[flightKey(job.productID, job.category)] = r.o.Now()
+}
+
 func (r *Reader) deferWeb(job webJob) {
+	if r.webQueue == nil || r.recentMiss(job) {
+		return
+	}
 	key := flightKey(job.productID, job.category)
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -90,6 +91,7 @@ type Reader struct {
 	cacheTimeout time.Duration // bounds the cache lookup; a timeout is a miss
 	webQueue     chan webJob
 	queuedWeb    map[string]bool
+	webMisses    map[string]time.Time // lookups that found nothing, by flightKey
 }
 
 type flight struct {
@@ -115,7 +117,7 @@ func NewReader(o Options) *Reader {
 	}
 	r := &Reader{o: o, flights: map[string]*flight{}, cacheTimeout: time.Second}
 	if o.Web != nil {
-		r.webQueue = make(chan webJob, 32)
+		r.webQueue = make(chan webJob, 64)
 		r.queuedWeb = make(map[string]bool)
 	}
 	return r
@@ -148,6 +150,9 @@ func (r *Reader) readWith(ctx context.Context, productID int64, category builder
 		return Result{MatchesCategory: true}, nil
 	}
 	stored, title, ok := r.cached(ctx, productID, category)
+	if ok {
+		stored = r.fromChip(ctx, category, title, stored)
+	}
 	if ok && (!stored.MatchesCategory || len(Missing(category, stored.Specs)) == 0) {
 		return stored, nil
 	}
@@ -277,6 +282,16 @@ func (r *Reader) start(ctx context.Context, productID int64, category builder.Ca
 	return f
 }
 
+// tableFields drops fields Digikala's spec tables do not give: a graphics
+// card's board power is never there (card makers list a recommended PSU), so
+// asking the model to read it from the table only costs a call.
+func tableFields(category builder.Category, fields []string) []string {
+	if category != builder.Graphics {
+		return fields
+	}
+	return slices.DeleteFunc(slices.Clone(fields), func(f string) bool { return f == "powerWatts" })
+}
+
 // read runs one uncached read for flight f; f.specs is set when load
 // succeeded, so a retry can skip it. A non-nil row is the read to cache.
 func (r *Reader) read(ctx, request context.Context, f *flight, productID int64, category builder.Category,
@@ -301,8 +316,20 @@ func (r *Reader) read(ctx, request context.Context, f *flight, productID int64, 
 	res.FieldSources = maps.Clone(res.FieldSources)
 	res.setSources(intersection(have, Missing(category, res.Specs)), "parsed")
 	res.Specs = fillGaps(res.Specs, parsed)
+	res = r.fromChip(ctx, category, table.Title, res)
+	// Missing fields go to the maker's site first: inline when the caller
+	// can wait for it, else queued so a later read finds them stored.
+	if len(Missing(category, res.Specs)) > 0 && r.o.Web != nil {
+		job := webJob{productID, category, table.Title, res}
+		if web {
+			res = r.webLookup(request, job, allow, true)
+		} else {
+			r.deferWeb(job)
+		}
+	}
 	model := "go"
-	missing := Missing(category, res.Specs)
+	// The model reads Digikala's table only for fields a table can hold.
+	missing := tableFields(category, Missing(category, res.Specs))
 	if len(missing) > 0 {
 		if !allow() {
 			return Result{}, r.parsedRow(productID, category, res, table), ErrRateLimited
@@ -325,9 +352,6 @@ func (r *Reader) read(ctx, request context.Context, f *flight, productID int64, 
 			res.Specs = fillGaps(res.Specs, ai.Specs)
 			res.setSources(intersection(fieldsOf(ai.Specs), missing), "table")
 		}
-	}
-	if web {
-		res = r.webLookup(request, webJob{productID, category, table.Title, res}, allow, true)
 	}
 	res.AIFields = aiFieldsOf(res)
 	return res, r.cacheRow(productID, category, res, model, table), nil

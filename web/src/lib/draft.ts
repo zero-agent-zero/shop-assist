@@ -232,8 +232,14 @@ function isTarget(part: DraftPart, expected: ReadTarget) {
 export function withSpecRead(part: DraftPart, expected: ReadTarget, read: SpecRead): DraftPart {
   if (!isTarget(part, expected)) return part
   if (!read.matchesCategory) return { ...part, specs: {}, aiFields: undefined, fieldSources: undefined, sourceUrl: undefined, specNote: 'mismatch' }
+  // A read can finish with nothing found (a graphics card whose board power no
+  // maker page gives): say so, as for a failed read, so the form gets filled.
   return { ...part, specs: read.specs, aiFields: read.aiFields.length ? read.aiFields : undefined,
-    fieldSources: read.fieldSources, sourceUrl: read.sourceUrl, specNote: undefined }
+    fieldSources: read.fieldSources, sourceUrl: read.sourceUrl, specNote: hasAnySpec(read.specs) ? undefined : 'failed' }
+}
+
+function hasAnySpec(specs: Specs) {
+  return Object.values(specs).some(value => value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0))
 }
 
 /** Sets a read's note only if the part is still a custom part that matches `expected`. */

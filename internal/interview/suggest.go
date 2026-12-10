@@ -95,10 +95,11 @@ var (
 	readTimeout = 12 * time.Second
 )
 
-// pickFallbackTime is the time left that makes the single pick worth trying
-// when the agent loop gives no build: a normal pick (10-14 s) and the picked
-// parts' reads. The pick's calls are cut by the request deadline anyway.
-var pickFallbackTime = 14*time.Second + readTimeout
+// pickFallbackTime is the least time left that makes the single pick worth
+// trying when the agent loop gives no build. The pick takes whatever time is
+// left: the relay often answers in 3-10 s right after stalling on another
+// call, and the parts' specs are mostly stored, so few reads remain.
+var pickFallbackTime = 10 * time.Second
 
 func timeLeft(ctx context.Context) time.Duration {
 	if deadline, ok := ctx.Deadline(); ok {

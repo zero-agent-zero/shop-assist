@@ -25,7 +25,9 @@ func TestWebFieldsPersistAndAreReused(t *testing.T) {
 	reader := NewReader(Options{Store: store, Chat: &fakeChat{reply: `{"powerWatts":88}`},
 		Web: fakeWeb(func(_ context.Context, category builder.Category, _ string, fields []string) (builder.Specs, string, error) {
 			calls++
-			if category != builder.CPU || !reflect.DeepEqual(fields, []string{"integratedGraphics"}) {
+			// The maker's site is asked first for every missing field; the
+			// model reads the table only for what the site did not give.
+			if category != builder.CPU || !reflect.DeepEqual(fields, []string{"powerWatts", "integratedGraphics"}) {
 				t.Errorf("web lookup category %s, fields %v", category, fields)
 			}
 			return builder.Specs{IntegratedGraphics: boolPtr(true)}, source, nil

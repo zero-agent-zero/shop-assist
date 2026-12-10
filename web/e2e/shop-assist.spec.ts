@@ -383,7 +383,7 @@ test.describe('AI spec reading', () => {
     await page.goto('/builder?start=1')
     await closeFinder(page, en)
 
-    // The LLM fails: the part is added, with a note and an empty, editable form.
+    // Nothing gives the card's specs: the part is added, with a note and an empty, editable form.
     await rail(page).nth(6).click()
     await findAndPick(page, 'graphics')
     await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))

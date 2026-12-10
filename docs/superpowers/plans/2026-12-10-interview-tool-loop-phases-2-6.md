@@ -61,3 +61,11 @@ Fixes:
 - Graphics web lookups: card makers' pages often give only a recommended PSU, so the prompt allows the GPU maker's board power (nvidia.com / amd.com / intel.com). Verified live: ASUS Dual RTX 3050 V2 → 130 W from nvidia.com.
 
 Still seen: the relay stalls on some single calls (a request that answers in 7 s on one try can hang 90 s on another). Hedging and the fallbacks hide this, but it costs extra calls.
+
+## Web lookup first, chip power, background fill (2026-12-11)
+
+- Spec order: stored specs → Go parse of the Digikala table → graphics chip power → maker-site web lookup (inline for the builder and the agent's `get_specs`, queued for interview reads that cannot wait) → AI read of the Digikala table, only for fields a table can hold. A graphics card's board power is never read from the table.
+- `gpu_chip_power` (migration 010) keeps board power per chip and memory size (`rtx 3050 6gb` 70 W, `rtx 3050 8gb` 130 W), saved only from nvidia.com, amd.com or intel.com.
+- Interview previews queue web lookups for candidates with missing fields; one background worker fills them. A lookup that found nothing is not repeated for 24 h (in memory).
+- The fallback single pick runs when at least 10 s are left.
+- Live: first interview 33 s, passing, RTX 3050 at 130 W from nvidia.com; the same interview again took 16 s with no AI table reads.

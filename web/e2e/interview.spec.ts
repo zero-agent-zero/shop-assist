@@ -186,10 +186,12 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   const stats = await statsResponse.json()
   expect(stats.specReads.cpu ?? 0).toBe(0)
   expect(stats.specReads.motherboard ?? 0).toBe(0)
-  expect(stats.specReads.graphics).toBeGreaterThan(0)
+  // Digikala's tables never give a card's board power: it comes from the maker's site.
+  expect(stats.specReads.graphics ?? 0).toBe(0)
   expect(stats.picks).toBe(1)
   expect(stats.agentTurns).toBe(1)
-  expect(stats.webReads).toBe(1)
+  // At least the agent's own lookup; gaps in other candidates are looked up in the background.
+  expect(stats.webReads).toBeGreaterThanOrEqual(1)
   expect(sent.answers).toMatchObject({
     use: 'gaming', detail: '1440p', budgetTomans: 100_000_000, tier: 'premium', cpuBrand: 'amd', gpuBrand: 'nvidia',
     priorities: ['upgrade'], note: 'برای بازی‌های آنلاین', boardBrand: 'asus', memoryGB: 32, memorySticks: 2,

@@ -63,3 +63,24 @@ func TestCatalogListsBothTitles(t *testing.T) {
 	}
 	t.Fatalf("observed part not listed: %+v", parts)
 }
+
+func TestChipPowerIsStoredAndUpdated(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	if _, _, ok, err := db.ChipPower(ctx, "rtx 3050 8gb"); ok || err != nil {
+		t.Fatalf("empty table: ok=%v err=%v", ok, err)
+	}
+	const source = "https://www.nvidia.com/en-us/geforce/graphics-cards/30-series/rtx-3050/"
+	for _, watts := range []int{115, 130} {
+		if err := db.SaveChipPower(ctx, "rtx 3050 8gb", watts, source); err != nil {
+			t.Fatal(err)
+		}
+	}
+	watts, got, ok, err := db.ChipPower(ctx, "rtx 3050 8gb")
+	if err != nil || !ok || watts != 130 || got != source {
+		t.Fatalf("watts %d source %q ok %v err %v", watts, got, ok, err)
+	}
+	if err := db.SaveChipPower(ctx, "rx 580 8gb", 185, "http://amd.com/x"); err == nil {
+		t.Fatal("stored a non-https source")
+	}
+}

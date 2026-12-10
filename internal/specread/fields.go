@@ -61,7 +61,10 @@ func aiFieldsOf(res Result) []string {
 // It uses no model quota. Persist only data read from a usable table.
 func (r *Reader) Preview(ctx context.Context, productID int64, category builder.Category,
 	load func(context.Context) (pricing.ProductSpecs, error)) (Result, error) {
-	res, _, ok := r.cached(ctx, productID, category)
+	res, title, ok := r.cached(ctx, productID, category)
+	if ok {
+		res = r.fromChip(ctx, category, title, res)
+	}
 	if ok && (!res.MatchesCategory || len(Missing(category, res.Specs)) == 0) {
 		return res, nil
 	}
@@ -75,10 +78,18 @@ func (r *Reader) Preview(ctx context.Context, productID int64, category builder.
 	res.setSources(intersection(have, Missing(category, res.Specs)), "parsed")
 	res.Specs = fillGaps(res.Specs, parsed)
 	res.MatchesCategory = true
+	if table.Title == "" {
+		table.Title = title
+	}
+	res = r.fromChip(ctx, category, table.Title, res)
 	if len(have) > 0 {
 		if row := r.cacheRow(productID, category, res, "go", table); row != nil {
 			r.save(ctx, *row)
 		}
+	}
+	if len(Missing(category, res.Specs)) > 0 && r.o.Web != nil {
+		// Look the gaps up in the background, so the next interview finds them.
+		r.deferWeb(webJob{productID, category, table.Title, res})
 	}
 	return res, nil
 }
