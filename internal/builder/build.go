@@ -11,6 +11,9 @@ type BuildInput struct {
 	Name         string           `json:"name"`
 	BudgetTomans *int64           `json:"budgetTomans,omitempty"`
 	Selections   []SelectionInput `json:"selections"`
+	// Schema is 2 from clients that know about several drives and a RAM
+	// count; older clients omit it.
+	Schema int `json:"schema,omitempty"`
 }
 
 type Summary struct {

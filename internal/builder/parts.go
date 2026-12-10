@@ -55,6 +55,33 @@ type Selection struct {
 	Digikala       *DigikalaQuote `json:"digikala,omitempty"`
 	DigikalaToken  string         `json:"digikalaToken,omitempty"`
 	AIFields       []string       `json:"aiFields,omitempty"` // spec fields read by AI from a Digikala listing
+	// Quantity is how many units of the part the build holds; 0 means 1.
+	// Only memory may hold more than one (up to MaxMemoryCount).
+	Quantity int `json:"quantity,omitempty"`
+}
+
+const (
+	// MaxDrives is how many storage selections a build may hold.
+	MaxDrives = 4
+	// MaxMemoryCount is the most memory units one memory selection may count.
+	MaxMemoryCount = 4
+)
+
+// Units is the selection's quantity, at least 1.
+func (s Selection) Units() int64 {
+	if s.Quantity <= 0 {
+		return 1
+	}
+	return int64(s.Quantity)
+}
+
+// LineTomans is the unit price times Units, or nil when unpriced.
+func (s Selection) LineTomans() *int64 {
+	if s.PriceTomans == nil {
+		return nil
+	}
+	line := *s.PriceTomans * s.Units()
+	return &line
 }
 
 var knownSockets = []string{
@@ -190,12 +217,23 @@ func validateSpecFields(category Category, specs Specs) error {
 }
 
 func ValidateSelections(selections []Selection) error {
-	seen := make(map[Category]bool)
+	seen := make(map[Category]int)
 	for _, selection := range selections {
-		if seen[selection.Category] {
-			return fmt.Errorf("duplicate category %q", selection.Category)
+		seen[selection.Category]++
+		limit := 1
+		if selection.Category == Storage {
+			limit = MaxDrives
 		}
-		seen[selection.Category] = true
+		if seen[selection.Category] > limit {
+			return fmt.Errorf("too many %s selections", selection.Category)
+		}
+		maxQuantity := 1
+		if selection.Category == Memory {
+			maxQuantity = MaxMemoryCount
+		}
+		if selection.Quantity < 0 || selection.Quantity > maxQuantity {
+			return fmt.Errorf("quantity for %s must be between 1 and %d", selection.Category, maxQuantity)
+		}
 		if err := validateSpecFields(selection.Category, selection.Specs); err != nil {
 			return err
 		}
@@ -229,10 +267,10 @@ func ValidateSelections(selections []Selection) error {
 
 func TotalTomans(selections []Selection) (total int64, missing int) {
 	for _, selection := range selections {
-		if selection.PriceTomans == nil {
+		if line := selection.LineTomans(); line == nil {
 			missing++
 		} else {
-			total += *selection.PriceTomans
+			total += *line
 		}
 	}
 	return total, missing

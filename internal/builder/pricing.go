@@ -33,15 +33,16 @@ type PriceBreakdown struct {
 func Breakdown(selections []Selection) PriceBreakdown {
 	var b PriceBreakdown
 	for _, selection := range selections {
-		if selection.PriceTomans == nil {
+		line := selection.LineTomans()
+		if line == nil {
 			continue
 		}
 		if selection.PriceSource != PriceDigikala {
-			b.ManualTomans += *selection.PriceTomans
+			b.ManualTomans += *line
 			b.ManualCount++
 			continue
 		}
-		b.DigikalaTomans += *selection.PriceTomans
+		b.DigikalaTomans += *line
 		b.DigikalaCount++
 		if q := selection.Digikala; q != nil && (b.OldestDigikalaAt == nil || q.FetchedAt.Before(*b.OldestDigikalaAt)) {
 			at := q.FetchedAt

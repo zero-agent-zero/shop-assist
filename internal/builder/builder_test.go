@@ -283,3 +283,53 @@ func TestIntegratedGraphicsIsNotAnAIField(t *testing.T) {
 		t.Fatal("integratedGraphics must not be a form/AI field")
 	}
 }
+
+func custom(category Category) Selection {
+	return Selection{Category: category, CustomName: "x"}
+}
+
+func withQty(s Selection, quantity int) Selection { s.Quantity = quantity; return s }
+
+func priced(s Selection, tomans int64) Selection { s.PriceTomans = &tomans; return s }
+
+func digikalaPriced(s Selection, tomans int64) Selection {
+	s = priced(s, tomans)
+	s.PriceSource = PriceDigikala
+	s.Digikala = &DigikalaQuote{ProductID: 1, PriceTomans: &tomans, FetchedAt: time.Now()}
+	return s
+}
+
+func TestValidateAllowsDrivesAndMemoryCount(t *testing.T) {
+	ok := []Selection{custom(Storage), custom(Storage), custom(Storage), custom(Storage), withQty(custom(Memory), 4)}
+	if err := ValidateSelections(ok); err != nil {
+		t.Fatal(err)
+	}
+	for name, bad := range map[string][]Selection{
+		"five drives":   {custom(Storage), custom(Storage), custom(Storage), custom(Storage), custom(Storage)},
+		"two cpus":      {custom(CPU), custom(CPU)},
+		"memory 5":      {withQty(custom(Memory), 5)},
+		"memory -1":     {withQty(custom(Memory), -1)},
+		"storage qty 2": {withQty(custom(Storage), 2)},
+		"cpu qty 2":     {withQty(custom(CPU), 2)},
+	} {
+		if ValidateSelections(bad) == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestTotalsMultiplyByQuantity(t *testing.T) {
+	sels := []Selection{priced(withQty(custom(Memory), 2), 8_000_000), priced(custom(Storage), 5_000_000), priced(custom(Storage), 3_000_000), custom(Case)}
+	total, missing := TotalTomans(sels)
+	if total != 24_000_000 || missing != 1 {
+		t.Fatalf("total %d missing %d", total, missing)
+	}
+}
+
+func TestBreakdownUsesLineTotals(t *testing.T) {
+	// memory × 2 from Digikala at 8M, one manual drive at 5M
+	b := Breakdown([]Selection{digikalaPriced(withQty(custom(Memory), 2), 8_000_000), priced(custom(Storage), 5_000_000)})
+	if b.DigikalaTomans != 16_000_000 || b.DigikalaCount != 1 || b.ManualTomans != 5_000_000 || b.ManualCount != 1 {
+		t.Fatalf("%+v", b)
+	}
+}
