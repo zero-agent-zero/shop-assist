@@ -88,13 +88,17 @@ const MaxAICalls = 24
 
 // The limits are variables so tests can shorten them.
 var (
-	pickTimeout = 22 * time.Second
+	// pickTimeout bounds one AI call: the pick or one agent loop step. A step
+	// that thinks harder can take longer than a pick; a stalled call is
+	// rescued by its twin after hedgeDelay, not by this limit.
+	pickTimeout = 35 * time.Second
 	readTimeout = 12 * time.Second
 )
 
-// pickFallbackTime is the time a hedged pick and the picked parts' reads need
-// when the agent loop gives no build.
-var pickFallbackTime = hedgeDelay + pickTimeout + readTimeout
+// pickFallbackTime is the time left that makes the single pick worth trying
+// when the agent loop gives no build: a normal pick (10-14 s) and the picked
+// parts' reads. The pick's calls are cut by the request deadline anyway.
+var pickFallbackTime = 14*time.Second + readTimeout
 
 func timeLeft(ctx context.Context) time.Duration {
 	if deadline, ok := ctx.Deadline(); ok {

@@ -871,14 +871,16 @@ func TestParallelReads(t *testing.T) {
 	}
 }
 
-// With low effort the relay's picks take 10-14 s and now and then stall past
-// 90 s (live test, 2026-12-10). Each call has headroom over a normal pick, the
-// twin starts after a normal pick would have answered, and a hedged pick plus
-// the parallel reads fit well inside the 90 s request.
+// With low effort the relay's picks and agent steps take 3-14 s and now and
+// then stall past 90 s (live test, 2026-12-11). Each call gets room well past
+// a normal answer, the twin starts after a normal answer would have come, and
+// after preload and a first agent step that stalls twice, the fallback pick
+// still fits the 90 s request.
 func TestPickTimeoutCoversSlowRelay(t *testing.T) {
-	if pickTimeout < 20*time.Second || hedgeDelay < 10*time.Second || hedgeDelay >= pickTimeout ||
-		hedgeDelay+pickTimeout+readTimeout > 58*time.Second {
-		t.Fatalf("pickTimeout %v, hedgeDelay %v, readTimeout %v", pickTimeout, hedgeDelay, readTimeout)
+	const request = 90 * time.Second
+	if pickTimeout < 30*time.Second || hedgeDelay < 10*time.Second || hedgeDelay >= pickTimeout ||
+		preloadTimeout+hedgeDelay+pickTimeout+pickFallbackTime > request {
+		t.Fatalf("pickTimeout %v, hedgeDelay %v, preload %v, fallback %v", pickTimeout, hedgeDelay, preloadTimeout, pickFallbackTime)
 	}
 }
 

@@ -53,7 +53,7 @@ Request: gaming 1440p, 1 TB SSD, 32 GB as 2 sticks.
 
 Fixes:
 
-- Hedged AI calls (`internal/interview/hedge.go`): the pick and each agent turn start a twin call after 12 s when the first has not answered; the first answer wins. A twin takes AI budget like any call.
+- Hedged AI calls (`internal/interview/hedge.go`): the pick and each agent turn start a twin call after 12 s when the first has not answered; the first answer wins. Each call may run 35 s (raised from 22 s on 2026-12-11 so slower loop steps can finish). A twin takes AI budget like any call.
 - Preload uses no AI: it remembers stored and Go-parsed specs; AI reads for the gaps happen only when the pick, `get_specs` or repair needs them.
 - Relay calls in flight capped at 3 (was 4).
 - When the agent loop gives no build, the single pick runs if there is time for it.
