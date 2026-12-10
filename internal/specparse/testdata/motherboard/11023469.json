@@ -1,0 +1,136 @@
+{
+  "productId": 11023469,
+  "title": "مادربرد ام اس آی مدل PRO B760-P WIFI DDR4",
+  "rows": [
+    {
+      "group": "پردازنده و چیپست",
+      "title": "پلتفرم مادربرد",
+      "value": "Intel"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "سوکت پردازنده",
+      "value": "Intel LGA 1700"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "چیپست",
+      "value": "Intel B760"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "نوع حافظه قابل پشتیبانی",
+      "value": "DDR4"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "تعداد اسلات حافظه",
+      "value": "چهار"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "حداکثر حافظه قابل پشتیبانی",
+      "value": "128 گیگابایت"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "معماری حافظه",
+      "value": "دو کاناله"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "فرکانس حافظه (Memory) قابل پشتیبانی",
+      "value": "5333(OC)/ 5200(OC)/ 5066(OC)/ 5000(OC)/ 4800(OC)/ 4600(OC)/ 4400(OC)/ 4266(OC)/ 4200(OC)/ 4000(OC)/ 3800(OC)/ 3733(OC)/ 3600(OC)/ 3466(OC)/ 3400(OC)/ 3333(OC)/ 3200(JEDEC)/ 2933(JEDEC)/ 2666(JEDEC)/ 2400(JEDEC)/ 2133(JEDEC) مگاهرتز"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "تعداد اسلات PCI Express x16",
+      "value": "دو"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "اسلات PCI Express x4",
+      "value": "سه"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "سایر توضیحات مربوط به اسلات‌ها",
+      "value": "5 عدد اسلات PCI-E x16"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "نوع اسلات M.2",
+      "value": "Key E, PCI-E 4.0 x4, SATA 3.0"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "تعداد کانکتور SATA 3.0",
+      "value": "چهار"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "پشتیبانی از RAID",
+      "value": "RAID 0, RAID 1, RAID 5, RAID 10"
+    },
+    {
+      "group": "شبکه و ارتباط بی‌سیم",
+      "title": "کارت شبکه LAN",
+      "value": "Realtek RTL8125BG 2.5G LAN"
+    },
+    {
+      "group": "صدا",
+      "title": "کانال‌های صوتی",
+      "value": "7.1 کاناله"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت USB 2.0",
+      "value": "4 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌های USB مادربرد",
+      "value": "4 عدد USB 2.0 ports\r\n2 عدد USB 3.2 Gen 2 10Gbps Type A ports\r\n1 عدد USB 3.2 Gen 2 10Gbps Type C ports"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت LAN",
+      "value": "1 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "کانکتورهای برق",
+      "value": "کانکتور برق اصلی 24 پین مادربرد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "تعداد هدر USB 2.0",
+      "value": "4 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "تعداد هدر USB 3.2",
+      "value": "2 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "توضیحات تکمیلی هدرها",
+      "value": "1 عدد کانکتور ATX_PWR\r\n2 عدد کانکتور CPU_PWR\r\n1 عدد  CPU Fan\r\n1 عدد Pump Fan\r\n5 عدد System Fan\r\n2 عدد Front Panel (JFP)\r\n1 عدد Chassis Intrusion (JCI)\r\n1 عدد Front Audio (JAUD)\r\n1 عدد Printer Port\r\n1 عدد Com Port\r\n1 عدد کانکتور TBT\r\n2 عدد کانکتور Addressable V2 RGB LED\r\n1 عدد کانکتور RGB LED\r\n1 عدد "
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "فرم فاکتور",
+      "value": "ATX"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "مشخصات تکمیلی",
+      "value": "Intel Wi-Fi 6E\r\nM.2 (Key-E) slot\r\nپشایبلنی از MU-MIMO TX/RX, 2.4GHz / 5GHz / 6GHzx (160MHz) up to 2.4Gbps\r\nپشتیانی از Bluetooth 5.3, FIPS, FISMA\r\nپشتیبانی از 802.11 a/ b/ g/ n/ ac/ ax"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "پردازنده‌های پشتیبانی شده",
+      "value": "نسل 12 و 13 اینتل و پردازنده‌های Pentium Gold و Celeron"
+    }
+  ]
+}

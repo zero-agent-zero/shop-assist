@@ -1,0 +1,7 @@
+{
+  "socket": "LGA1700",
+  "formFactor": "MATX",
+  "memorySlots": 2,
+  "memory": "DDR5",
+  "m2Slots": 2
+}

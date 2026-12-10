@@ -1,0 +1,151 @@
+{
+  "productId": 15179303,
+  "title": "مادربرد ایسوس مدل PRIME H610M-A WIFI / Asus PRIME H610M-A WIFI Motherboard",
+  "rows": [
+    {
+      "group": "پردازنده و چیپست",
+      "title": "پلتفرم مادربرد",
+      "value": "Intel"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "سوکت پردازنده",
+      "value": "Intel LGA 1700"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "چیپست",
+      "value": "Intel H610"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "نوع حافظه قابل پشتیبانی",
+      "value": "DDR5"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "تعداد اسلات حافظه",
+      "value": "دو"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "حداکثر حافظه قابل پشتیبانی",
+      "value": "96 گیگابایت"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "معماری حافظه",
+      "value": "دو کاناله"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "فرکانس حافظه (Memory) قابل پشتیبانی",
+      "value": "5600/5400/5200/5000/4800 مگاهرتز"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "تعداد اسلات PCI Express x16",
+      "value": "یک"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "اسلات PCI Express x1",
+      "value": "یک"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "سایر توضیحات مربوط به اسلات‌ها",
+      "value": "یک عدد اسلات PCIe 4.0 x16 /\r\nیک عدد اسلات PCIe 3.0 x1"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "تعداد اسلات M.2",
+      "value": "2 عدد"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "نوع اسلات M.2",
+      "value": "Key M, PCI-E 3.0 x4"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "تعداد کانکتور SATA 3.0",
+      "value": "چهار"
+    },
+    {
+      "group": "شبکه و ارتباط بی‌سیم",
+      "title": "کارت شبکه LAN",
+      "value": "Intel 1Gb Ethernet"
+    },
+    {
+      "group": "صدا",
+      "title": "کانال‌های صوتی",
+      "value": "7.1 کاناله"
+    },
+    {
+      "group": "صدا",
+      "title": "توضیحات کارت صدا",
+      "value": "- Supports: Jack-detection, Multi-streaming, Front Panel Jack-retasking\r\n- Supports up to 24-Bit/192 kHz playback\r\nAudio Features\r\n- Audio Shielding\r\n- Premium audio capacitors\r\n- Dedicated audio PCB layers\r\nx A chassis with an HD audio module in the front panel is required to support 7.1 Surround S"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت USB 2.0",
+      "value": "4 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌های USB مادربرد",
+      "value": "یک پورت USB 3.2 Gen 2 (10G) /\r\nچهار پورت USB 2.0"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "پورت PS/2",
+      "value": "2 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت LAN",
+      "value": "1 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌ها",
+      "value": "1 عدد DisplayPort /\r\n1 عدد HDMI /\r\n1 عدد D-Sub /\r\n1 عدد Wi-Fi Module /\r\n1 عدد پورت LAN /\r\n3 عدد Audio jack /\r\n1 عدد PS/2 Keyboard (purple) /\r\n1 عدد PS/2 Keyboard (purple)"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "کانکتورهای برق",
+      "value": "کانکتور برق 8 پین, کانکتور برق اصلی 24 پین مادربرد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "تعداد هدر USB 2.0",
+      "value": "4 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "تعداد هدر USB 3.2",
+      "value": "1 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "توضیحات تکمیلی هدرها",
+      "value": "یک هدر 4 پین کولر پردازنده /\r\nدو هدر 4 پین فن شاسی /\r\nیک کانکتور USB 3.2 Gen 1 (5G) با پشتیبانی از USB Type-C /\r\nیک هدر USB 3.2 Gen 1 (5G) با پشتیبانی از دو پورت USB 3.2 Gen 1 (5G) /\r\nدو هدر USB 2.0 /\r\nسه هدر Addressable Gen 2 /\r\nدو هدر AURA RGB /\r\nیک هدر Clear CMOS /\r\nیک هدر صدای پنل جلویی (AAFP) /"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "فرم فاکتور",
+      "value": "mATX"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "سایر توضیحات بایوس",
+      "value": "10-1 pin System Panel"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "پردازنده‌های پشتیبانی شده",
+      "value": "پردازنده نسل 13 و 12 اینتل"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "productId": 298529,
+  "title": "هارددیسک اینترنال وسترن دیجیتال مدل Purple WD10PURZ ظرفیت 1 ترابایت / Western Digital Purple WD10PURZ Internal Hard Disk 1TB",
+  "rows": [
+    {
+      "group": "مشخصات",
+      "title": "وزن",
+      "value": "638 گرم"
+    },
+    {
+      "group": "مشخصات",
+      "title": "سرعت انتقال داده‌ها",
+      "value": "110 مگابایت بر ثانیه"
+    },
+    {
+      "group": "مشخصات",
+      "title": "درجه حرارت",
+      "value": "در حالت عملیاتی از 0 تا 65 درجه\r\nدر حالت Seek از 40- تا 70 درجه سانتی‌گراد"
+    },
+    {
+      "group": "مشخصات",
+      "title": "نوع رابط",
+      "value": "SATA 3.0"
+    },
+    {
+      "group": "مشخصات",
+      "title": "ظرفیت",
+      "value": "1 ترابایت"
+    },
+    {
+      "group": "مشخصات",
+      "title": "میزان نویز",
+      "value": "Seek Mode: 24dB"
+    },
+    {
+      "group": "مشخصات",
+      "title": "سرعت چرخش",
+      "value": "5400 دور در دقیقه"
+    },
+    {
+      "group": "مشخصات",
+      "title": "فرم فکتور (سایز هد)",
+      "value": "3.5 اینچ"
+    },
+    {
+      "group": "مشخصات",
+      "title": "بافر (حافظه کش)",
+      "value": "64 مگابایت"
+    },
+    {
+      "group": "مشخصات",
+      "title": "سایر امکانات",
+      "value": "پشتیبانی از TLER \u0026amp; ATA streaming\r\nقابلیت نوشتن 180 ترابایت داده در سال\r\nدارای فناوری‌های Allframe 4K و IntelliSeek\r\nSupport for up to 64 cameras"
+    },
+    {
+      "group": "مشخصات",
+      "title": "حداکثر تحمل شوک",
+      "value": "Operating: 65G / 2ms"
+    },
+    {
+      "group": "مشخصات",
+      "title": "توان مصرفی",
+      "value": "3.3 وات در حالت خواندن / نوشتن\r\n2.9 وات در حالت Seek\r\n0.4 وات در حالت Standby and Sleep"
+    }
+  ]
+}

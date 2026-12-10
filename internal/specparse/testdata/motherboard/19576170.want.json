@@ -1,0 +1,7 @@
+{
+  "socket": "AM5",
+  "formFactor": "ATX",
+  "memorySlots": 4,
+  "memory": "DDR5",
+  "m2Slots": 4
+}

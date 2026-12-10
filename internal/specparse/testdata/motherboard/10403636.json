@@ -1,0 +1,101 @@
+{
+  "productId": 10403636,
+  "title": "مادربرد ایسوس مدل  PRIME H610M-A D4-CSM  / Asus PRIME H610M-A D4-CSM Motherboard",
+  "rows": [
+    {
+      "group": "پردازنده و چیپست",
+      "title": "پلتفرم مادربرد",
+      "value": "Intel"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "سوکت پردازنده",
+      "value": "Intel LGA 1700"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "چیپست",
+      "value": "Intel H610"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "نوع حافظه قابل پشتیبانی",
+      "value": "DDR4"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "تعداد اسلات حافظه",
+      "value": "دو"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "فرکانس حافظه (Memory) قابل پشتیبانی",
+      "value": "DDR4 3200/3000/2933/2800/2666/2400/2133 Non-ECC, Un-buffered مگاهرتز"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "سایر توضیحات مربوط به اسلات‌ها",
+      "value": "- یک عدد PCIe 4.0 x16 slot\r\n- یک عدد PCIe 3.0 x1 slot\r\n- یک عدد PCIe 4.0 x16 slot\r\n- یک عدد PCIe 3.0 x1 slot"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "نوع اسلات M.2",
+      "value": "Key M"
+    },
+    {
+      "group": "شبکه و ارتباط بی‌سیم",
+      "title": "کارت شبکه LAN",
+      "value": "Intel 1Gb Ethernet"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌های USB مادربرد",
+      "value": "- در قسمت عقبی: \r\n- دو عدد  USB 3.2 Gen 2 ports (2 x Type-A)\r\n- چهار عدد  USB 2.0 ports (4 x Type-A) \r\n- در قسمت جلویی: \r\n- یک عدد  USB 3.2 Gen 1 header supports additional 2 USB 3.2 Gen 1 ports\r\n- دو عدد USB 2.0 headers support additional 3 USB 2.0 ports"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت D-Sub",
+      "value": "یک عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت LAN",
+      "value": "1 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌ها",
+      "value": "دو عدد USB 3.2 Gen 2 ports (2 x Type-A)\r\n- چهار عدد  USB 2.0 ports (4 x Type-A) \r\n- یک عدد DisplayPort\r\n- یک عدد  HDMI port\r\n- یک عدد  D-Sub port\r\n- یک عدد V-M.2 slot (Key E)\r\n- یک عدد  Intel 1Gb Ethernet port\r\n- سه عدد Audio jacks \r\n - یک عدد PS/2 Keyboard (purple) port\r\n- یک عدد PS/2 Mouse (green)"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "کانکتورهای برق",
+      "value": "کانکتور برق 8 پین, کانکتور برق اصلی 24 پین مادربرد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "تعداد هدر USB 2.0",
+      "value": "2 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "توضیحات تکمیلی هدرها",
+      "value": "- سه عدد Addressable Gen 2 headers\r\nدو عدد  AURA RGB headers\r\n- یک عدد Clear CMOS header\r\n- یک عدد Front Panel Audio header (AAFP) \r\n- یک عدد COM Port header\r\n- یک عدد S/PDIF Out header\r\n- یک عدد Speaker header\r\n- یک عدد SPI TPM header (14-1pin)\r\n- یک عدد  10-1 pin System Panel header\r\n- یک عدد 4-pi"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "فرم فاکتور",
+      "value": "mATX"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "سایر توضیحات بایوس",
+      "value": "128 Mb Flash ROM, UEFI AMI BIOS"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "پردازنده‌های پشتیبانی شده",
+      "value": "Intel Socket LGA1700 for 13th Gen Intel Core Processors \u0026amp; 12th Gen Intel Core, Pentium Gold and Celeron Processors-\r\nIntel Socket LGA1700 for 12th Gen Intel Core, Pentium Gold and Celeron Processors-"
+    }
+  ]
+}

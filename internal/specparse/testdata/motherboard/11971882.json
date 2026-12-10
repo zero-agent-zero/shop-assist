@@ -1,0 +1,136 @@
+{
+  "productId": 11971882,
+  "title": "مادربرد ایسوس مدل PRIME B760M-A WIFI  / ASUS PRIME B760M-A WIFI Motherboard",
+  "rows": [
+    {
+      "group": "پردازنده و چیپست",
+      "title": "سوکت پردازنده",
+      "value": "Intel LGA 1700"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "چیپست",
+      "value": "Intel B760"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "نوع حافظه قابل پشتیبانی",
+      "value": "DDR5"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "تعداد اسلات حافظه",
+      "value": "چهار"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "حداکثر حافظه قابل پشتیبانی",
+      "value": "128 گیگابایت"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "معماری حافظه",
+      "value": "دو کاناله"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "فرکانس حافظه (Memory) قابل پشتیبانی",
+      "value": "7200+(OC)/7000(OC)/6800(OC)/6600(OC)/6400(OC)/6200(OC)/6000(OC)/5800(OC)/5600/ 5400/5200/5000/4800 مگاهرتز"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "تعداد اسلات PCI Express x16",
+      "value": "سه"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "تعداد اسلات M.2",
+      "value": "2 عدد"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "نوع اسلات M.2",
+      "value": "Key M"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "تعداد کانکتور SATA 3.0",
+      "value": "چهار"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "پشتیبانی از RAID",
+      "value": "RAID 0, RAID 1, RAID 5, RAID 10"
+    },
+    {
+      "group": "شبکه و ارتباط بی‌سیم",
+      "title": "کارت شبکه LAN",
+      "value": "Realtek 2.5Gb Ethernet"
+    },
+    {
+      "group": "صدا",
+      "title": "کانال‌های صوتی",
+      "value": "7.1 کاناله"
+    },
+    {
+      "group": "صدا",
+      "title": "توضیحات کارت صدا",
+      "value": "- Supports: Jack-detection, Multi-streaming, Front Panel Jack-retasking / \r\n- Supports up to 24-Bit/192 kHz"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت USB 2.0",
+      "value": "4 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌های USB مادربرد",
+      "value": "2 عدد USB 3.2 Gen 2 ports (2 x Type-A ) / \r\n4 عدد USB 2.0 ports (4 x Type-A)"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "پورت PS/2",
+      "value": "1 عدد ماوس/ 1 عدد کیبورد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت LAN",
+      "value": "1 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌ها",
+      "value": "یک عدد DisplayPort / \r\nدو عدد HDMI ports / \r\nیک عدد Wi-Fi Module / \r\nیک عدد Realtek 2.5Gb Ethernet port / \r\nسه عدد Audio jacks / \r\nیک عدد PS/2 Keyboard/Mouse combo port /"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "کانکتورهای برق",
+      "value": "کانکتور برق 8 پین, کانکتور برق اصلی 24 پین مادربرد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "تعداد هدر USB 2.0",
+      "value": "3 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "توضیحات تکمیلی هدرها",
+      "value": "2 عدد USB 3.2 Gen 1 / \r\n1 عدد USB 3.2 Gen 1 connector (supports USB Type-C) / \r\n2 عدد USB 2.0 headers support 4 additional USB 2.0 ports / \r\n1 عدد USB 2.0"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "فرم فاکتور",
+      "value": "mATX"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "سایر توضیحات بایوس",
+      "value": "- ASUS CrashFree BIOS 3\r\n- ASUS EZ Flash 3\r\n- ASUS UEFI BIOS EZ Mode"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "پردازنده‌های پشتیبانی شده",
+      "value": "نسل 12 و نسل 13 / \r\nPentium / \r\nCeleron"
+    }
+  ]
+}

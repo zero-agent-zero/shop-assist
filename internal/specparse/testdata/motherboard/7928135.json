@@ -1,0 +1,91 @@
+{
+  "productId": 7928135,
+  "title": "مادربرد ایسوس مدل PRIME B660-PLUS D4  / Asus PRIME B660-PLUS D4 Motherboard",
+  "rows": [
+    {
+      "group": "پردازنده و چیپست",
+      "title": "سوکت پردازنده",
+      "value": "Intel LGA 1700"
+    },
+    {
+      "group": "پردازنده و چیپست",
+      "title": "چیپست",
+      "value": "Intel B660"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "تعداد اسلات حافظه",
+      "value": "چهار"
+    },
+    {
+      "group": "حافظه (Memory)",
+      "title": "فرکانس حافظه (Memory) قابل پشتیبانی",
+      "value": "DDR4 5066(OC)/5000(OC)/4800(OC)/4600(OC)/4400(OC)/4266(OC)/4000(OC)/3866(OC)/3733(OC)/3600(OC)/3466(OC)/3400(OC)/3333(OC)/3200/3000/2933/2800/2666/2400/2133 مگاهرتز"
+    },
+    {
+      "group": "اسلات‌های توسعه",
+      "title": "سایر توضیحات مربوط به اسلات‌ها",
+      "value": "یک عدد PCIe 4.0 x16 slot\r\nیک عدد PCIe 3.0 x16 slot (supports x4 mode)\r\nدو عدد PCIe 3.0 x1 slots"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "نوع اسلات M.2",
+      "value": "Key M"
+    },
+    {
+      "group": "ذخیره‌سازی (Storage)",
+      "title": "پشتیبانی از RAID",
+      "value": "RAID 0, RAID 1, RAID 5, RAID 10"
+    },
+    {
+      "group": "شبکه و ارتباط بی‌سیم",
+      "title": "کارت شبکه LAN",
+      "value": "یک عدد Realtek 2.5Gb Ethernet"
+    },
+    {
+      "group": "صدا",
+      "title": "کانال‌های صوتی",
+      "value": "7.1 کاناله"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌های USB مادربرد",
+      "value": "در قسمت پشتی \r\nیک عدد USB 3.2 Gen 2x2 port (1 x USB Type-C)\r\nدو عدد USB 3.2 Gen 2 ports (2 x Type-A)\r\nیک عدد USB 3.2 Gen 1 port (1 x Type-A)\r\nدو عدد USB 2.0 ports (2 x Type-A) \r\n\r\nدر قسمت جلویی\r\nیک عدد USB 3.2 Gen 1 connector (supports USB Type-C) \r\nیک عدد USB 3.2 Gen 1 header supports additional 2 "
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "تعداد پورت LAN",
+      "value": "1 عدد"
+    },
+    {
+      "group": "پنل پشتی",
+      "title": "توضیحات تکمیلی پورت‌ها",
+      "value": "یک عدد USB 3.2 Gen 2x2 port (1 x USB Type-C)\r\nدو عدد USB 3.2 Gen 2 ports (2 x Type-A)\r\nیک عدد USB 3.2 Gen 1 port (1 x Type-A)\r\nدو عدد USB 2.0 ports (2 x Type-A) \r\nیک عدد DisplayPort\r\nیک عدد  D-Sub port\r\nیک عدد HDMI port\r\nیک عدد Realtek 2.5Gb Ethernet port\r\nسه عدد Audio jacks"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "کانکتورهای برق",
+      "value": "کانکتور برق 8 پین, کانکتور برق اصلی 24 پین مادربرد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "تعداد هدر USB 2.0",
+      "value": "2 عدد"
+    },
+    {
+      "group": "اتصالات داخلی و پنل جلویی",
+      "title": "توضیحات تکمیلی هدرها",
+      "value": "یک عدد 4-pin CPU Fan header\r\nیک عدد 4-pin AIO Pump header\r\nسه عدد 4-pin Chassis Fan headers"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "فرم فاکتور",
+      "value": "ATX"
+    },
+    {
+      "group": "مشخصات کلی",
+      "title": "پردازنده‌های پشتیبانی شده",
+      "value": "نسل دوازدهم اینتل"
+    }
+  ]
+}
