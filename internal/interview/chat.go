@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,18 +21,21 @@ type Turn struct {
 
 // ChatReply is either a follow-up question or the finished shopping list.
 type ChatReply struct {
-	Ask   string `json:"ask,omitempty"`
-	Needs *Needs `json:"needs,omitempty"`
+	Ask     string   `json:"ask,omitempty"`
+	Options []string `json:"options,omitempty"` // tappable answers to Ask
+	Needs   *Needs   `json:"needs,omitempty"`
 }
 
 var ErrInvalidTranscript = errors.New("invalid transcript")
 
 const (
-	maxTurns         = 7
-	maxVisitorTurns  = 4
+	maxTurns         = 9
+	maxVisitorTurns  = 5
 	maxVisitorRunes  = 600
 	maxAssistantRune = 300
-	maxQuestions     = 3
+	maxQuestions     = 4
+	maxOptions       = 4
+	maxOptionRunes   = 40
 )
 
 // ValidateTranscript checks a transcript that may have been forged.
@@ -79,12 +83,18 @@ func Final(turns []Turn, suggestNow bool) bool {
 }
 
 const chatPrompt = `Step: chat
-You help a visitor in Iran choose parts for a desktop PC. Be brief and friendly.
-Ask at most one short question per turn about: what the PC is used for, the budget, screen resolution and apps or games, Wi-Fi, and size. If the budget is missing, ask for it. Never name prices.
+You help a visitor in Iran choose parts for a desktop PC. Be brief and friendly. Never name prices.
+Ask one short question per turn, and give 2-4 short answers the visitor can tap (each under 40 characters). Skip anything the visitor already told you. Ask, in order of need:
+1. What the PC is for (games and resolution, or work apps such as editing, rendering or AI), if missing.
+2. The budget in tomans, if missing.
+3. The tier: economy (best value), balanced, or premium (trusted brands, quality power supply and motherboard).
+4. Only for gaming or work builds: a CPU brand (Intel or AMD) and graphics brand (Nvidia, AMD or Intel); always offer "no preference". Nvidia suits CUDA work such as rendering and AI.
+5. Priorities: quiet, upgrade later, power cuts or unstable voltage, small case, RGB, Wi-Fi.
+To ask, reply with JSON only: {"ask": "your question", "options": ["answer", "answer"]}
 When you know enough, reply with JSON only, in this shape:
-{"ready": true, "needs": {"budgetTomans": 60000000, "summary": "one line about the use", "needsGraphics": true, "parts": {"<category>": {"want": "short description, e.g. RTX 4060-class card for 1080p high settings", "query": "Digikala search text in Persian", "share": 0.2}}}}
+{"ready": true, "needs": {"budgetTomans": 60000000, "summary": "one line about the use", "needsGraphics": true, "tier": "balanced", "cpuBrand": "", "gpuBrand": "nvidia", "priorities": ["power_cuts"], "parts": {"<category>": {"want": "short description, e.g. RTX 4060-class card for 1080p high settings", "query": "Digikala search text in Persian", "share": 0.2}}}}
 Category ids: case, motherboard, cpu, cooler, memory, storage, graphics, power. Shares are fractions of the budget. budgetTomans is a plain number in tomans.
-To ask a question instead, reply with JSON only: {"ask": "your question"}
+tier is economy, balanced or premium. cpuBrand is intel, amd or "" (no preference). gpuBrand is nvidia, amd, intel or "". priorities uses only: quiet, upgrade, power_cuts, small, rgb, wifi.
 `
 
 // ChatPrompt builds the messages for one chat turn; locale is "fa" or "en".
@@ -140,7 +150,12 @@ func ParseChat(reply string, final bool) (ChatReply, error) {
 	if err := json.Unmarshal(obj["ask"], &ask); err != nil {
 		return ChatReply{}, errors.New("reply has neither ask nor needs")
 	}
-	return askReply(ask)
+	out, err := askReply(ask)
+	if err != nil {
+		return ChatReply{}, err
+	}
+	out.Options = parseOptions(obj["options"])
+	return out, nil
 }
 
 func askReply(ask string) (ChatReply, error) {
@@ -149,4 +164,24 @@ func askReply(ask string) (ChatReply, error) {
 		return ChatReply{}, errors.New("ask must be 1-300 characters")
 	}
 	return ChatReply{Ask: ask}, nil
+}
+
+// parseOptions keeps up to maxOptions distinct, trimmed answers of
+// 1-maxOptionRunes runes. Anything unusable is dropped, never an error.
+func parseOptions(raw json.RawMessage) []string {
+	var list []string
+	if len(raw) == 0 || json.Unmarshal(raw, &list) != nil {
+		return nil
+	}
+	var out []string
+	for _, o := range list {
+		o = strings.Join(strings.Fields(o), " ")
+		if n := utf8.RuneCountInString(o); n < 1 || n > maxOptionRunes || slices.Contains(out, o) {
+			continue
+		}
+		if out = append(out, o); len(out) == maxOptions {
+			break
+		}
+	}
+	return out
 }

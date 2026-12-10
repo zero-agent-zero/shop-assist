@@ -21,7 +21,8 @@ func TestValidateTranscript(t *testing.T) {
 	}{
 		{"single", []Turn{v("hi")}, true},
 		{"full", []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4")}, true},
-		{"five visitors", []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4"), a("q"), v("5")}, false},
+		{"five visitors", []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4"), a("q"), v("5")}, true},
+		{"six visitors", []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4"), a("q"), v("5"), a("q"), v("6")}, false},
 		{"starts assistant", []Turn{a("q"), v("1")}, false},
 		{"two visitors", []Turn{v("1"), v("2")}, false},
 		{"ends assistant", []Turn{v("1"), a("q")}, false},
@@ -46,7 +47,8 @@ func TestValidateTranscript(t *testing.T) {
 func TestFinal(t *testing.T) {
 	two := []Turn{v("1"), a("q"), v("2"), a("q"), v("3")}
 	three := []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4")}
-	if Final(two, false) || !Final(three, false) || !Final(two, true) {
+	four := []Turn{v("1"), a("q"), v("2"), a("q"), v("3"), a("q"), v("4"), a("q"), v("5")}
+	if Final(two, false) || Final(three, false) || !Final(four, false) || !Final(two, true) {
 		t.Fatal("Final wrong")
 	}
 }
@@ -249,5 +251,34 @@ func TestNormalizePreferencesIdempotent(t *testing.T) {
 	}
 	if once.Tier != "economy" || once.CPUBrand != "amd" || once.GPUBrand != "nvidia" || !reflect.DeepEqual(once.Priorities, []string{"upgrade", "rgb"}) {
 		t.Fatalf("got %+v", once)
+	}
+}
+
+func TestParseChatOptions(t *testing.T) {
+	long := strings.Repeat("x", 41)
+	r, err := ParseChat(`{"ask":"Tier?","options":["Economy"," Balanced ","","`+long+`","Balanced","Premium","Extra","Sixth"]}`, false)
+	if err != nil || r.Ask != "Tier?" || !reflect.DeepEqual(r.Options, []string{"Economy", "Balanced", "Premium", "Extra"}) {
+		t.Fatalf("options: %+v %v", r, err)
+	}
+	r, err = ParseChat(`{"ask":"q","options":"bad"}`, false)
+	if err != nil || r.Options != nil {
+		t.Fatalf("bad options: %+v %v", r, err)
+	}
+	r, err = ParseChat("Which games?", false)
+	if err != nil || r.Options != nil {
+		t.Fatalf("bare: %+v %v", r, err)
+	}
+	r, err = ParseChat(`{"ask":"q","options":["`+strings.Repeat("ا", 40)+`"]}`, false)
+	if err != nil || len(r.Options) != 1 {
+		t.Fatalf("40 runes: %+v %v", r, err)
+	}
+}
+
+func TestChatPromptMentionsPreferences(t *testing.T) {
+	sys := ChatPrompt([]Turn{v("hi")}, "en", false)[0].Content
+	for _, want := range []string{`"options"`, `"tier"`, `"cpuBrand"`, `"gpuBrand"`, `"priorities"`, "power_cuts", "economy", "premium"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("prompt missing %s", want)
+		}
 	}
 }

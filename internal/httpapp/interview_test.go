@@ -51,10 +51,10 @@ func TestChatEndpoint(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 	for name, body := range map[string]string{
-		"too many turns":     `{"turns":[{"role":"visitor","text":"a"},{"role":"assistant","text":"b"},{"role":"visitor","text":"c"},{"role":"assistant","text":"d"},{"role":"visitor","text":"e"},{"role":"assistant","text":"f"},{"role":"visitor","text":"g"},{"role":"assistant","text":"h"}],"locale":"en"}`,
-		"five visitor turns": `{"turns":[{"role":"visitor","text":"a"},{"role":"assistant","text":"b"},{"role":"visitor","text":"c"},{"role":"assistant","text":"d"},{"role":"visitor","text":"e"},{"role":"assistant","text":"f"},{"role":"visitor","text":"g"},{"role":"assistant","text":"h"},{"role":"visitor","text":"i"}],"locale":"en"}`,
-		"wrong order":        `{"turns":[{"role":"assistant","text":"a"}],"locale":"en"}`,
-		"too long":           `{"turns":[{"role":"visitor","text":"` + strings.Repeat("x", 601) + `"}],"locale":"en"}`,
+		"too many turns":    `{"turns":[{"role":"visitor","text":"a"},{"role":"assistant","text":"b"},{"role":"visitor","text":"c"},{"role":"assistant","text":"d"},{"role":"visitor","text":"e"},{"role":"assistant","text":"f"},{"role":"visitor","text":"g"},{"role":"assistant","text":"h"}],"locale":"en"}`,
+		"six visitor turns": `{"turns":[{"role":"visitor","text":"a"},{"role":"assistant","text":"b"},{"role":"visitor","text":"c"},{"role":"assistant","text":"d"},{"role":"visitor","text":"e"},{"role":"assistant","text":"f"},{"role":"visitor","text":"g"},{"role":"assistant","text":"h"},{"role":"visitor","text":"i"},{"role":"assistant","text":"j"},{"role":"visitor","text":"k"}],"locale":"en"}`,
+		"wrong order":       `{"turns":[{"role":"assistant","text":"a"}],"locale":"en"}`,
+		"too long":          `{"turns":[{"role":"visitor","text":"` + strings.Repeat("x", 601) + `"}],"locale":"en"}`,
 	} {
 		w := priceCall(mux, "POST", chatPath, body, "10.0.0.1:1")
 		if w.Code != 400 || !strings.Contains(w.Body.String(), "invalid_request") {
