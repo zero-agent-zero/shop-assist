@@ -600,7 +600,7 @@ func TestCPUReadsIntegratedGraphics(t *testing.T) {
 		`{"socket":"AM5","integratedGraphics":true}`:    boolPtr(true),
 		`{"socket":"AM5","integratedGraphics":"false"}`: boolPtr(false),
 		`{"socket":"AM5","integratedGraphics":null}`:    nil,
-		`{"socket":"AM5"}`: nil,
+		`{"socket":"AM5"}`:                              nil,
 	} {
 		got, err := Parse(builder.CPU, reply)
 		if err != nil {

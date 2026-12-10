@@ -92,7 +92,6 @@ func run() error {
 	appCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var reader *specread.Reader
-	var chatter specread.Chatter
 	var suggester httpapp.Suggester
 	if cfg.AISpecsEnabled() {
 		chat, err := llm.New(llm.Options{BaseURL: cfg.OpenAIBaseURL, APIKey: cfg.OpenAIAPIKey, Model: cfg.OpenAIModel, ProxyURL: cfg.OpenAIProxyURL})
@@ -114,7 +113,6 @@ func run() error {
 			learnQuota := aiquota.NewDaily(max(1, cfg.AIDailyLimit/4), time.Now)
 			queue := specverify.NewQueue(specverify.NewVerifier(chat, pages), db, aiquota.Both(learnQuota, daily), time.Now)
 			go queue.Run(appCtx)
-			chatter = chat
 			suggester = interview.NewSuggester(interview.Options{
 				Chat: chat, Prices: source, Tables: specSource,
 				Reader: reader, Signer: signer, Learner: queue, Now: time.Now,
@@ -126,7 +124,7 @@ func run() error {
 	httpapp.RegisterBuilds(api, db, service, signer, cfg.PublicOrigin, cfg.SecureCookies)
 	httpapp.RegisterPrices(api, source, signer, cfg.PublicOrigin)
 	httpapp.RegisterSpecs(api, specSource, reader, signer, cfg.PublicOrigin, daily)
-	httpapp.RegisterInterview(api, chatter, suggester, cfg.PublicOrigin, daily)
+	httpapp.RegisterInterview(api, suggester, cfg.PublicOrigin, daily)
 	httpapp.RegisterFeatures(api, httpapp.Features{Digikala: source != nil, AISpecs: reader != nil, Interview: suggester != nil})
 	var handler http.Handler = httpapp.NewRouter(assets, api, db.Ready)
 	if cfg.MCPHTTP {
