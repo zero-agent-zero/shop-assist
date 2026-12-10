@@ -517,7 +517,6 @@
       "premium": "Premium"
     },
     "tip": {
-      "ups": "Power cuts and voltage swings: add a UPS or a voltage protector.",
       "upgrade_psu": "The power supply leaves room for a stronger graphics card later.",
       "left_over": "This build leaves part of your budget unspent."
     },
@@ -551,11 +550,33 @@
       "gpuBrand": "Graphics card",
       "noPreference": "No preference",
       "aiReason": "For AI work, Nvidia cards are best because of CUDA.",
+      "boardBrand": "Motherboard",
+      "memory": "How much memory (RAM)?",
+      "memorySize": "Total size",
+      "memoryLayout": "Sticks",
+      "memoryLayoutOption": "{{sticks}} × {{size}}",
+      "memoryHint": "Two sticks (dual channel) are usually faster than one.",
+      "memoryBrand": "Memory brand",
+      "storage": "How should storage be set up?",
+      "storageLayout": {
+        "ssd": "All SSD",
+        "ssd_hdd": "SSD + hard disk"
+      },
+      "storageSplitHint": "A small SSD for Windows and programs, and a larger hard disk for your files.",
+      "ssd": "SSD",
+      "hdd": "Hard disk",
+      "brand": "Brand",
+      "capacity": "Capacity",
+      "recommended": "recommended",
+      "gb": "{{n}} GB",
+      "tb": "{{n}} TB",
+      "sizeFrom": "{{size}} · from {{amount}}",
+      "noSizes": "Digikala lists no sizes for this choice right now; we will pick the recommended size.",
+      "choicesLoading": "Loading Digikala's brands and sizes…",
+      "choicesFailed": "We couldn't load Digikala's brands and sizes. We will pick recommended sizes, with no brand preference.",
       "priorities": "What matters to you? (optional)",
       "priority": {
-        "quiet": "Quiet",
         "upgrade": "Upgradable later",
-        "power_cuts": "Power cuts",
         "small": "Small case",
         "rgb": "RGB lighting",
         "wifi": "Wi-Fi"
@@ -566,7 +587,8 @@
       "next": "Next",
       "build": "Build my PC",
       "progress": "Step {{current}} of {{total}}"
-    }
+    },
+    "choiceUnavailable": "Digikala has nothing in stock that matches your brand, size or memory choice. Change one and try again."
   },
   "errors": {
     "invalid_phone": "Enter an Iranian mobile number, like 0912 123 4567.",
@@ -593,6 +615,7 @@
     "ai_busy": "Help me choose is busy right now. Try again later.",
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
     "brand_unavailable": "Digikala has no in-stock part from the brand you picked. Try another brand or no preference.",
+    "choice_unavailable": "Digikala has nothing in stock that matches your brand, size or memory choice. Change one and try again.",
     "ai_slow": "The AI is slow right now. Try again in a minute.",
     "reload_needed": "This build was changed by a newer version of the page. Reload the page, then save again."
   },

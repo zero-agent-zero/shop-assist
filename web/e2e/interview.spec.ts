@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 import fa from '../src/i18n/locales/fa.json' with { type: 'json' }
 
-// The "Help me choose" guided steps against cmd/fake-digikala. The steps make no AI calls; Build
-// sends the answers to /api/interview/suggest. Searches for the interview's Persian queries return
-// search_<category>.json: compatible AM5/DDR5/ATX parts (CPUs with integrated graphics) whose
-// cheapest picks cost 72,000,000 tomans; the fake picks the cheapest of each category and offers the
-// others as alternatives. Only storage alternatives survive (no fields to read), so the swap happens
+// The "Help me choose" guided steps against cmd/fake-digikala. The steps make no AI calls: the brands,
+// memory and storage steps load brands and drive sizes from /api/interview/options (Digikala searches
+// only); Build sends the answers to /api/interview/suggest. Searches for the interview's Persian
+// queries return search_<category>.json (search_hdd.json for hard disks): compatible AM5/DDR5/ATX
+// parts (CPUs with integrated graphics); the fake picks the cheapest of each slot and offers the
+// others as alternatives. Only drive alternatives survive (no fields to read), so the swap happens
 // there. The fake verifier confirms only the ASUS RTX 4060 card (product 40000071), which is then
 // learned as dk-40000071.
 //
@@ -84,7 +85,7 @@ test('back keeps answers and changing use clears detail', async ({ page }) => {
   await page.getByTestId('step-back').click()
   await expect(page.getByTestId('step-option').filter({ hasText: steps.use.gaming })).toHaveAttribute('aria-pressed', 'true')
 
-  // Office has no detail step and no brands step.
+  // Office has no detail step, and its brands step offers only the motherboard.
   await choose(page, steps.use.office)
   await next(page)
   await expect(page.getByText(steps.budget)).toBeVisible()
@@ -92,12 +93,20 @@ test('back keeps answers and changing use clears detail', async ({ page }) => {
   await next(page)
   await expect(page.getByText(steps.tier)).toBeVisible()
   await next(page)
+  await expect(page.getByText(steps.brands)).toBeVisible()
+  await expect(page.getByTestId('step-group-cpu')).toHaveCount(0)
+  await expect(page.getByTestId('step-group-motherboard-brand').getByTestId('step-option')).toContainText(['ASUS', 'MSI'])
+  await next(page)
+  await expect(page.getByText(steps.memory)).toBeVisible()
+  await next(page)
+  await expect(page.getByText(steps.storage)).toBeVisible()
+  await next(page)
   await expect(page.getByText(steps.priorities)).toBeVisible()
   await expect(page.getByTestId('step-build')).toBeEnabled()
-  await expect(page.getByTestId('step-progress')).toContainText('۴')
+  await expect(page.getByTestId('step-progress')).toContainText('۷')
 
   // Back to the start: the gaming detail was cleared when the use changed.
-  for (let i = 0; i < 3; i++) await page.getByTestId('step-back').click()
+  for (let i = 0; i < 6; i++) await page.getByTestId('step-back').click()
   await choose(page, steps.use.gaming)
   await next(page)
   await expect(page.getByTestId('step-option').filter({ hasText: steps.detail['1440p'] })).toHaveAttribute('aria-pressed', 'false')
@@ -136,8 +145,38 @@ test('steps walk to a priced build, swap an alternative and open it in the build
   await next(page)
   await page.getByTestId('step-group-cpu').getByTestId('step-option').filter({ hasText: 'AMD' }).click()
   await page.getByTestId('step-group-gpu').getByTestId('step-option').filter({ hasText: 'Nvidia' }).click()
+  await page.getByTestId('step-group-motherboard-brand').getByTestId('step-option').filter({ hasText: 'ASUS' }).click()
   await next(page)
-  await choose(page, steps.priority.power_cuts)
+
+  // Memory: 1440p recommends 32 GB as two 16 GB sticks; brands come from Digikala.
+  await expect(page.getByText(steps.memory)).toBeVisible()
+  const gb = (n: string) => steps.gb.replace('{{n}}', n)
+  await expect(page.getByTestId('step-group-memory-size').getByTestId('step-option').filter({ hasText: gb('۳۲') }))
+    .toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('step-group-memory-layout').getByTestId('step-option').filter({ hasText: `۲ × ${gb('۱۶')}` }))
+    .toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('step-group-memory-layout').getByTestId('step-option')).toHaveCount(3)
+  await expect(page.getByTestId('step-group-memory-brand').getByTestId('step-option')).toContainText(['Kingston', 'Corsair'])
+  await fitsViewport(page)
+  await next(page)
+
+  // Storage: SSD + hard disk; capacities are the ones Digikala sells, the recommended ones chosen.
+  await expect(page.getByText(steps.storage)).toBeVisible()
+  await expect(page.getByTestId('step-drive-hdd')).toHaveCount(0)
+  await choose(page, steps.storageLayout.ssd_hdd)
+  const ssdSizes = page.getByTestId('step-group-ssd-size').getByTestId('step-option')
+  await expect(ssdSizes).toHaveCount(2)
+  await expect(ssdSizes.filter({ hasText: gb('۵۱۲') })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('step-group-hdd-brand').getByTestId('step-option')).toContainText(['Seagate', 'Toshiba', 'WD'])
+  await page.getByTestId('step-group-hdd-brand').getByTestId('step-option').filter({ hasText: 'Seagate' }).click()
+  const hddSizes = page.getByTestId('step-group-hdd-size').getByTestId('step-option')
+  await expect(hddSizes).toHaveCount(1)
+  await expect(hddSizes.first()).toContainText(steps.tb.replace('{{n}}', '۲'))
+  await expect(hddSizes.first()).toHaveAttribute('aria-pressed', 'true')
+  await fitsViewport(page)
+  await next(page)
+
+  await choose(page, steps.priority.upgrade)
   await page.getByTestId('step-note').fill('برای بازی‌های آنلاین')
   await fitsViewport(page)
   await page.getByTestId('step-build').click()
@@ -147,7 +186,8 @@ test('steps walk to a priced build, swap an alternative and open it in the build
   await expect(result).toBeVisible({ timeout: 50_000 })
   expect(sent.answers).toMatchObject({
     use: 'gaming', detail: '1440p', budgetTomans: 100_000_000, tier: 'premium', cpuBrand: 'amd', gpuBrand: 'nvidia',
-    priorities: ['power_cuts'], note: 'برای بازی‌های آنلاین',
+    priorities: ['upgrade'], note: 'برای بازی‌های آنلاین', boardBrand: 'asus', memoryGB: 32, memorySticks: 2,
+    storage: 'ssd_hdd', ssdGB: 512, hddGB: 2000, hddBrand: 'seagate', ssdBrand: '',
   })
   for (const category of requiredCategories) {
     const part = page.getByTestId(`interview-part-${category}`)
@@ -157,12 +197,17 @@ test('steps walk to a priced build, swap an alternative and open it in the build
   }
   await expect(page.getByTestId('interview-part-graphics')).toContainText('RTX 4060')
   await expect(page.getByTestId('interview-part-graphics').locator('.ai-mark')).toHaveCount(1)
-  await expect(page.getByTestId('interview-why')).toHaveCount(requiredCategories.length)
+  await expect(page.getByTestId('interview-part-motherboard')).toContainText('TUF')
+  const hdd = page.getByTestId('interview-part-storage#1')
+  await expect(hdd).toContainText(steps.hdd)
+  await expect(hdd).toContainText('BarraCuda')
+  await expect(page.getByTestId('interview-why')).toHaveCount(requiredCategories.length + 1)
   await expect(page.getByTestId('interview-short')).toHaveCount(0)
   await expect(page.getByTestId('interview-prefs')).toContainText(t.interview.tiers.premium)
   await expect(page.getByTestId('interview-prefs')).toContainText('AMD')
   await expect(page.getByTestId('interview-prefs')).toContainText('Nvidia')
-  await expect(page.getByTestId('interview-tips')).toContainText(t.interview.tip.ups)
+  await expect(page.getByTestId('interview-prefs')).toContainText('Seagate')
+  await expect(page.getByTestId('interview-tips')).toContainText(t.interview.tip.upgrade_psu)
   await fitsViewport(page)
 
   // Alternatives swap a part: its name and the total change.
@@ -180,8 +225,9 @@ test('steps walk to a priced build, swap an alternative and open it in the build
   // The build opens in the builder with Digikala prices; the graphics card keeps its AI mark.
   await page.getByTestId('interview-use').click()
   await expect(page.getByRole('heading', { name: t.builder.reviewStep })).toBeVisible()
-  await expect(page.locator('.review-dk')).toHaveCount(requiredCategories.length)
+  await expect(page.locator('.review-dk')).toHaveCount(requiredCategories.length + 1)
   await expect(page.locator('.review-list')).toContainText('SN770')
+  await expect(page.locator('.review-list')).toContainText('BarraCuda')
   await fitsViewport(page)
   await page.locator('.rail-step').nth(requiredCategories.indexOf('graphics')).click()
   await expect(page.getByTestId('digikala-card')).toContainText('RTX 4060')
@@ -204,8 +250,7 @@ test('an over-budget build reports the shortfall', async ({ page }) => {
   await page.getByTestId('step-budget-input').fill('10')
   await next(page)
   await expect(page.getByText(steps.tier)).toBeVisible()
-  await next(page)
-  // Office skips the brands step.
+  for (let i = 0; i < 4; i++) await next(page) // brands, memory (16 GB as 2 × 8 GB), storage
   await expect(page.getByText(steps.priorities)).toBeVisible()
   await page.getByTestId('step-build').click()
   await expect(page.getByTestId('interview-result')).toBeVisible({ timeout: 50_000 })
@@ -213,6 +258,8 @@ test('an over-budget build reports the shortfall', async ({ page }) => {
   await expect(short).toBeVisible()
   await expect(short).toContainText(/[0-9۰-۹]/)
   await expect(page.getByTestId('interview-part-graphics')).toHaveCount(0)
+  // Two single 8 GB sticks are cheaper than a 2 × 8 GB kit, so memory counts two.
+  await expect(page.getByTestId('interview-part-memory').getByTestId('interview-quantity')).toHaveText(t.summary.times.replace('{{n}}', '۲'))
   await fitsViewport(page)
   await page.getByTestId('interview-use').click()
   await expect(page.getByRole('heading', { name: t.builder.reviewStep })).toBeVisible()
@@ -233,9 +280,7 @@ async function walkToBuild(page: Page) {
   await next(page)
   await next(page) // 1080p is chosen by default
   await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
-  await next(page)
-  await next(page)
-  await next(page)
+  for (let i = 0; i < 5; i++) await next(page) // tier, brands, memory, storage
   await page.getByTestId('step-build').click()
 }
 
@@ -243,6 +288,7 @@ for (const [status, code, message] of [
   [403, 'invalid_origin', t.errors.invalid_origin],
   [503, 'ai_slow', t.interview.aiSlow],
   [422, 'brand_unavailable', t.interview.brandUnavailable],
+  [422, 'choice_unavailable', t.interview.choiceUnavailable],
 ] as const) {
   test(`interview explains ${code}`, async ({ page }) => {
     await page.route('**/api/interview/suggest', route => route.fulfill({ status, json: { error: code } }))
@@ -265,4 +311,24 @@ test('work on AI suggests Nvidia with a reason', async ({ page }) => {
   await expect(page.getByTestId('step-group-gpu').getByTestId('step-option').filter({ hasText: 'Nvidia' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText(steps.aiReason)).toBeVisible()
   await fitsViewport(page)
+})
+
+test('the steps still work when Digikala choices fail to load', async ({ page }) => {
+  await page.route('**/api/interview/options*', route => route.fulfill({ status: 502, json: { error: 'unavailable' } }))
+  await openInterview(page)
+  await choose(page, steps.use.mixed)
+  await next(page)
+  await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
+  await next(page)
+  await next(page)
+  await expect(page.getByTestId('step-choices-failed')).toBeVisible()
+  await expect(page.getByTestId('step-group-motherboard-brand').getByTestId('step-option')).toHaveCount(1)
+  await next(page)
+  await choose(page, steps.gb.replace('{{n}}', '۶۴'))
+  await expect(page.getByTestId('step-group-memory-layout').getByTestId('step-option')).toHaveCount(3)
+  await next(page)
+  await choose(page, steps.storageLayout.ssd_hdd)
+  await expect(page.getByTestId('step-no-sizes')).toHaveCount(2)
+  await next(page)
+  await expect(page.getByTestId('step-build')).toBeEnabled()
 })

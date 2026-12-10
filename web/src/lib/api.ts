@@ -123,7 +123,7 @@ export const errorCodes = [
   'internal_error', 'network',
   'invalid_query', 'invalid_quote', 'invalid_request', 'digikala_unavailable', 'digikala_disabled',
   'ai_disabled', 'ai_unavailable',
-  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'ai_slow',
+  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'choice_unavailable', 'ai_slow',
   'reload_needed',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
@@ -144,12 +144,34 @@ export type Answers = {
   priorities: string[]
   /** At most 300 characters. */
   note: string
+  /** Brand ids from InterviewChoices; '' is any brand. */
+  boardBrand: string
+  memoryBrand: string
+  ssdBrand: string
+  hddBrand: string
+  /** One SSD, or a small SSD for the system and a larger hard disk. */
+  storage: StorageLayout
+  /** Sizes in GB (1 TB = 1000); 0 leaves the part open. */
+  ssdGB: number
+  hddGB: number
+  memoryGB: number
+  memorySticks: number
+}
+export type StorageLayout = 'ssd' | 'ssd_hdd'
+export type BrandGroup = 'motherboard' | 'memory' | 'ssd' | 'hdd'
+export type DriveOffer = { brand?: string; capacityGB: number; fromTomans: number }
+/** What live Digikala results offer the interview steps, and the use's recommended sizes. */
+export type InterviewChoices = {
+  recommended: { memoryGB: number; memorySticks: number; storage: StorageLayout; ssdGB: number; splitSsdGB: number; hddGB: number }
+  groups: Partial<Record<BrandGroup, { brands: { id: string; name: string }[]; offers?: DriveOffer[] }>>
 }
 export type Alternative = { selection: Selection; deltaTomans: number }
 export type SuggestResult = {
   selections: Selection[]
-  why: Partial<Record<Category, string>>
-  alternatives: Partial<Record<Category, Alternative[]>>
+  /** Each selection's build slot: its category, or storage#1 for a second drive. why and alternatives are keyed by slot. */
+  slots?: string[]
+  why: Partial<Record<string, string>>
+  alternatives: Partial<Record<string, Alternative[]>>
   review: Review
   totalTomans: number
   budgetTomans: number
@@ -229,6 +251,8 @@ export const api = {
     request<QuoteResult>('/prices/digikala/quote', 'POST', { items }),
   readSpecs: (digikalaToken: string, category: Category, signal?: AbortSignal) =>
     request<SpecRead>('/specs/digikala', 'POST', { digikalaToken, category }, signal),
+  interviewOptions: (use: string, detail: string, signal?: AbortSignal) =>
+    request<InterviewChoices>(`/interview/options?use=${encodeURIComponent(use)}&detail=${encodeURIComponent(detail)}`, 'GET', undefined, signal),
   interviewSuggest: (answers: Answers, locale: InterviewLocale, signal?: AbortSignal) =>
     request<SuggestResult>('/interview/suggest', 'POST', { answers, locale }, signal),
   shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),

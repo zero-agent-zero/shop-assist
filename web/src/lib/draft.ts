@@ -174,17 +174,24 @@ export function fromSuggestion(result: SuggestResult, current: Draft): Draft {
 }
 
 function selectionPrice(selection: Selection) {
-  return (selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans) ?? 0
+  const unit = (selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans) ?? 0
+  return unit * Math.max(selection.quantity ?? 1, 1)
+}
+
+/** Each selection's slot: the result's own list, or the categories for an older server. */
+export function slotsOf(result: SuggestResult): string[] {
+  return result.slots?.length === result.selections.length ? result.slots : result.selections.map(selection => selection.category)
 }
 
 /**
- * Swaps in an alternative for its category, re-adds the total from the selections' prices and keeps the budget
+ * Swaps in an alternative for its slot, re-adds the total from the selections' line prices and keeps the budget
  * fields (shortTomans, the "budget" failure, passing) consistent with it. The review is left as it was: the server
- * only offers alternatives that keep the build free of mismatches. A category the result does not have is ignored.
+ * only offers alternatives that keep the build free of mismatches. A slot the result does not have is ignored.
  */
-export function withAlternative(result: SuggestResult, category: Category, alt: Alternative): SuggestResult {
-  if (!result.selections.some(selection => selection.category === category)) return result
-  const selections = result.selections.map(selection => selection.category === category ? alt.selection : selection)
+export function withAlternative(result: SuggestResult, slot: string, alt: Alternative): SuggestResult {
+  const slots = slotsOf(result)
+  if (!slots.includes(slot)) return result
+  const selections = result.selections.map((selection, i) => slots[i] === slot ? alt.selection : selection)
   const totalTomans = selections.reduce((sum, selection) => sum + selectionPrice(selection), 0)
   const shortTomans = Math.max(0, totalTomans - result.budgetTomans)
   const others = (result.failures ?? []).filter(failure => failure !== 'budget')

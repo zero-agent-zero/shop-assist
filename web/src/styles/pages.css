@@ -543,6 +543,8 @@ label .ai-mark { margin-inline-start: 4px; }
 .step-option { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 .step-option[aria-pressed='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--ink); font-weight: 650; }
 .step-group { display: grid; gap: var(--s2); }
+.step-drive { display: grid; gap: var(--s3); margin: 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius-sm); min-inline-size: 0; }
+.step-drive legend { padding-inline: var(--s1); font-weight: 650; }
 .step-budget input, .interview-steps textarea { inline-size: 100%; min-inline-size: 0; }
 .step-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }
 .step-nav > :last-child { margin-inline-start: auto; }
