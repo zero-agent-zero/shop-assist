@@ -68,11 +68,16 @@ var (
 const MaxAICalls = 12
 
 // Per-call limits inside the request's own limit, so one stalled call cannot
-// use the whole request. The relay's slow but working picks take 13-18 s.
-const pickTimeout = 35 * time.Second
+// use the whole request. With low effort the relay answers a pick in 10-14 s.
+// pickTries is how many times the pick is tried when a try passes pickTimeout:
+// the relay now and then stalls on a call it would answer in 10-14 s.
+const pickTries = 2
 
-// readTimeout is a variable so tests can shorten it.
-var readTimeout = 12 * time.Second
+// The limits are variables so tests can shorten them.
+var (
+	pickTimeout = 22 * time.Second
+	readTimeout = 12 * time.Second
+)
 
 // errCapped means MaxAICalls were used; the caller skips optional work.
 var errCapped = errors.New("ai call cap reached")
@@ -152,10 +157,7 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	r := &run{s: s, needs: needs, cands: cands, calls: calls, reads: map[readKey]specRead{},
 		now: s.o.Now().UTC(), locale: locale}
 
-	pickCtx, cancel := context.WithTimeout(ctx, pickTimeout)
-	reply, err := s.chat(pickCtx, calls, r.pickMessages())
-	slow := errors.Is(pickCtx.Err(), context.DeadlineExceeded)
-	cancel()
+	reply, slow, err := s.pick(ctx, calls, r.pickMessages())
 	switch {
 	case err != nil && slow:
 		return Result{}, fmt.Errorf("%w: pick: %v", ErrAISlow, err)
@@ -172,6 +174,23 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 		return Result{}, err
 	}
 	return r.result(a), nil
+}
+
+// pick makes the pick call, trying again when a try passes pickTimeout while
+// the request still has time. slow reports that the last try timed out.
+func (s *Suggester) pick(ctx context.Context, calls *aiBudget, msgs []llm.Message) (reply string, slow bool, err error) {
+	// Low effort halves the pick on the relay without changing what it picks.
+	ctx = llm.WithReasoningEffort(ctx, "low")
+	for try := 0; try < pickTries; try++ {
+		pickCtx, cancel := context.WithTimeout(ctx, pickTimeout)
+		reply, err = s.chat(pickCtx, calls, msgs)
+		slow = errors.Is(pickCtx.Err(), context.DeadlineExceeded)
+		cancel()
+		if err == nil || !slow || ctx.Err() != nil {
+			break
+		}
+	}
+	return reply, slow, err
 }
 
 func (r *run) result(a *attempt) Result {

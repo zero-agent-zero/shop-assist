@@ -868,11 +868,41 @@ func TestParallelReads(t *testing.T) {
 	}
 }
 
-// The relay's slow but working picks take 13-18 s (dev logs, 2026-12-10), so
-// the pick limit leaves headroom above that.
+// With low effort the relay's picks take 10-14 s and now and then stall past
+// 35 s (dev logs, 2026-12-10). Each try has headroom over a normal pick, and
+// two tries plus the parallel reads fit the 60 s request.
 func TestPickTimeoutCoversSlowRelay(t *testing.T) {
-	if pickTimeout < 35*time.Second {
-		t.Fatalf("pickTimeout %v", pickTimeout)
+	if pickTimeout < 20*time.Second || pickTries*pickTimeout+readTimeout > 58*time.Second {
+		t.Fatalf("pickTimeout %v, %d tries, readTimeout %v", pickTimeout, pickTries, readTimeout)
+	}
+}
+
+// stallOnce never answers its first call, then answers like next.
+type stallOnce struct {
+	next  *scriptedChat
+	calls int
+}
+
+func (c *stallOnce) Chat(ctx context.Context, msgs []llm.Message) (string, error) {
+	c.calls++
+	if c.calls == 1 {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	return c.next.Chat(ctx, msgs)
+}
+
+func TestStalledPickIsRetriedOnce(t *testing.T) {
+	defer func(d time.Duration) { pickTimeout = d }(pickTimeout)
+	pickTimeout = 30 * time.Millisecond
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	chat := &stallOnce{next: r.chat}
+	s := r.suggester()
+	s.o.Chat = chat
+	res, err := s.Suggest(context.Background(), needsFor(t, 60_000_000, true), "en", r.allow)
+	if err != nil || !res.Passing || chat.calls != 2 {
+		t.Fatalf("err %v, passing %v, %d calls", err, res.Passing, chat.calls)
 	}
 }
 
@@ -904,5 +934,35 @@ func TestRequestDeadlineDuringReadsIsAISlow(t *testing.T) {
 	defer cancel()
 	if _, err := r.suggester().Suggest(ctx, needsFor(t, 60_000_000, true), "en", r.allow); !errors.Is(err, ErrAISlow) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// effortChat records the reasoning effort each call asked for.
+type effortChat struct {
+	*scriptedChat
+	efforts []string
+}
+
+func (e *effortChat) Chat(ctx context.Context, msgs []llm.Message) (string, error) {
+	e.efforts = append(e.efforts, llm.ReasoningEffort(ctx))
+	return e.scriptedChat.Chat(ctx, msgs)
+}
+
+// On the dev relay low effort and short reasons halve the pick (19-23 s to
+// about 11 s, same picks; 2026-12-10).
+func TestPickAsksForLowEffortAndShortReasons(t *testing.T) {
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	chat := &effortChat{scriptedChat: r.chat}
+	s := r.suggester()
+	s.o.Chat = chat
+	if _, err := s.Suggest(context.Background(), needsFor(t, 60_000_000, true), "en", r.allow); err != nil {
+		t.Fatal(err)
+	}
+	if len(chat.efforts) != 1 || chat.efforts[0] != "low" {
+		t.Fatalf("efforts %v", chat.efforts)
+	}
+	if !strings.Contains(pickSystem(needsFor(t, 60_000_000, true), "en"), "at most 10 words") {
+		t.Fatal("pick prompt does not ask for short reasons")
 	}
 }

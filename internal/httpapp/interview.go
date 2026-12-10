@@ -16,7 +16,7 @@ type Suggester interface {
 	Suggest(ctx context.Context, needs interview.Needs, locale string, allow func() bool) (interview.Result, error)
 }
 
-// A suggest is one AI pick (up to 35 s) and parallel spec reads (12 s each),
+// A suggest is one AI pick (up to two tries of 22 s) and parallel spec reads (12 s each),
 // plus repair reads when time is left.
 const (
 	suggestTimeout = 60 * time.Second

@@ -25,9 +25,9 @@ const pickPrompt = `Step: pick
 You choose parts for a desktop PC for a visitor in Iran, from candidate lists priced on Digikala.
 Pick exactly one candidate id from each category's list, using only ids from that list. Prefer parts that fit the visitor's use, the category's "want" and the visitorNote if there is one; stay within the total budget.
 The parts must work together: the CPU socket matches the motherboard socket, the memory type matches the motherboard, the case supports the motherboard size, the cooler supports the CPU socket, and the power supply covers the CPU and graphics card power plus 80 W with about 30% headroom.
-Give a one-line reason per pick, and up to two alternative ids per category from the same list.
+Give a short reason per pick (at most 10 words), and up to two alternative ids per category from the same list.
 Reply with one JSON object only, no prose:
-{"picks": {"<category>": "<id>"}, "why": {"<category>": "one line"}, "alternatives": {"<category>": ["<id>", "<id>"]}}
+{"picks": {"<category>": "<id>"}, "why": {"<category>": "short reason"}, "alternatives": {"<category>": ["<id>", "<id>"]}}
 `
 
 func pickSystem(needs Needs, locale string) string {

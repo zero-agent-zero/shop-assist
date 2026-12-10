@@ -137,7 +137,7 @@ func TestChatEndpointGone(t *testing.T) {
 	}
 }
 
-// A suggest has room for a 35 s pick plus the parallel spec reads, and the
+// A suggest has room for two 22 s pick tries plus the parallel spec reads, and the
 // response can still be written after the limit.
 func TestSuggestLimitsFitASlowPick(t *testing.T) {
 	if suggestTimeout < 60*time.Second || suggestWrite <= suggestTimeout {

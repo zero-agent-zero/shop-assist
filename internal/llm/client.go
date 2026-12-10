@@ -140,6 +140,8 @@ type chatRequest struct {
 	Model    string        `json:"model"`
 	Messages []wireMessage `json:"messages"`
 	Tools    []wireTool    `json:"tools,omitempty"`
+	// ReasoningEffort is set from WithReasoningEffort.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 type chatResponse struct {
@@ -166,7 +168,13 @@ func (c *Client) Chat(ctx context.Context, messages []Message) (string, error) {
 // Converse posts the messages, offering the tools when there are any, and
 // returns the model's text and tool calls. A reply with neither is an error.
 func (c *Client) Converse(ctx context.Context, messages []Message, tools []Tool) (Reply, error) {
-	req := chatRequest{Model: c.model, Messages: make([]wireMessage, 0, len(messages))}
+	release, err := acquire(ctx)
+	if err != nil {
+		return Reply{}, err
+	}
+	defer release()
+	req := chatRequest{Model: c.model, Messages: make([]wireMessage, 0, len(messages)),
+		ReasoningEffort: ReasoningEffort(ctx)}
 	for _, m := range messages {
 		wm := wireMessage{Role: m.Role, ToolCallID: m.ToolCallID}
 		if m.Content != "" || len(m.ToolCalls) == 0 {
