@@ -59,6 +59,9 @@ func Parse(category builder.Category, reply string) (Result, error) {
 			specs.Wattage = atLeast(readWatts(raw), minWattage)
 		}
 	}
+	if category == builder.CPU {
+		specs.IntegratedGraphics = readBool(obj["integratedGraphics"])
+	}
 	specs = builder.KnownSpecs(category, specs)
 	return Result{Specs: specs, AIFields: builder.PresentFields(specs), MatchesCategory: true}, nil
 }
@@ -198,4 +201,25 @@ func latinDigits(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// readBool reads true or false, also as a string in any case; else nil.
+func readBool(raw json.RawMessage) *bool {
+	var b bool
+	var str string
+	switch {
+	case raw == nil || strings.TrimSpace(string(raw)) == "null":
+		return nil
+	case json.Unmarshal(raw, &b) == nil:
+		return &b
+	case json.Unmarshal(raw, &str) == nil:
+		switch strings.ToLower(strings.TrimSpace(str)) {
+		case "true":
+			b = true
+			return &b
+		case "false":
+			return &b
+		}
+	}
+	return nil
 }

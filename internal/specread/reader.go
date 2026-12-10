@@ -14,7 +14,7 @@ import (
 )
 
 // ParserVersion invalidates cached reads when the prompt or parser changes.
-const ParserVersion = 1
+const ParserVersion = 2 // 2: CPUs also read integratedGraphics
 
 // MaxAge is how long a cached read stays fresh.
 const MaxAge = 90 * 24 * time.Hour

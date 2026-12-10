@@ -266,7 +266,7 @@ func TestReadCachesOnlyWithSpecTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRow := Cached{ProductID: 1, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
-		AIFields: []string{"socket", "powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: 1, ReadAt: testNow}
+		AIFields: []string{"socket", "powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow}
 	if row, ok := store.row(1, builder.CPU); !ok || !reflect.DeepEqual(row, wantRow) {
 		t.Errorf("saved %+v, want %+v", row, wantRow)
 	}
@@ -586,3 +586,36 @@ func TestReadRecoversFromPanic(t *testing.T) {
 		t.Errorf("Read after panic = %+v, %v; chat %d", got, err, chat.calls.Load())
 	}
 }
+
+// A CPU read also says whether it has integrated graphics, so a build
+// without a graphics card can be checked; it is not an AI field.
+func TestCPUReadsIntegratedGraphics(t *testing.T) {
+	if sys := Prompt(builder.CPU, ryzenSpecs)[0].Content; !strings.Contains(sys, `"integratedGraphics"`) {
+		t.Fatalf("cpu prompt lacks integratedGraphics:\n%s", sys)
+	}
+	if sys := Prompt(builder.Motherboard, ryzenSpecs)[0].Content; strings.Contains(sys, "integratedGraphics") {
+		t.Fatal("motherboard prompt asks integratedGraphics")
+	}
+	for reply, want := range map[string]*bool{
+		`{"socket":"AM5","integratedGraphics":true}`:    boolPtr(true),
+		`{"socket":"AM5","integratedGraphics":"false"}`: boolPtr(false),
+		`{"socket":"AM5","integratedGraphics":null}`:    nil,
+		`{"socket":"AM5"}`: nil,
+	} {
+		got, err := Parse(builder.CPU, reply)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Specs.IntegratedGraphics, want) || !reflect.DeepEqual(got.AIFields, []string{"socket"}) {
+			t.Errorf("%s: %+v", reply, got)
+		}
+	}
+	if got, _ := Parse(builder.Motherboard, `{"socket":"AM5","integratedGraphics":true}`); got.Specs.IntegratedGraphics != nil {
+		t.Error("motherboard kept integratedGraphics")
+	}
+	if ParserVersion < 2 {
+		t.Error("cached reads without integratedGraphics must be read again")
+	}
+}
+
+func boolPtr(b bool) *bool { return &b }

@@ -116,7 +116,7 @@ func run() error {
 			go queue.Run(appCtx)
 			chatter = chat
 			suggester = interview.NewSuggester(interview.Options{
-				Chat: chat, Catalog: db, Prices: source, Tables: specSource,
+				Chat: chat, Prices: source, Tables: specSource,
 				Reader: reader, Signer: signer, Learner: queue, Now: time.Now,
 			})
 		}

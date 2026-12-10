@@ -5,22 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sync"
 	"time"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/catalog"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
 	"shop-assist/internal/specread"
 	"shop-assist/internal/specverify"
 )
-
-// CatalogStore reads the catalog and stores Digikala matches for its parts.
-type CatalogStore interface {
-	Catalog(ctx context.Context) ([]catalog.Part, error)
-	MatchCatalogPart(ctx context.Context, partID string, productID int64) (bool, error)
-}
 
 // SpecReader reads a Digikala product's specs (specread.Reader).
 type SpecReader interface {
@@ -34,7 +26,6 @@ type Learner interface{ Learn(c specverify.Candidate) }
 // Options configures a Suggester.
 type Options struct {
 	Chat    specread.Chatter
-	Catalog CatalogStore
 	Prices  pricing.PriceSource
 	Tables  pricing.SpecSource
 	Reader  SpecReader
@@ -97,11 +88,10 @@ func (b *aiBudget) take() bool {
 	return true
 }
 
-// Suggester turns a shopping list into a checked, priced build.
+// Suggester turns a shopping list into a checked, priced build from live
+// Digikala searches.
 type Suggester struct {
-	o       Options
-	mu      sync.Mutex
-	noMatch map[string]time.Time // catalog part id → skip matching until
+	o Options
 }
 
 // NewSuggester builds a Suggester.
@@ -109,7 +99,7 @@ func NewSuggester(o Options) *Suggester {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Suggester{o: o, noMatch: map[string]time.Time{}}
+	return &Suggester{o: o}
 }
 
 // chat makes one AI call through the budget.
@@ -136,7 +126,7 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	}
 	needs = nudgeShares(needs)
 	calls := &aiBudget{allow: allow}
-	cands, err := s.candidates(ctx, needs, calls)
+	cands, err := s.candidates(ctx, needs)
 	if err != nil {
 		return Result{}, err
 	}
@@ -204,7 +194,7 @@ func (r *run) result(a *attempt) Result {
 	if r.s.o.Learner != nil {
 		for _, sel := range a.selections {
 			c := a.picks[sel.Category]
-			if read := r.reads[readKey{c.product.ID, c.category}]; c.part == nil && (read.known || len(builder.CategoryFields(c.category)) == 0) {
+			if read := r.reads[readKey{c.product.ID, c.category}]; (read.known || len(builder.CategoryFields(c.category)) == 0) {
 				r.s.o.Learner.Learn(specverify.Candidate{
 					ProductID: c.product.ID, Category: sel.Category, Title: c.product.Title, Specs: sel.Specs,
 				})

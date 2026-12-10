@@ -62,6 +62,9 @@ func Prompt(category builder.Category, specs pricing.ProductSpecs) []llm.Message
 	for _, field := range builder.CategoryFields(category) {
 		fmt.Fprintf(&sys, "- %s\n", FieldGuide(category, field))
 	}
+	if category == builder.CPU {
+		sys.WriteString(`- "integratedGraphics": true when the CPU has built-in graphics (a display output without a graphics card), false when it has none (e.g. Ryzen "F" or Intel "F" models)` + "\n")
+	}
 	sys.WriteString("Use null for anything the page does not state. Never guess.")
 
 	return []llm.Message{

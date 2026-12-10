@@ -45,10 +45,9 @@ func pickSystem(needs Needs, locale string) string {
 // pickPayload lists the needs and candidates for the AI, bounded in size.
 func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 	type item struct {
-		ID          string         `json:"id"`
-		Title       string         `json:"title"`
-		PriceTomans int64          `json:"priceTomans"`
-		Specs       *builder.Specs `json:"specs,omitempty"`
+		ID          string `json:"id"`
+		Title       string `json:"title"`
+		PriceTomans int64  `json:"priceTomans"`
 	}
 	type category struct {
 		Want         string `json:"want,omitempty"`
@@ -66,12 +65,8 @@ func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 	for c, list := range cands {
 		entry := category{Want: needs.Parts[c].Want, TargetTomans: targetTomans(needs, c)}
 		for _, cand := range list {
-			it := item{ID: cand.id, Title: truncateRunes(cand.title(), maxTitleRunes), PriceTomans: cand.price()}
-			if cand.part != nil {
-				specs := builder.KnownSpecs(c, cand.part.Specs)
-				it.Specs = &specs
-			}
-			entry.Candidates = append(entry.Candidates, it)
+			entry.Candidates = append(entry.Candidates,
+				item{ID: cand.id, Title: truncateRunes(cand.title(), maxTitleRunes), PriceTomans: cand.price()})
 		}
 		out.Categories[c] = entry
 	}
@@ -193,29 +188,27 @@ func (r *run) evaluate(ctx context.Context, reply string) (*attempt, error) {
 	if a.review.TotalTomans > r.needs.BudgetTomans {
 		a.failures = append(a.failures, "budget")
 	}
-	if !r.needs.NeedsGraphics && !integratedGraphics(a.picks[builder.CPU]) {
+	if !r.needs.NeedsGraphics && !cpuHasIntegratedGraphics(a.selections) {
 		a.failures = append(a.failures, "display_output")
 	}
 	return a, nil
 }
 
-// integratedGraphics is true only for a catalog CPU flagged with built-in
+// hasIntegratedGraphics is true only for specs read as having built-in
 // graphics; unknown counts as no.
-func integratedGraphics(c candidate) bool {
-	if c.part == nil {
-		return false
-	}
-	g := c.part.Specs.IntegratedGraphics
-	return g != nil && *g
+func hasIntegratedGraphics(s builder.Specs) bool {
+	return s.IntegratedGraphics != nil && *s.IntegratedGraphics
 }
 
-// pickedSelection builds the selection for a pick, reading a Digikala
+func cpuHasIntegratedGraphics(sels []builder.Selection) bool {
+	i := slices.IndexFunc(sels, func(s builder.Selection) bool { return s.Category == builder.CPU })
+	return i >= 0 && hasIntegratedGraphics(sels[i].Specs)
+}
+
+// pickedSelection builds the selection for a pick, reading the Digikala
 // product's specs. A non-empty problem makes the attempt invalid: the
 // product is not of its category, or the AI call cap left its specs unread.
 func (r *run) pickedSelection(ctx context.Context, c candidate) (builder.Selection, string, error) {
-	if c.part != nil {
-		return r.selection(c, c.part.Specs, nil), "", nil
-	}
 	read, err := r.read(ctx, c)
 	switch {
 	case err != nil:
@@ -263,14 +256,9 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 func (r *run) selection(c candidate, specs builder.Specs, aiFields []string) builder.Selection {
 	quote := pricing.Refresh(nil, c.product, r.now)
 	sel := builder.Selection{Category: c.category}
-	if c.part != nil {
-		sel.CatalogID = c.part.ID
-		sel.Specs = c.part.Specs
-	} else {
-		sel.CustomName = strings.TrimSpace(truncateRunes(c.title(), 160))
-		sel.Specs = builder.KnownSpecs(c.category, specs)
-		sel.AIFields = builder.KeepAIFields(sel.Specs, aiFields)
-	}
+	sel.CustomName = strings.TrimSpace(truncateRunes(c.title(), 160))
+	sel.Specs = builder.KnownSpecs(c.category, specs)
+	sel.AIFields = builder.KeepAIFields(sel.Specs, aiFields)
 	sel.PriceTomans = quote.PriceTomans
 	fetched := quote.FetchedAt
 	sel.PriceUpdatedAt = &fetched
@@ -340,7 +328,7 @@ func (r *run) alternatives(a *attempt) map[builder.Category][]Alternative {
 			}
 			seen = append(seen, id)
 			sel, ok := r.knownSelection(cand)
-			if !ok || (c == builder.CPU && !r.needs.NeedsGraphics && !integratedGraphics(cand)) {
+			if !ok || (c == builder.CPU && !r.needs.NeedsGraphics && !hasIntegratedGraphics(sel.Specs)) {
 				continue
 			}
 			swapped := slices.Clone(a.selections)
@@ -361,9 +349,6 @@ func (r *run) alternatives(a *attempt) map[builder.Category][]Alternative {
 
 // knownSelection builds an alternative's selection without new AI calls.
 func (r *run) knownSelection(c candidate) (builder.Selection, bool) {
-	if c.part != nil {
-		return r.selection(c, c.part.Specs, nil), true
-	}
 	if len(builder.CategoryFields(c.category)) == 0 {
 		return r.selection(c, builder.Specs{}, nil), true
 	}
