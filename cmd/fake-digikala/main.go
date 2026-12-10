@@ -16,11 +16,6 @@
 // It also fakes an OpenAI-compatible relay at POST /openai/v1/chat/completions.
 // It answers 401 unless the bearer token equals -llm-key. The reply depends on
 // the system message:
-//   - "Step: chat": a question with two budget options when the visitor's last
-//     message has no digits (a list without a budget when it may not ask),
-//     otherwise a premium gaming shopping list (AMD CPU, Nvidia graphics,
-//     power cuts as a priority) with the visitor's budget in millions of tomans.
-//   - "Step: match": no catalog part matches.
 //   - "Step: pick": the first candidate of each category, the next two as
 //     alternatives.
 //   - "Step: verify": for the RTX 4060 card, a fetch_spec_page tool call to
@@ -47,10 +42,7 @@ import (
 
 const failingID = 999
 
-var (
-	categoryLine = regexp.MustCompile(`(?m)^Category: (\w+)\s*$`)
-	digitRun     = regexp.MustCompile(`[0-9۰-۹]+`)
-)
+var categoryLine = regexp.MustCompile(`(?m)^Category: (\w+)\s*$`)
 
 // searchWords routes interview searches to search_<category>.json, first
 // match wins: the cooler's query also contains the CPU's word.
@@ -68,11 +60,12 @@ var searchWords = []struct{ word, category string }{
 
 // interviewSpecs is the spec read for every product of search_<category>.json.
 // Together they pass every compatibility check: AM5, DDR5, ATX, and 650 W for
-// an estimated 283 W.
+// an estimated 283 W; the CPUs have integrated graphics, so a build without a
+// graphics card passes too.
 var interviewSpecs = map[string]string{
 	"case":        `{"matchesCategory": true, "formFactors": ["ATX", "MATX", "ITX"]}`,
 	"motherboard": `{"matchesCategory": true, "socket": "AM5", "memory": "DDR5", "formFactor": "ATX"}`,
-	"cpu":         `{"matchesCategory": true, "socket": "AM5", "powerWatts": 88}`,
+	"cpu":         `{"matchesCategory": true, "socket": "AM5", "powerWatts": 88, "integratedGraphics": true}`,
 	"cooler":      `{"matchesCategory": true, "sockets": ["AM5", "AM4", "LGA1700"]}`,
 	"memory":      `{"matchesCategory": true, "memory": "DDR5"}`,
 	"storage":     `{"matchesCategory": true}`,
@@ -300,16 +293,6 @@ func (req chatRequest) system() string {
 	return ""
 }
 
-// lastUser is the last user message.
-func (req chatRequest) lastUser() string {
-	for i := len(req.Messages) - 1; i >= 0; i-- {
-		if req.Messages[i].Role == "user" {
-			return req.Messages[i].Content
-		}
-	}
-	return ""
-}
-
 // firstUser is the first user message.
 func (req chatRequest) firstUser() string {
 	for _, m := range req.Messages {
@@ -329,10 +312,6 @@ func (f *fixtures) reply(req chatRequest) (map[string]any, bool) {
 	system := req.system()
 	step, _, _ := strings.Cut(system, "\n")
 	switch step {
-	case "Step: chat":
-		return assistant(chatReply(req.lastUser(), strings.Contains(system, "Do not ask"))), true
-	case "Step: match":
-		return assistant(matchReply(req.firstUser())), true
 	case "Step: pick":
 		return assistant(pickReply(req.firstUser())), true
 	case "Step: verify":
@@ -376,54 +355,6 @@ func (f *fixtures) interviewRead(category, user string) (string, bool) {
 		return `{"matchesCategory": false}`, true
 	}
 	return interviewSpecs[category], true
-}
-
-// chatReply asks which games when the visitor gave no number (or, when it
-// may not ask, returns a list without a budget), and otherwise returns a
-// gaming shopping list with the budget: the first number, in millions of
-// tomans.
-func chatReply(visitor string, final bool) string {
-	run := digitRun.FindString(visitor)
-	switch {
-	case run == "" && final:
-		return `{"needs": {"budgetTomans": 0, "needsGraphics": true, "parts": {}}}`
-	case run == "":
-		return `{"ask": "برای چه بازی‌هایی و با چه بودجه‌ای؟", "options": ["۸۰ میلیون تومان", "۱۵۰ میلیون تومان"]}`
-	}
-	millions, _ := strconv.Atoi(strings.Map(func(r rune) rune {
-		if r >= '۰' && r <= '۹' {
-			return '0' + r - '۰'
-		}
-		return r
-	}, run))
-	needs := map[string]any{"needs": map[string]any{
-		"budgetTomans":  millions * 1_000_000,
-		"summary":       "بازی در 1080p",
-		"needsGraphics": true,
-		"tier":          "premium",
-		"cpuBrand":      "amd",
-		"gpuBrand":      "nvidia",
-		"priorities":    []string{"power_cuts"},
-		"parts": map[string]any{
-			"graphics": map[string]any{"want": "RTX 4060-class card for 1080p high settings", "query": "کارت گرافیک RTX 4060", "share": 0.3},
-		},
-	}}
-	body, _ := json.Marshal(needs)
-	return string(body)
-}
-
-// matchReply says no catalog part has a Digikala match.
-func matchReply(user string) string {
-	var entries []struct {
-		PartID string `json:"partId"`
-	}
-	_ = json.Unmarshal([]byte(user), &entries)
-	matches := map[string]any{}
-	for _, e := range entries {
-		matches[e.PartID] = nil
-	}
-	body, _ := json.Marshal(map[string]any{"matches": matches})
-	return string(body)
 }
 
 // pickReply picks the first (cheapest) candidate of each category and offers
