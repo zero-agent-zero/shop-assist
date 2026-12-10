@@ -14,6 +14,7 @@ import (
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
 	"shop-assist/internal/specread"
+	"shop-assist/internal/specverify"
 )
 
 const (
@@ -270,9 +271,16 @@ func cpuHasIntegratedGraphics(sels []builder.Selection) bool {
 	return i >= 0 && hasIntegratedGraphics(sels[i].Specs)
 }
 
+// needsRead reports whether a category's parts are read by the AI in a
+// build. Categories with only optional fields (storage: drive type and
+// capacity) are not: the reads would cost AI calls no check relies on.
+func needsRead(category builder.Category) bool {
+	return len(specverify.RequiredFields(category)) > 0
+}
+
 // known returns a remembered read.
 func (r *run) known(c candidate) (specRead, bool) {
-	if len(builder.CategoryFields(c.category)) == 0 {
+	if !needsRead(c.category) {
 		return specRead{result: specread.Result{MatchesCategory: true}, known: true}, true
 	}
 	r.mu.Lock()
@@ -382,7 +390,7 @@ func (r *run) alternatives(a *attempt) map[builder.Category][]Alternative {
 
 // knownSelection builds an alternative's selection without new AI calls.
 func (r *run) knownSelection(c candidate) (builder.Selection, bool) {
-	if len(builder.CategoryFields(c.category)) == 0 {
+	if !needsRead(c.category) {
 		return r.selection(c, builder.Specs{}, nil), true
 	}
 	read, ok := r.known(c)

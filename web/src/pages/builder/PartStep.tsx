@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, typ
 import { SpecChips, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
-import { categoryFields, requiredCategories, type Category, type Part, type SignedQuote, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
+import { categoryFields, countFields, driveTypes, requiredCategories, type Category, type Part, type SignedQuote, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
 import { amountValue, maxMemoryCount, slotId, unitsOf, type DraftPart, type Slot } from '../../lib/draft'
 import { DigikalaPicker, ProductImage } from './DigikalaPicker'
 import { AmountField } from './fields'
@@ -24,12 +24,12 @@ function withSpec(specs: Specs, field: SpecField, raw: string): Specs {
     const list = raw.split(/[,،/\s]+/).map(item => item.trim()).filter(Boolean)
     if (list.length) next[field] = list
     else delete next[field]
-  } else if (field === 'powerWatts' || field === 'wattage') {
+  } else if (countFields[field] !== undefined) {
     const digits = raw.replace(/[^0-9۰-۹٠-٩]/g, '').replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660))
-    if (digits) next[field] = Math.min(Number(digits), 5000)
+    if (digits && Number(digits) > 0) (next as Record<string, unknown>)[field] = Math.min(Number(digits), countFields[field]!)
     else delete next[field]
   } else if (raw.trim()) {
-    next[field] = raw
+    (next as Record<string, unknown>)[field] = raw
   } else {
     delete next[field]
   }
@@ -53,6 +53,13 @@ function CustomPartForm({ category, current, reading, onSave }: {
   const placeholders: Partial<Record<SpecField, string>> = {
     socket: t('specs.socketPlaceholder'), sockets: t('specs.socketsPlaceholder'), formFactors: t('specs.listPlaceholder'),
     powerWatts: t('specs.wattsPlaceholder'), wattage: t('specs.wattsPlaceholder'),
+    stickGB: t('specs.countPlaceholder'), sticks: t('specs.countPlaceholder'), memorySlots: t('specs.countPlaceholder'),
+    m2Slots: t('specs.countPlaceholder'), capacityGB: t('specs.capacityPlaceholder'),
+  }
+  const selectOptions: Partial<Record<SpecField, { value: string; label: string }[]>> = {
+    memory: memoryOptions.map(value => ({ value, label: value })),
+    formFactor: formFactorOptions.map(value => ({ value, label: value })),
+    driveType: driveTypes.map(value => ({ value, label: t(`specs.driveTypes.${value}`) })),
   }
 
   function submit(event: FormEvent) {
@@ -73,13 +80,13 @@ function CustomPartForm({ category, current, reading, onSave }: {
           {t(`specs.${field}`)} <small>{t('common.optional')}</small>
           {aiMarked(field) && <span className="ai-mark" data-testid="ai-field-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span>}
         </label>
-        {field === 'memory' || field === 'formFactor'
+        {selectOptions[field]
           ? <select id={base + field} disabled={reading} value={specText(specs, field)} onChange={event => setSpecs(withSpec(specs, field, event.target.value))}>
             <option value="">{t('common.unknown')}</option>
-            {(field === 'memory' ? memoryOptions : formFactorOptions).map(option => <option key={option} value={option}>{option}</option>)}
+            {selectOptions[field].map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
           : <input id={base + field} dir="ltr" disabled={reading} value={specText(specs, field)} placeholder={placeholders[field]}
-            inputMode={field === 'powerWatts' || field === 'wattage' ? 'numeric' : undefined} maxLength={120}
+            inputMode={countFields[field] !== undefined ? 'numeric' : undefined} maxLength={120}
             onChange={event => setSpecs(withSpec(specs, field, event.target.value))} />}
       </div>)}
     </div>}

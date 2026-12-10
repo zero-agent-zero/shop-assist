@@ -211,7 +211,7 @@ func (r *run) result(a *attempt) Result {
 	if r.s.o.Learner != nil {
 		for _, sel := range a.selections {
 			c := a.picks[sel.Category]
-			if read, _ := r.known(c); read.known || len(builder.CategoryFields(c.category)) == 0 {
+			if read, _ := r.known(c); read.known || !needsRead(c.category) {
 				r.s.o.Learner.Learn(specverify.Candidate{
 					ProductID: c.product.ID, Category: sel.Category, Title: c.product.Title, Specs: sel.Specs,
 				})

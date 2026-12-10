@@ -47,6 +47,18 @@ func FieldGuide(category builder.Category, field string) string {
 		return `"powerWatts": peak package power in watts as an integer (AMD PPT, Intel Max Turbo Power), not TDP, e.g. 88 for a Ryzen 5 7600`
 	case "wattage":
 		return `"wattage": the rated output in watts as an integer, e.g. 650`
+	case "stickGB":
+		return `"stickGB": the size of ONE memory stick in GB as an integer, e.g. 8 for a 16 GB (2 x 8 GB) kit`
+	case "sticks":
+		return `"sticks": how many sticks are in the box as an integer, e.g. 2 for a dual-channel kit, 1 for a single stick`
+	case "memorySlots":
+		return `"memorySlots": the number of RAM (DIMM) slots as an integer, e.g. 4`
+	case "m2Slots":
+		return `"m2Slots": the number of M.2 slots for SSDs as an integer, e.g. 2`
+	case "driveType":
+		return `"driveType": "NVME" for an M.2 NVMe SSD, "SATA" for a SATA SSD (2.5 inch or M.2 SATA), "HDD" for a hard disk`
+	case "capacityGB":
+		return `"capacityGB": the capacity in GB as an integer, with 1 TB = 1000, e.g. 512 or 2000`
 	}
 	return ""
 }

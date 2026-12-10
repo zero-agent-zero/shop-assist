@@ -38,7 +38,7 @@ func TestCompatibility(t *testing.T) {
 
 func TestEveryRuleIsReportedForAnEmptyBuild(t *testing.T) {
 	checks := CheckCompatibility(nil)
-	if len(checks) != 5 {
+	if len(checks) != 7 {
 		t.Fatalf("got %d checks", len(checks))
 	}
 	for _, check := range checks {
@@ -189,13 +189,13 @@ func TestReviewSelectionsIncludesPriceBreakdown(t *testing.T) {
 func TestCategoryFieldsMatchTheForm(t *testing.T) {
 	want := map[Category][]string{
 		CPU:         {"socket", "powerWatts"},
-		Motherboard: {"socket", "memory", "formFactor"},
-		Memory:      {"memory"},
+		Motherboard: {"socket", "memory", "formFactor", "memorySlots", "m2Slots"},
+		Memory:      {"memory", "stickGB", "sticks"},
 		Case:        {"formFactors"},
 		Cooler:      {"sockets"},
 		Graphics:    {"powerWatts"},
 		Power:       {"wattage"},
-		Storage:     nil,
+		Storage:     {"driveType", "capacityGB"},
 	}
 	for category, fields := range want {
 		if got := CategoryFields(category); !reflect.DeepEqual(got, fields) {
@@ -241,7 +241,7 @@ func TestKeepAIFields(t *testing.T) {
 func TestValidateSelectionsRejectsTooManyAIFields(t *testing.T) {
 	base := Selection{Category: CPU, CustomName: "One"}
 	tooMany := base
-	tooMany.AIFields = []string{"socket", "memory", "formFactor", "formFactors", "sockets", "powerWatts", "wattage", "socket"}
+	tooMany.AIFields = append(slices.Clone(specFieldNames), "socket")
 	unknown := base
 	unknown.AIFields = []string{"bogus"}
 	for _, selection := range []Selection{tooMany, unknown} {

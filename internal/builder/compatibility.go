@@ -21,6 +21,8 @@ const (
 	RuleCaseFormFactor   = "case_form_factor"
 	RuleCoolerSocket     = "cooler_socket"
 	RulePowerSupply      = "power_supply"
+	RuleMemorySlots      = "memory_slots"
+	RuleM2Slots          = "m2_slots"
 )
 
 // BaseSystemWatts covers the motherboard, memory, storage and fans.
@@ -80,7 +82,63 @@ func CheckCompatibility(selections []Selection) []Check {
 		contains(RuleCaseFormFactor, board.FormFactor, specs[Case].FormFactors, knownFormFactor),
 		contains(RuleCoolerSocket, cpuSocket, specs[Cooler].Sockets, knownSocket),
 		powerCheck(selections),
+		memorySlotsCheck(selections, board),
+		m2SlotsCheck(selections, board),
 	}
+}
+
+// memorySlotsCheck compares the sticks the build needs (count times sticks per
+// pack) with the board's RAM slots.
+func memorySlotsCheck(selections []Selection, board Specs) Check {
+	check := Check{Rule: RuleMemorySlots, Status: StatusInsufficient}
+	if board.MemorySlots > 0 {
+		check.Expected = strconv.Itoa(board.MemorySlots)
+	}
+	i := slices.IndexFunc(selections, func(s Selection) bool { return s.Category == Memory })
+	if i < 0 || selections[i].Specs.Sticks <= 0 {
+		return check
+	}
+	sticks := int(selections[i].Units()) * selections[i].Specs.Sticks
+	check.Actual = strconv.Itoa(sticks)
+	return slotCheck(check, sticks, board.MemorySlots)
+}
+
+// m2SlotsCheck compares the build's NVMe drives with the board's M.2 slots. It
+// waits while any drive's type is unknown.
+func m2SlotsCheck(selections []Selection, board Specs) Check {
+	check := Check{Rule: RuleM2Slots, Status: StatusInsufficient}
+	if board.M2Slots > 0 {
+		check.Expected = strconv.Itoa(board.M2Slots)
+	}
+	nvme, drives := 0, 0
+	for _, s := range selections {
+		if s.Category != Storage {
+			continue
+		}
+		drives++
+		switch NormalizeSpecs(s.Specs).DriveType {
+		case "":
+			return check
+		case "NVME":
+			nvme++
+		}
+	}
+	if drives == 0 {
+		return check
+	}
+	check.Actual = strconv.Itoa(nvme)
+	return slotCheck(check, nvme, board.M2Slots)
+}
+
+func slotCheck(check Check, need, slots int) Check {
+	if slots <= 0 {
+		return check
+	}
+	check.Status = StatusMatch
+	if need > slots {
+		check.Status = StatusMismatch
+	}
+	return check
 }
 
 func compare(rule, actual, expected string, valid func(string) bool) Check {
@@ -151,6 +209,8 @@ var RuleCategories = map[string][]Category{
 	RuleCaseFormFactor:   {Case, Motherboard},
 	RuleCoolerSocket:     {Cooler, CPU, Motherboard},
 	RulePowerSupply:      {Power, CPU, Graphics},
+	RuleMemorySlots:      {Memory, Motherboard},
+	RuleM2Slots:          {Storage, Motherboard},
 }
 
 func RuleInvolves(rule string, category Category) bool {

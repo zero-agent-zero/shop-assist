@@ -6,20 +6,22 @@ import (
 )
 
 // specFieldNames are the Specs JSON keys in canonical order.
-var specFieldNames = []string{"socket", "memory", "formFactor", "formFactors", "sockets", "powerWatts", "wattage"}
+var specFieldNames = []string{"socket", "memory", "formFactor", "formFactors", "sockets", "powerWatts", "wattage",
+	"stickGB", "sticks", "memorySlots", "m2Slots", "driveType", "capacityGB"}
 
 var categoryFields = map[Category][]string{
 	CPU:         {"socket", "powerWatts"},
-	Motherboard: {"socket", "memory", "formFactor"},
-	Memory:      {"memory"},
+	Motherboard: {"socket", "memory", "formFactor", "memorySlots", "m2Slots"},
+	Memory:      {"memory", "stickGB", "sticks"},
 	Case:        {"formFactors"},
 	Cooler:      {"sockets"},
 	Graphics:    {"powerWatts"},
 	Power:       {"wattage"},
+	Storage:     {"driveType", "capacityGB"},
 }
 
 // CategoryFields lists the spec fields the custom-part form offers for a
-// category, in canonical order. Storage has none.
+// category, in canonical order.
 func CategoryFields(category Category) []string {
 	return slices.Clone(categoryFields[category])
 }
@@ -34,6 +36,12 @@ func PresentFields(specs Specs) []string {
 		"sockets":     len(specs.Sockets) > 0,
 		"powerWatts":  specs.PowerWatts != 0,
 		"wattage":     specs.Wattage != 0,
+		"stickGB":     specs.StickGB != 0,
+		"sticks":      specs.Sticks != 0,
+		"memorySlots": specs.MemorySlots != 0,
+		"m2Slots":     specs.M2Slots != 0,
+		"driveType":   specs.DriveType != "",
+		"capacityGB":  specs.CapacityGB != 0,
 	}
 	var fields []string
 	for _, name := range specFieldNames {
@@ -91,6 +99,22 @@ func KnownSpecs(category Category, specs Specs) Specs {
 	}
 	if keep("wattage") && specs.Wattage >= 1 && specs.Wattage <= 5000 {
 		out.Wattage = specs.Wattage
+	}
+	keepCount := func(name string, n, max int) int {
+		if keep(name) && n >= 1 && n <= max {
+			return n
+		}
+		return 0
+	}
+	out.StickGB = keepCount("stickGB", specs.StickGB, maxStickGB)
+	out.Sticks = keepCount("sticks", specs.Sticks, maxSticks)
+	out.MemorySlots = keepCount("memorySlots", specs.MemorySlots, maxMemorySlots)
+	out.M2Slots = keepCount("m2Slots", specs.M2Slots, maxM2Slots)
+	if keep("driveType") && knownDriveType(specs.DriveType) {
+		out.DriveType = specs.DriveType
+	}
+	if keep("capacityGB") && validCapacity(specs.CapacityGB) {
+		out.CapacityGB = specs.CapacityGB
 	}
 	if category == CPU {
 		out.IntegratedGraphics = specs.IntegratedGraphics

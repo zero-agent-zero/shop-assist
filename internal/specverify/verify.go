@@ -81,7 +81,7 @@ func systemPrompt(c Candidate) string {
 	b.WriteString("- identity: confirmed only when the page you read is for the very same product (same model and variant) as the Digikala listing; different when it is another product; not_found when you found no page.\n")
 	b.WriteString("- manufacturer and model: the maker and model name as the page states them.\n")
 	b.WriteString("- sourceUrl: the URL of a page you actually fetched with a tool.\n")
-	fields := RequiredFields(c.Category)
+	fields := VerifyFields(c.Category)
 	if len(fields) == 0 {
 		b.WriteString("- fields: leave it empty for this category.\n")
 	} else {
@@ -103,7 +103,7 @@ func userPrompt(c Candidate) string {
 	prompt := fmt.Sprintf("Digikala title: %s\nDigikala reading of the specs: %s", c.Title, specs)
 	var have map[string]json.RawMessage
 	_ = json.Unmarshal(specs, &have)
-	for _, f := range RequiredFields(c.Category) {
+	for _, f := range VerifyFields(c.Category) {
 		if v, ok := have[f]; !ok || string(v) == "null" || string(v) == `""` || string(v) == "[]" {
 			prompt += fmt.Sprintf("\n%s: (not in the Digikala reading)", f)
 		}

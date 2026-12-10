@@ -39,6 +39,12 @@ type Specs struct {
 	Sockets     []string `json:"sockets,omitempty"`     // cooler: supported CPU sockets
 	PowerWatts  int      `json:"powerWatts,omitempty"`  // cpu (peak package power), graphics (board power)
 	Wattage     int      `json:"wattage,omitempty"`     // power supply rated output
+	StickGB     int      `json:"stickGB,omitempty"`     // memory: size of one stick
+	Sticks      int      `json:"sticks,omitempty"`      // memory: sticks in one pack (a 2x8 kit is 2)
+	MemorySlots int      `json:"memorySlots,omitempty"` // motherboard: RAM slots
+	M2Slots     int      `json:"m2Slots,omitempty"`     // motherboard: M.2 slots for NVMe drives
+	DriveType   string   `json:"driveType,omitempty"`   // storage: NVME, SATA (SSD) or HDD
+	CapacityGB  int      `json:"capacityGB,omitempty"`  // storage: capacity in GB (1 TB = 1000)
 	// IntegratedGraphics says whether a CPU has built-in graphics; cpu only and
 	// not a form field.
 	IntegratedGraphics *bool `json:"integratedGraphics,omitempty"`
@@ -94,6 +100,25 @@ var knownSockets = []string{
 
 var knownFormFactors = []string{"EATX", "ATX", "MATX", "ITX"}
 
+// Drive types: NVME is an M.2 NVMe SSD, SATA a SATA SSD, HDD a hard disk.
+var knownDriveTypes = []string{"NVME", "SATA", "HDD"}
+
+// Upper bounds for the memory and storage counts; zero means unknown.
+const (
+	maxStickGB     = 256
+	maxSticks      = 8
+	maxMemorySlots = 16
+	maxM2Slots     = 12
+	minCapacityGB  = 16
+	maxCapacityGB  = 100_000
+)
+
+func knownDriveType(value string) bool { return slices.Contains(knownDriveTypes, value) }
+
+func inRange(n, max int) bool { return n >= 0 && n <= max }
+
+func validCapacity(gb int) bool { return gb >= minCapacityGB && gb <= maxCapacityGB }
+
 func knownSocket(socket string) bool    { return slices.Contains(knownSockets, socket) }
 func knownFormFactor(value string) bool { return slices.Contains(knownFormFactors, value) }
 func knownMemory(memory string) bool {
@@ -147,6 +172,12 @@ func NormalizeSpecs(specs Specs) Specs {
 		Sockets:     cleanList(specs.Sockets, cleanToken),
 		PowerWatts:  specs.PowerWatts,
 		Wattage:     specs.Wattage,
+		StickGB:     specs.StickGB,
+		Sticks:      specs.Sticks,
+		MemorySlots: specs.MemorySlots,
+		M2Slots:     specs.M2Slots,
+		DriveType:   cleanToken(specs.DriveType),
+		CapacityGB:  specs.CapacityGB,
 
 		IntegratedGraphics: specs.IntegratedGraphics,
 	}
@@ -196,6 +227,12 @@ func validateSpecFields(category Category, specs Specs) error {
 		allowed("powerWatts", specs.PowerWatts != 0, CPU, Graphics),
 		allowed("wattage", specs.Wattage != 0, Power),
 		allowed("integratedGraphics", specs.IntegratedGraphics != nil, CPU),
+		allowed("stickGB", specs.StickGB != 0, Memory),
+		allowed("sticks", specs.Sticks != 0, Memory),
+		allowed("memorySlots", specs.MemorySlots != 0, Motherboard),
+		allowed("m2Slots", specs.M2Slots != 0, Motherboard),
+		allowed("driveType", specs.DriveType != "", Storage),
+		allowed("capacityGB", specs.CapacityGB != 0, Storage),
 	} {
 		if err != nil {
 			return err
@@ -203,6 +240,11 @@ func validateSpecFields(category Category, specs Specs) error {
 	}
 	if specs.PowerWatts < 0 || specs.PowerWatts > 2000 || specs.Wattage < 0 || specs.Wattage > 5000 {
 		return fmt.Errorf("invalid power specification for %s", category)
+	}
+	if !inRange(specs.StickGB, maxStickGB) || !inRange(specs.Sticks, maxSticks) || !inRange(specs.MemorySlots, maxMemorySlots) ||
+		!inRange(specs.M2Slots, maxM2Slots) || (specs.CapacityGB != 0 && !validCapacity(specs.CapacityGB)) ||
+		(specs.DriveType != "" && !knownDriveType(specs.DriveType)) {
+		return fmt.Errorf("invalid memory or storage specification for %s", category)
 	}
 	if len(specs.FormFactors) > 8 || len(specs.Sockets) > 24 {
 		return fmt.Errorf("too many specification values for %s", category)

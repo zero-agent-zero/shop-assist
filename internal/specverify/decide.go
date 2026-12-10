@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -46,15 +47,33 @@ const (
 
 const fieldIntegratedGraphics = "integratedGraphics"
 
+// optionalFields are spec fields a learned part keeps when the maker's page
+// confirms them, but that never stop it from being learned: RAM, slot and
+// drive counts came after the learner, and leaving them unknown only leaves
+// their checks waiting.
+var optionalFields = []string{"stickGB", "sticks", "memorySlots", "m2Slots", "driveType", "capacityGB"}
+
 // RequiredFields lists the fields a part needs verified: the category's spec
-// fields, plus integratedGraphics for a CPU.
+// fields except the optional ones, plus integratedGraphics for a CPU.
 func RequiredFields(category builder.Category) []string {
-	fields := builder.CategoryFields(category)
+	fields := slices.DeleteFunc(builder.CategoryFields(category), isOptional)
 	if category == builder.CPU {
 		fields = append(fields, fieldIntegratedGraphics)
 	}
 	return fields
 }
+
+// OptionalFields lists the category's optional fields.
+func OptionalFields(category builder.Category) []string {
+	return slices.DeleteFunc(builder.CategoryFields(category), func(f string) bool { return !isOptional(f) })
+}
+
+// VerifyFields lists every field the model is asked to verify.
+func VerifyFields(category builder.Category) []string {
+	return append(RequiredFields(category), OptionalFields(category)...)
+}
+
+func isOptional(field string) bool { return slices.Contains(optionalFields, field) }
 
 // Decide turns a report into a catalog part, or refuses. It is strict: the
 // identity must be confirmed by a page the model was actually shown, and
@@ -93,6 +112,21 @@ func Decide(c Candidate, r Report, fetched map[string]bool) (catalog.Part, bool)
 		if !copyField(&specs, from, field) {
 			return catalog.Part{}, false
 		}
+	}
+	for _, field := range OptionalFields(c.Category) {
+		fr, ok := r.Fields[field]
+		if !ok {
+			continue
+		}
+		from := known
+		if fr.Status == statusDifferent {
+			if from, ok = decodeField(c.Category, field, fr.Value); !ok {
+				continue
+			}
+		} else if fr.Status != statusConfirmed {
+			continue
+		}
+		copyField(&specs, from, field)
 	}
 	specs = builder.KnownSpecs(c.Category, specs)
 	if err := builder.ValidateSpecs(c.Category, specs); err != nil {
@@ -162,6 +196,30 @@ func decodeField(category builder.Category, field string, raw json.RawMessage) (
 			return s, false
 		}
 		s.IntegratedGraphics = &b
+	case "driveType":
+		var v string
+		if json.Unmarshal(raw, &v) != nil {
+			return s, false
+		}
+		s.DriveType = v
+	case "stickGB", "sticks", "memorySlots", "m2Slots", "capacityGB":
+		var f float64
+		if json.Unmarshal(raw, &f) != nil || f != math.Trunc(f) || f < 1 || f > 100_000 {
+			return s, false
+		}
+		n := int(f)
+		switch field {
+		case "stickGB":
+			s.StickGB = n
+		case "sticks":
+			s.Sticks = n
+		case "memorySlots":
+			s.MemorySlots = n
+		case "m2Slots":
+			s.M2Slots = n
+		default:
+			s.CapacityGB = n
+		}
 	default:
 		return s, false
 	}
@@ -201,6 +259,24 @@ func copyField(dst *builder.Specs, src builder.Specs, field string) bool {
 	case fieldIntegratedGraphics:
 		dst.IntegratedGraphics = src.IntegratedGraphics
 		return src.IntegratedGraphics != nil
+	case "stickGB":
+		dst.StickGB = src.StickGB
+		return src.StickGB != 0
+	case "sticks":
+		dst.Sticks = src.Sticks
+		return src.Sticks != 0
+	case "memorySlots":
+		dst.MemorySlots = src.MemorySlots
+		return src.MemorySlots != 0
+	case "m2Slots":
+		dst.M2Slots = src.M2Slots
+		return src.M2Slots != 0
+	case "driveType":
+		dst.DriveType = src.DriveType
+		return src.DriveType != ""
+	case "capacityGB":
+		dst.CapacityGB = src.CapacityGB
+		return src.CapacityGB != 0
 	}
 	return false
 }

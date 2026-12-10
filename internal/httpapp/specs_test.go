@@ -188,14 +188,16 @@ func TestSpecsMapsFailures(t *testing.T) {
 	expectError(t, priceCall(mux, "POST", specsPath, specBody(1, "cpu"), ""), 502, "ai_unavailable")
 }
 
-func TestStorageSpecsNeedNoAI(t *testing.T) {
+// Storage has fields now (drive type, capacity), so the endpoint reads it.
+func TestStorageSpecsAreRead(t *testing.T) {
 	mux, source, chat := specsFixture(500)
+	chat.reply = `{"driveType":"NVME","capacityGB":1000}`
 	w := priceCall(mux, "POST", specsPath, specBody(1, "storage"), "")
-	want := `{"specs":{},"aiFields":[],"matchesCategory":true,"cached":false}`
+	want := `{"specs":{"driveType":"NVME","capacityGB":1000},"aiFields":["driveType","capacityGB"],"matchesCategory":true,"cached":false}`
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != want {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
-	if len(source.requested) != 0 || chat.calls != 0 {
-		t.Fatal("storage called the source or chat")
+	if len(source.requested) != 1 || chat.calls != 1 {
+		t.Fatal("storage did not read the spec table once")
 	}
 }

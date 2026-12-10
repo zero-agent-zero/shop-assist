@@ -107,7 +107,28 @@
     "socketPlaceholder": "مثلاً AM5",
     "listPlaceholder": "مثلاً ATX, MATX",
     "socketsPlaceholder": "مثلاً AM5, LGA1700",
-    "wattsPlaceholder": "مثلاً ۱۲۰"
+    "wattsPlaceholder": "مثلاً ۱۲۰",
+    "stickGB": "حجم هر ماژول (گیگابایت)",
+    "sticks": "تعداد ماژول در جعبه",
+    "memorySlots": "اسلات رم",
+    "m2Slots": "اسلات M.2",
+    "driveType": "نوع درایو",
+    "capacityGB": "ظرفیت (گیگابایت)",
+    "countPlaceholder": "مثلاً ۲",
+    "capacityPlaceholder": "مثلاً ۱۰۰۰",
+    "driveTypes": {
+      "NVME": "اس‌اس‌دی NVMe",
+      "SATA": "اس‌اس‌دی SATA",
+      "HDD": "هارد دیسک (HDD)"
+    },
+    "chips": {
+      "stickGB": "ماژول {{value}} گیگ",
+      "sticks": "{{value}} عدد در جعبه",
+      "memorySlots": "{{value}} اسلات رم",
+      "m2Slots": "{{value}} اسلات M.2",
+      "gb": "{{value}} گیگابایت",
+      "tb": "{{value}} ترابایت"
+    }
   },
   "status": {
     "match": "سازگار",
@@ -144,6 +165,16 @@
       "name": "منبع تغذیه",
       "about": "توان منبع باید مصرف تخمینی را با حدود ۳۰٪ حاشیه پوشش دهد.",
       "detail": "مصرف {{actual}} · منبع {{expected}}"
+    },
+    "memory_slots": {
+      "name": "اسلات رم",
+      "about": "هر ماژول رم یک اسلات جدا روی مادربرد لازم دارد.",
+      "detail": "ماژول‌ها {{actual}} · اسلات مادربرد {{expected}}"
+    },
+    "m2_slots": {
+      "name": "اسلات M.2",
+      "about": "هر درایو NVMe یک اسلات M.2 روی مادربرد لازم دارد.",
+      "detail": "درایو NVMe {{actual}} · اسلات M.2 مادربرد {{expected}}"
     }
   },
   "landing": {

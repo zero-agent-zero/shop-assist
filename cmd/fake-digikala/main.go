@@ -59,16 +59,17 @@ var searchWords = []struct{ word, category string }{
 }
 
 // interviewSpecs is the spec read for every product of search_<category>.json.
-// Together they pass every compatibility check: AM5, DDR5, ATX, and 650 W for
-// an estimated 283 W; the CPUs have integrated graphics, so a build without a
-// graphics card passes too.
+// Together they pass every compatibility check: AM5, DDR5, ATX, a 2-stick kit
+// on 4 RAM slots, NVMe drives on 2 M.2 slots, and 650 W for an estimated
+// 283 W; the CPUs have integrated graphics, so a build without a graphics card
+// passes too.
 var interviewSpecs = map[string]string{
 	"case":        `{"matchesCategory": true, "formFactors": ["ATX", "MATX", "ITX"]}`,
-	"motherboard": `{"matchesCategory": true, "socket": "AM5", "memory": "DDR5", "formFactor": "ATX"}`,
+	"motherboard": `{"matchesCategory": true, "socket": "AM5", "memory": "DDR5", "formFactor": "ATX", "memorySlots": 4, "m2Slots": 2}`,
 	"cpu":         `{"matchesCategory": true, "socket": "AM5", "powerWatts": 88, "integratedGraphics": true}`,
 	"cooler":      `{"matchesCategory": true, "sockets": ["AM5", "AM4", "LGA1700"]}`,
-	"memory":      `{"matchesCategory": true, "memory": "DDR5"}`,
-	"storage":     `{"matchesCategory": true}`,
+	"memory":      `{"matchesCategory": true, "memory": "DDR5", "stickGB": 16, "sticks": 2}`,
+	"storage":     `{"matchesCategory": true, "driveType": "NVME", "capacityGB": 1000}`,
 	"graphics":    `{"matchesCategory": true, "powerWatts": 115}`,
 	"power":       `{"matchesCategory": true, "wattage": 650}`,
 }

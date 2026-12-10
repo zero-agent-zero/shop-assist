@@ -107,7 +107,28 @@
     "socketPlaceholder": "e.g. AM5",
     "listPlaceholder": "e.g. ATX, MATX",
     "socketsPlaceholder": "e.g. AM5, LGA1700",
-    "wattsPlaceholder": "e.g. 120"
+    "wattsPlaceholder": "e.g. 120",
+    "stickGB": "Stick size (GB)",
+    "sticks": "Sticks in the box",
+    "memorySlots": "RAM slots",
+    "m2Slots": "M.2 slots",
+    "driveType": "Drive type",
+    "capacityGB": "Capacity (GB)",
+    "countPlaceholder": "e.g. 2",
+    "capacityPlaceholder": "e.g. 1000",
+    "driveTypes": {
+      "NVME": "NVMe SSD",
+      "SATA": "SATA SSD",
+      "HDD": "Hard disk (HDD)"
+    },
+    "chips": {
+      "stickGB": "{{value}} GB stick",
+      "sticks": "{{value}} in the box",
+      "memorySlots": "{{value}} RAM slots",
+      "m2Slots": "{{value}} M.2 slots",
+      "gb": "{{value}} GB",
+      "tb": "{{value}} TB"
+    }
   },
   "status": {
     "match": "Compatible",
@@ -144,6 +165,16 @@
       "name": "Power supply",
       "about": "Wattage should cover the estimated draw with about 30% headroom.",
       "detail": "Draw {{actual}} · supply {{expected}}"
+    },
+    "memory_slots": {
+      "name": "RAM slots",
+      "about": "Every RAM stick needs its own slot on the motherboard.",
+      "detail": "Sticks {{actual}} · board slots {{expected}}"
+    },
+    "m2_slots": {
+      "name": "M.2 slots",
+      "about": "Each NVMe drive needs an M.2 slot on the motherboard.",
+      "detail": "NVMe drives {{actual}} · board M.2 slots {{expected}}"
     }
   },
   "landing": {

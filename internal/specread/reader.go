@@ -14,7 +14,7 @@ import (
 )
 
 // ParserVersion invalidates cached reads when the prompt or parser changes.
-const ParserVersion = 2 // 2: CPUs also read integratedGraphics
+const ParserVersion = 3 // 2: CPUs also read integratedGraphics; 3: RAM, board and drive counts
 
 // MaxAge is how long a cached read stays fresh; older reads are read again
 // and replaced, so part data follows Digikala's pages.

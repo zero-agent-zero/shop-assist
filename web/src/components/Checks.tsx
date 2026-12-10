@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n'
-import type { Category, Check, SpecField, Specs, Status } from '../lib/api'
+import { driveTypes, type Category, type Check, type SpecField, type Specs, type Status } from '../lib/api'
 
 export function StatusIcon({ status }: { status: Status }) {
   const paths: Record<Status, string> = {
@@ -38,7 +38,7 @@ export function CheckList({ checks }: { checks: Check[] }) {
 
 /** Short Latin spec chips; values stay left-to-right inside RTL text. Chips the AI read carry a ✨ mark. */
 export function SpecChips({ category, specs, aiFields }: { category: Category; specs: Specs; aiFields?: SpecField[] }) {
-  const { t, formatWatts } = useI18n()
+  const { t, formatWatts, formatNumber } = useI18n()
   const chips: { field: SpecField; text: string }[] = []
   if (specs.socket) chips.push({ field: 'socket', text: specs.socket })
   if (specs.memory) chips.push({ field: 'memory', text: specs.memory })
@@ -47,6 +47,15 @@ export function SpecChips({ category, specs, aiFields }: { category: Category; s
   if (specs.sockets?.length) chips.push({ field: 'sockets', text: specs.sockets.slice(0, 4).join(' / ') + (specs.sockets.length > 4 ? ' …' : '') })
   if (specs.powerWatts) chips.push({ field: 'powerWatts', text: formatWatts(specs.powerWatts) })
   if (specs.wattage) chips.push({ field: 'wattage', text: formatWatts(specs.wattage) })
+  if (specs.stickGB) chips.push({ field: 'stickGB', text: t('specs.chips.stickGB', { value: formatNumber(specs.stickGB) }) })
+  if (specs.sticks) chips.push({ field: 'sticks', text: t('specs.chips.sticks', { value: formatNumber(specs.sticks) }) })
+  if (specs.memorySlots) chips.push({ field: 'memorySlots', text: t('specs.chips.memorySlots', { value: formatNumber(specs.memorySlots) }) })
+  if (specs.m2Slots) chips.push({ field: 'm2Slots', text: t('specs.chips.m2Slots', { value: formatNumber(specs.m2Slots) }) })
+  const driveType = driveTypes.find(type => type === specs.driveType)
+  if (driveType) chips.push({ field: 'driveType', text: t(`specs.driveTypes.${driveType}`) })
+  if (specs.capacityGB) chips.push({ field: 'capacityGB', text: specs.capacityGB >= 1000 && specs.capacityGB % 1000 === 0
+    ? t('specs.chips.tb', { value: formatNumber(specs.capacityGB / 1000) })
+    : t('specs.chips.gb', { value: formatNumber(specs.capacityGB) }) })
   if (!chips.length) return null
   return <ul className="spec-chips" aria-label={t(`categories.${category}.name`)}>
     {chips.map(({ field, text }) => {

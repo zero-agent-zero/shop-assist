@@ -485,3 +485,25 @@ func TestVerifyLearnsIntegratedGraphicsTheReadingLacked(t *testing.T) {
 		t.Fatalf("part = %+v", part)
 	}
 }
+
+// RAM, slot and drive counts are kept when the page gives them and never stop
+// a part from being learned.
+func TestDecideOptionalCounts(t *testing.T) {
+	if p, ok := Decide(boardCandidate(), boardReport(), fetchedMSI); !ok || p.Specs.MemorySlots != 0 {
+		t.Fatalf("board without counts: ok=%v specs=%+v", ok, p.Specs)
+	}
+	r := boardReport()
+	r.Fields["memorySlots"] = different(`4`)
+	r.Fields["m2Slots"] = FieldReport{Status: "not_found"}
+	p, ok := Decide(boardCandidate(), r, fetchedMSI)
+	if !ok || p.Specs.MemorySlots != 4 || p.Specs.M2Slots != 0 {
+		t.Fatalf("board with slots: ok=%v specs=%+v", ok, p.Specs)
+	}
+	r.Fields["memorySlots"] = different(`"lots"`)
+	if p, ok := Decide(boardCandidate(), r, fetchedMSI); !ok || p.Specs.MemorySlots != 0 {
+		t.Fatalf("bad optional value: ok=%v specs=%+v", ok, p.Specs)
+	}
+	if !slices.Contains(VerifyFields(builder.Motherboard), "m2Slots") || slices.Contains(RequiredFields(builder.Motherboard), "m2Slots") {
+		t.Fatal("m2Slots should be verified but not required")
+	}
+}

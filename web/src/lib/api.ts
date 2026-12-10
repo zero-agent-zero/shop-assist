@@ -10,20 +10,31 @@ export type Specs = {
   sockets?: string[]
   powerWatts?: number
   wattage?: number
+  stickGB?: number
+  sticks?: number
+  memorySlots?: number
+  m2Slots?: number
+  driveType?: string
+  capacityGB?: number
   integratedGraphics?: boolean
 }
 /** Fields a form or the AI can fill; integratedGraphics is catalog-only. */
 export type SpecField = Exclude<keyof Specs, 'integratedGraphics'>
+/** Whole-number fields and their upper bounds; mirrors the Go limits. */
+export const countFields: Partial<Record<SpecField, number>> = {
+  powerWatts: 2000, wattage: 5000, stickGB: 256, sticks: 8, memorySlots: 16, m2Slots: 12, capacityGB: 100000,
+}
+export const driveTypes = ['NVME', 'SATA', 'HDD'] as const
 export type SpecRead = { specs: Specs; aiFields: SpecField[]; matchesCategory: boolean; cached: boolean }
 
 /** Fields each category's custom form has; the AI reads the same ones. Mirrors builder.CategoryFields. */
 export const categoryFields: Record<Category, SpecField[]> = {
   case: ['formFactors'],
-  motherboard: ['socket', 'memory', 'formFactor'],
+  motherboard: ['socket', 'memory', 'formFactor', 'memorySlots', 'm2Slots'],
   cpu: ['socket', 'powerWatts'],
   cooler: ['sockets'],
-  memory: ['memory'],
-  storage: [],
+  memory: ['memory', 'stickGB', 'sticks'],
+  storage: ['driveType', 'capacityGB'],
   graphics: ['powerWatts'],
   power: ['wattage'],
 }

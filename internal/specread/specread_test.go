@@ -385,17 +385,18 @@ func TestReadKeepsResultWhenCallerLeaves(t *testing.T) {
 	}
 }
 
-func TestStorageNeedsNoCall(t *testing.T) {
-	chat := &fakeChat{reply: `{}`}
+// Storage has fields now (drive type, capacity), so it is read like any part.
+func TestStorageIsRead(t *testing.T) {
+	chat := &fakeChat{reply: `{"driveType":"NVME","capacityGB":1000}`}
 	store := newMemStore()
 	var loads counter
 	var allows atomic.Int32
 	got, err := newTestReader(chat, store).Read(context.Background(), 1, builder.Storage, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
-	if err != nil || !got.MatchesCategory || !reflect.DeepEqual(got.Specs, builder.Specs{}) || got.AIFields != nil {
-		t.Errorf("Read = %+v, %v", got, err)
+	if err != nil || got.Specs.DriveType != "NVME" || got.Specs.CapacityGB != 1000 {
+		t.Fatalf("Read = %+v, %v", got, err)
 	}
-	if loads.n.Load() != 0 || allows.Load() != 0 || chat.calls.Load() != 0 || store.saveCount() != 0 {
-		t.Error("storage read called a dependency")
+	if chat.calls.Load() != 1 || store.saveCount() != 1 {
+		t.Error("storage read did not call the model once and store the result")
 	}
 }
 
@@ -643,5 +644,39 @@ func TestCachedReadExpiresAfterAWeek(t *testing.T) {
 		if saved, _ := store.row(7, builder.CPU); reread && (saved.Specs.Socket != "AM5" || !saved.ReadAt.Equal(testNow)) {
 			t.Errorf("%d days: row not replaced: %+v", days, saved)
 		}
+	}
+}
+
+func TestReadsMemoryBoardAndDriveCounts(t *testing.T) {
+	for cat, keys := range map[builder.Category][]string{
+		builder.Memory:      {`"stickGB"`, `"sticks"`},
+		builder.Motherboard: {`"memorySlots"`, `"m2Slots"`},
+		builder.Storage:     {`"driveType"`, `"capacityGB"`},
+	} {
+		sys := Prompt(cat, ryzenSpecs)[0].Content
+		for _, key := range keys {
+			if !strings.Contains(sys, key) {
+				t.Errorf("%s prompt lacks %s", cat, key)
+			}
+		}
+	}
+	mem, _ := Parse(builder.Memory, `{"memory":"DDR4","stickGB":"8GB","sticks":2}`)
+	if mem.Specs.StickGB != 8 || mem.Specs.Sticks != 2 || len(mem.AIFields) != 3 {
+		t.Fatalf("memory %+v", mem)
+	}
+	board, _ := Parse(builder.Motherboard, `{"memorySlots":"۴","m2Slots":2}`)
+	if board.Specs.MemorySlots != 4 || board.Specs.M2Slots != 2 {
+		t.Fatalf("board %+v", board.Specs)
+	}
+	drive, _ := Parse(builder.Storage, `{"driveType":"nvme","capacityGB":"1,000"}`)
+	if drive.Specs.DriveType != "NVME" || drive.Specs.CapacityGB != 1000 {
+		t.Fatalf("drive %+v", drive.Specs)
+	}
+	bad, _ := Parse(builder.Storage, `{"driveType":"USB stick","capacityGB":1}`)
+	if bad.Specs.DriveType != "" || bad.Specs.CapacityGB != 0 {
+		t.Fatalf("bad drive kept %+v", bad.Specs)
+	}
+	if ParserVersion < 3 {
+		t.Fatalf("ParserVersion %d: stored reads lack the new fields", ParserVersion)
 	}
 }

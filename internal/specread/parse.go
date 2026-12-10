@@ -57,6 +57,18 @@ func Parse(category builder.Category, reply string) (Result, error) {
 			specs.PowerWatts = atLeast(readWatts(raw), minPowerWatts)
 		case "wattage":
 			specs.Wattage = atLeast(readWatts(raw), minWattage)
+		case "stickGB":
+			specs.StickGB = readWatts(raw)
+		case "sticks":
+			specs.Sticks = readWatts(raw)
+		case "memorySlots":
+			specs.MemorySlots = readWatts(raw)
+		case "m2Slots":
+			specs.M2Slots = readWatts(raw)
+		case "driveType":
+			specs.DriveType = readString(raw)
+		case "capacityGB":
+			specs.CapacityGB = readWatts(raw)
 		}
 	}
 	if category == builder.CPU {
@@ -129,7 +141,7 @@ func readList(raw json.RawMessage) []string {
 	return nil
 }
 
-// readWatts accepts a JSON number, or a string whose first digit run (after
+// readWatts (used for every whole-number field) accepts a JSON number, or a string whose first digit run (after
 // mapping Persian and Arabic digits to Latin and dropping thousands
 // separators) is the value.
 func readWatts(raw json.RawMessage) int {
