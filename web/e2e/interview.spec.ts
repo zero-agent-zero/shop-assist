@@ -16,6 +16,7 @@ test.describe.configure({ mode: 'serial', timeout: 90_000 })
 
 const t = fa
 const steps = fa.interview.steps
+const fakeRelay = process.env.PLAYWRIGHT_FAKE_RELAY_URL ?? 'http://fake-digikala:8081'
 const graphicsProductId = 40000071
 const requiredCategories = ['case', 'motherboard', 'cpu', 'cooler', 'memory', 'storage', 'graphics', 'power'] as const
 
@@ -129,7 +130,7 @@ test('custom budget validates', async ({ page }) => {
   expect(suggests).toBe(0)
 })
 
-test('steps walk to a priced build, swap an alternative and open it in the builder', async ({ page }) => {
+test('a priced build skips AI reads for parsed tables, swaps an alternative and opens in the builder', async ({ page, request }) => {
   let sent: { answers?: Record<string, unknown> } = {}
   page.on('request', request => {
     if (request.url().endsWith('/api/interview/suggest')) sent = request.postDataJSON()
@@ -179,11 +180,19 @@ test('steps walk to a priced build, swap an alternative and open it in the build
   await choose(page, steps.priority.upgrade)
   await page.getByTestId('step-note').fill('برای بازی‌های آنلاین')
   await fitsViewport(page)
+  await expect(await request.post(`${fakeRelay}/openai/_stats/reset`)).toBeOK()
   await page.getByTestId('step-build').click()
   await expect(page.getByTestId('interview-progress')).toBeVisible()
 
   const result = page.getByTestId('interview-result')
   await expect(result).toBeVisible({ timeout: 50_000 })
+  const statsResponse = await request.get(`${fakeRelay}/openai/_stats?scope=interview`)
+  await expect(statsResponse).toBeOK()
+  const stats = await statsResponse.json()
+  expect(stats.specReads.cpu ?? 0).toBe(0)
+  expect(stats.specReads.motherboard ?? 0).toBe(0)
+  expect(stats.specReads.graphics).toBeGreaterThan(0)
+  expect(stats.picks).toBe(1)
   expect(sent.answers).toMatchObject({
     use: 'gaming', detail: '1440p', budgetTomans: 100_000_000, tier: 'premium', cpuBrand: 'amd', gpuBrand: 'nvidia',
     priorities: ['upgrade'], note: 'برای بازی‌های آنلاین', boardBrand: 'asus', memoryGB: 32, memorySticks: 2,

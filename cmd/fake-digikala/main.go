@@ -37,6 +37,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -83,6 +84,11 @@ const (
 	verifiedPage  = "http://fake-digikala:8081/pages/rtx4060.html"
 )
 
+type relayStats struct {
+	SpecReads map[string]int `json:"specReads"`
+	Picks     int            `json:"picks"`
+}
+
 type fixtures struct {
 	search      []byte
 	searches    map[string][]byte // category → search_<category>.json
@@ -91,6 +97,11 @@ type fixtures struct {
 	ownSpecs    map[string]string // English product title → its own spec read
 	pages       string
 	wikiArticle string
+
+	statsMu        sync.Mutex
+	specReads      map[string]int
+	interviewReads map[string]int
+	picks          int
 }
 
 func main() {
@@ -143,6 +154,11 @@ func main() {
 		reply, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"message": message}}})
 		writeJSON(w, reply)
 	})
+	mux.HandleFunc("GET /openai/_stats", f.getStats)
+	mux.HandleFunc("POST /openai/_stats/reset", func(w http.ResponseWriter, _ *http.Request) {
+		f.resetStats()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -154,9 +170,10 @@ func main() {
 
 // load reads search.json, every search_<category>.json and every
 // product*.json fixture. Products of the category searches are served as
-// products too, with their spec tables.
+// products too, unless an explicit product fixture supplies their spec table.
 func load(dir string) (*fixtures, error) {
 	f := &fixtures{searches: map[string][]byte{}, products: map[int64][]byte{}, interview: map[string]string{}, ownSpecs: map[string]string{}}
+	f.resetStats()
 	var err error
 	if f.search, err = os.ReadFile(filepath.Join(dir, "search.json")); err != nil {
 		return nil, err
@@ -223,7 +240,9 @@ func load(dir string) (*fixtures, error) {
 			if err := json.Unmarshal(raw, &p); err != nil || p.ID <= 0 || p.TitleEn == "" {
 				return nil, fmt.Errorf("%s: a product needs an id and an English title", file)
 			}
-			f.products[p.ID], _ = json.Marshal(map[string]any{"status": 200, "data": map[string]any{"product": raw}})
+			if f.products[p.ID] == nil {
+				f.products[p.ID], _ = json.Marshal(map[string]any{"status": 200, "data": map[string]any{"product": raw}})
+			}
 			f.interview[p.TitleEn] = category
 			if len(p.FakeSpecs) > 0 {
 				f.ownSpecs[p.TitleEn] = string(p.FakeSpecs)
@@ -322,6 +341,9 @@ func (f *fixtures) reply(req chatRequest) (map[string]any, bool) {
 	step, _, _ := strings.Cut(system, "\n")
 	switch step {
 	case "Step: pick":
+		f.statsMu.Lock()
+		f.picks++
+		f.statsMu.Unlock()
 		return assistant(pickReply(req.firstUser())), true
 	case "Step: verify":
 		return verifyReply(req), true
@@ -330,7 +352,16 @@ func (f *fixtures) reply(req chatRequest) (map[string]any, bool) {
 	if match := categoryLine.FindStringSubmatch(system); match != nil {
 		category = match[1]
 	}
-	if content, ok := f.interviewRead(category, req.firstUser()); ok {
+	content, interview := f.interviewRead(category, req.firstUser())
+	if category != "" {
+		f.statsMu.Lock()
+		f.specReads[category]++
+		if interview {
+			f.interviewReads[category]++
+		}
+		f.statsMu.Unlock()
+	}
+	if interview {
 		return assistant(content), true
 	}
 	switch category {
@@ -346,6 +377,26 @@ func (f *fixtures) reply(req chatRequest) (map[string]any, bool) {
 		return nil, false
 	}
 	return assistant(`{"matchesCategory": true}`), true
+}
+
+func (f *fixtures) getStats(w http.ResponseWriter, r *http.Request) {
+	f.statsMu.Lock()
+	reads := f.specReads
+	// Playwright runs the manual builder in a separate worker against the same fake.
+	if r.URL.Query().Get("scope") == "interview" {
+		reads = f.interviewReads
+	}
+	body, _ := json.Marshal(relayStats{SpecReads: reads, Picks: f.picks})
+	f.statsMu.Unlock()
+	writeJSON(w, body)
+}
+
+func (f *fixtures) resetStats() {
+	f.statsMu.Lock()
+	defer f.statsMu.Unlock()
+	f.specReads = make(map[string]int)
+	f.interviewReads = make(map[string]int)
+	f.picks = 0
 }
 
 // interviewRead answers a spec read of an interview fixture product; the

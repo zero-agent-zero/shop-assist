@@ -259,8 +259,8 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   await expect(page.getByRole('radio', { name: dk.digikala })).toBeChecked()
 })
 
-// The fake LLM in cmd/fake-digikala answers by category: cpu reads AM5 and 88 W after 1 s, motherboard
-// AM5/DDR5/ATX after 1.5 s, memory says the product is not memory, graphics fails.
+// The CPU table supplies AM5, and the fake relay supplies the missing 88 W peak power.
+// The relay reports a category mismatch for memory and fails for graphics.
 test.describe('AI spec reading', () => {
   const dk = en.builder.price
   const toman = (amount: number) => en.common.toman.replace('{{amount}}', new Intl.NumberFormat('en-US').format(amount))
@@ -279,7 +279,7 @@ test.describe('AI spec reading', () => {
     await expect(picker).toHaveCount(0)
   }
 
-  test('find a CPU on Digikala and check the specs AI read', async ({ page }) => {
+  test('read, edit and save CPU specs from a Digikala table and the relay', async ({ page }) => {
     await page.goto('/builder?start=1')
     await rail(page).nth(2).click()
     await findAndPick(page, 'cpu')
@@ -287,19 +287,19 @@ test.describe('AI spec reading', () => {
     const specs = page.getByTestId('part-specs')
     await expect(specs).toContainText('AM5')
     await expect(specs).toContainText('88')
-    await expect(specs.getByTestId('ai-mark')).toHaveCount(2)
+    await expect(specs.getByTestId('ai-mark')).toHaveCount(1)
     await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))
     const power = page.getByLabel(en.specs.powerWatts)
     await expect(power).toHaveValue('88')
-    await expect(page.getByTestId('ai-field-mark')).toHaveCount(2)
+    await expect(page.getByTestId('ai-field-mark')).toHaveCount(1)
 
-    // Editing a value drops its mark and keeps the others.
-    await power.fill('95')
+    // Editing the table value keeps the mark on the relay's power reading.
+    await page.getByLabel(en.specs.socket).fill('AM4')
     await page.getByRole('button', { name: en.builder.custom.update }).click()
     await expect(specs.getByTestId('ai-mark')).toHaveCount(1)
-    await expect(specs).toContainText('95')
+    await expect(specs).toContainText('AM4')
 
-    // Save, reopen and share: the marks survive.
+    // The edited socket and the original power mark survive saving and sharing.
     await page.locator('.rail-step.is-review').click()
     await page.getByLabel(en.summary.name).fill('AI spec build')
     await page.getByRole('button', { name: en.summary.signInToSave }).first().click()
@@ -311,7 +311,7 @@ test.describe('AI spec reading', () => {
     await page.goto('/builder?id=' + id)
     await rail(page).nth(2).click()
     await expect(page.getByTestId('part-specs').getByTestId('ai-mark')).toHaveCount(1)
-    await expect(page.getByTestId('part-specs')).toContainText('95')
+    await expect(page.getByTestId('part-specs')).toContainText('AM4')
 
     await page.locator('.rail-step.is-review').click()
     await page.getByRole('button', { name: en.summary.shareCreate }).click()
@@ -321,7 +321,14 @@ test.describe('AI spec reading', () => {
     await visitor.goto(link)
     await expect(visitor.getByRole('heading', { name: 'AI spec build' })).toBeVisible()
     await expect(visitor.getByTestId('ai-mark')).toHaveCount(1)
+    await expect(visitor.getByText('AM4', { exact: true })).toBeVisible()
     await visitor.close()
+
+    await rail(page).nth(2).click()
+    await power.fill('95')
+    await page.getByRole('button', { name: en.builder.custom.update }).click()
+    await expect(specs.getByTestId('ai-mark')).toHaveCount(0)
+    await expect(specs).toContainText('95')
   })
 
   test('a failed or doubtful spec read still adds the part', async ({ page }) => {

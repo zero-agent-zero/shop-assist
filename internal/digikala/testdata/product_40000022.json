@@ -1,0 +1,64 @@
+{
+  "status": 200,
+  "data": {
+    "product": {
+      "id": 40000022,
+      "title_fa": "مادربرد ام اس آی مدل MAG B650 TOMAHAWK",
+      "title_en": "MSI MAG B650 TOMAHAWK Motherboard",
+      "url": {
+        "uri": "/product/dkp-40000022/"
+      },
+      "status": "marketable",
+      "images": {
+        "main": {
+          "url": [
+            "https://dkstatics-public.digikala.com/digikala-products/40000022.jpg"
+          ]
+        }
+      },
+      "default_variant": {
+        "price": {
+          "selling_price": 140000000,
+          "rrp_price": 140000000
+        }
+      },
+      "specifications": [
+        {
+          "title": "مشخصات فنی",
+          "attributes": [
+            {
+              "title": "سوکت پردازنده",
+              "values": [
+                "AMD AM5"
+              ]
+            },
+            {
+              "title": "نوع حافظه قابل پشتیبانی",
+              "values": [
+                "DDR5"
+              ]
+            },
+            {
+              "title": "فرم فاکتور",
+              "values": [
+                "ATX"
+              ]
+            },
+            {
+              "title": "تعداد اسلات حافظه",
+              "values": [
+                "چهار"
+              ]
+            },
+            {
+              "title": "تعداد اسلات M.2",
+              "values": [
+                "2 عدد"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
