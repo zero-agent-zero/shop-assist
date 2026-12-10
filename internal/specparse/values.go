@@ -81,7 +81,9 @@ var (
 	socketToken         = regexp.MustCompile(`[A-Z0-9_+\-]+`)
 	socketID            = regexp.MustCompile(`^(?:LGA|AM|FM|TR|STRX|SWRX|STR|SP)[0-9]+(?:-[0-9]+|\+)?$`)
 	bareSocketID        = regexp.MustCompile(`^[0-9]+(?:-[0-9]+)?$`)
-	memoryType          = regexp.MustCompile(`\bDDR[1-5]\b`)
+	memoryType          = regexp.MustCompile(`\b(?:LP)?DDR[ \t-]*[0-9]+[A-Z]*\b`)
+	memoryAlternate     = regexp.MustCompile(`(?:[/,،&|+-]|\bor\b|\band\b|یا|و)\s*[0-9]\b`)
+	socketAlternate     = regexp.MustCompile(`(?:[/,،&|]|\bor\b|\band\b|یا|و)\s*[0-9]+\b`)
 	formFactorSeparator = regexp.MustCompile(`[,،/|;؛\r\n&]+|\s+(?:and|و)\s+`)
 )
 
@@ -103,6 +105,13 @@ func sockets(s string) []string {
 	return out
 }
 
+func oneSocket(s string) string {
+	if socketAlternate.MatchString(strings.ToLower(latinDigits(s))) {
+		return ""
+	}
+	return single(sockets(s))
+}
+
 func single(values []string) string {
 	if len(values) == 1 {
 		return values[0]
@@ -111,8 +120,13 @@ func single(values []string) string {
 }
 
 func memory(s string) string {
+	s = strings.ToUpper(latinDigits(s))
+	if memoryAlternate.MatchString(strings.ToLower(s)) {
+		return ""
+	}
 	var out []string
-	for _, value := range memoryType.FindAllString(strings.ToUpper(latinDigits(s)), -1) {
+	for _, value := range memoryType.FindAllString(s, -1) {
+		value = strings.NewReplacer(" ", "", "\t", "", "-", "").Replace(value)
 		if !slices.Contains(out, value) {
 			out = append(out, value)
 		}
@@ -131,7 +145,8 @@ var (
 	sataValue     = regexp.MustCompile(`\bsata\b`)
 	ssdValue      = regexp.MustCompile(`\bssd\b`)
 	hddValue      = regexp.MustCompile(`\b(?:hdd|hard disk|hard drive)\b`)
-	gpuName       = regexp.MustCompile(`\b(?:radeon|graphics|iris|uhd|vega|intel arc|intel hd)\b`)
+	gpuName       = regexp.MustCompile(`\b(?:radeon|intel iris|iris xe|intel uhd|uhd graphics|vega|intel arc|intel hd|hd graphics)\b`)
+	gpuQualifier  = regexp.MustCompile(`\b(?:no|not|none|without|discrete|dedicated|required|optional)\b|فاقد|ندارد|بدون`)
 )
 
 var numberWords = map[string]int{
@@ -208,7 +223,9 @@ func driveType(title, value string, spinning bool) string {
 
 func integratedGraphics(s string) *bool {
 	switch s {
-	case "ندارد", "خیر", "فاقد پردازنده گرافیکی مجتمع", "فاقد خروجی گرافیک", "none", "no", "not supported", "no integrated graphics":
+	case "ندارد", "خیر", "فاقد پردازنده گرافیکی مجتمع", "فاقد خروجی گرافیک",
+		"بدون پردازنده گرافیکی", "بدون پردازنده گرافیکی (graphics)",
+		"none", "no", "not supported", "no integrated graphics", "no graphics", "graphics: none":
 		no := false
 		return &no
 	case "دارد", "بله", "دارای پردازنده گرافیکی مجتمع", "yes":
@@ -217,8 +234,7 @@ func integratedGraphics(s string) *bool {
 	}
 	// In English, generic mentions of graphics can describe a requirement for
 	// a separate card. Require a recognizable GPU family for a named iGPU.
-	if gpuName.MatchString(s) && !strings.Contains(s, "not ") && !strings.Contains(s, "discrete") && !strings.Contains(s, "required") &&
-		!strings.Contains(s, "ندارد") && !strings.Contains(s, "فاقد") {
+	if gpuName.MatchString(s) && !gpuQualifier.MatchString(s) {
 		yes := true
 		return &yes
 	}

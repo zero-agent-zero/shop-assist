@@ -2,6 +2,7 @@
 package specparse
 
 import (
+	"html"
 	"regexp"
 
 	"shop-assist/internal/builder"
@@ -68,10 +69,10 @@ func readField(out *builder.Specs, field string, row pricing.SpecRow, raw string
 	value := row.Value
 	switch field {
 	case "socket":
-		out.Socket = single(sockets(raw))
+		out.Socket = oneSocket(html.UnescapeString(raw))
 		return out.Socket != ""
 	case "sockets":
-		out.Sockets = builder.KnownSpecs(builder.Cooler, builder.Specs{Sockets: sockets(raw)}).Sockets
+		out.Sockets = builder.KnownSpecs(builder.Cooler, builder.Specs{Sockets: sockets(html.UnescapeString(raw))}).Sockets
 		return len(out.Sockets) > 0
 	case "memory":
 		out.Memory = memory(value)

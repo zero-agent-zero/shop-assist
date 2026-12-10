@@ -710,6 +710,13 @@ func TestReadSkipsAIWhenTableIsParsed(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("Go read was not cached")
 			}
+			// PostgreSQL stores a nil field list as an empty array.
+			store.mu.Lock()
+			key := storeKey(1, builder.Cooler)
+			row := store.rows[key]
+			row.AIFields = []string{}
+			store.rows[key] = row
+			store.mu.Unlock()
 			got, err = reader.Read(ctx, 1, builder.Cooler, loads.load(table, nil), allowWith(allow, &allows))
 			if err != nil || !got.Cached || got.AIFields != nil || loads.n.Load() != 1 {
 				t.Fatalf("cache read = %+v, %v; loads %d", got, err, loads.n.Load())

@@ -181,6 +181,9 @@ func (r *Reader) cached(ctx context.Context, productID int64, category builder.C
 	if !ok || row.ParserVersion != ParserVersion || r.o.Now().Sub(row.ReadAt) >= MaxAge {
 		return Result{}, false
 	}
+	if len(row.AIFields) == 0 {
+		row.AIFields = nil
+	}
 	return Result{Specs: row.Specs, AIFields: row.AIFields, MatchesCategory: row.MatchesCategory, Cached: true}, true
 }
 
