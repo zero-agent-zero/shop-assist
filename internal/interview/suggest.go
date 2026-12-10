@@ -42,7 +42,10 @@ type Alternative struct {
 
 // Result is a suggested build. Every number in it comes from Go.
 type Result struct {
-	Selections   []builder.Selection                `json:"selections"` // signed quotes, DigikalaToken set
+	Selections []builder.Selection `json:"selections"` // signed quotes, DigikalaToken set
+	// Slots names each selection's build slot, in order: its category, or
+	// "storage#1" for a second drive. Why and Alternatives are keyed by slot.
+	Slots        []builder.Category                 `json:"slots"`
 	Why          map[builder.Category]string        `json:"why"`
 	Alternatives map[builder.Category][]Alternative `json:"alternatives"`
 	Review       builder.Review                     `json:"review"`
@@ -60,6 +63,9 @@ var (
 	// ErrBrandUnavailable means Digikala has no sellable part of the brand
 	// the visitor chose for a category.
 	ErrBrandUnavailable = errors.New("brand unavailable")
+	// ErrChoiceUnavailable means Digikala has no sellable part of the size
+	// (memory layout or drive capacity) and brand the visitor chose.
+	ErrChoiceUnavailable = errors.New("choice unavailable")
 	// ErrAISlow means an AI call on the build path passed its own time limit.
 	ErrAISlow = errors.New("ai slow")
 )
@@ -196,6 +202,7 @@ func (s *Suggester) pick(ctx context.Context, calls *aiBudget, msgs []llm.Messag
 func (r *run) result(a *attempt) Result {
 	res := Result{
 		Selections:   a.selections,
+		Slots:        neededCategories(r.needs),
 		Why:          a.why,
 		Alternatives: r.alternatives(a),
 		Review:       a.review,
@@ -209,8 +216,8 @@ func (r *run) result(a *attempt) Result {
 		res.ShortTomans = over
 	}
 	if r.s.o.Learner != nil {
-		for _, sel := range a.selections {
-			c := a.picks[sel.Category]
+		for i, sel := range a.selections {
+			c := a.picks[res.Slots[i]]
 			if read, _ := r.known(c); read.known || !needsRead(c.category) {
 				r.s.o.Learner.Learn(specverify.Candidate{
 					ProductID: c.product.ID, Category: sel.Category, Title: c.product.Title, Specs: sel.Specs,

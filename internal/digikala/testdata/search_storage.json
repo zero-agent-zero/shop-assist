@@ -5,7 +5,7 @@
       {
         "type": "vertical_product_listing",
         "data": {
-          "total_hits": 3,
+          "total_hits": 5,
           "widgets": [
             {
               "type": "product",
@@ -114,6 +114,82 @@
                         "title": "ظرفیت",
                         "values": [
                           "1 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000064,
+                "title_fa": "اس اس دی سامسونگ مدل 980 ظرفیت 512 گیگابایت",
+                "title_en": "Samsung 980 512GB NVMe SSD",
+                "url": {
+                  "uri": "/product/dkp-40000064/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000064.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 22000000,
+                    "rrp_price": 22000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "512 گیگابایت"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000065,
+                "title_fa": "اس اس دی وسترن دیجیتال مدل Black SN770 ظرفیت 512 گیگابایت",
+                "title_en": "WD Black SN770 512GB NVMe SSD",
+                "url": {
+                  "uri": "/product/dkp-40000065/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000065.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 26000000,
+                    "rrp_price": 26000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "512 گیگابایت"
                         ]
                       }
                     ]

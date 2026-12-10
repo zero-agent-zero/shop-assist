@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/pricing"
 )
 
 // shareNudge multiplies one category's budget share.
@@ -21,9 +22,7 @@ var (
 		TierEconomy: {{builder.Case, 0.8}, {builder.Cooler, 0.8}},
 	}
 	priorityNudges = map[string][]shareNudge{
-		PriorityUpgrade:   {{builder.Power, 1.2}, {builder.Motherboard, 1.15}},
-		PriorityPowerCuts: {{builder.Power, 1.2}},
-		PriorityQuiet:     {{builder.Cooler, 1.3}, {builder.Case, 1.1}},
+		PriorityUpgrade: {{builder.Power, 1.2}, {builder.Motherboard, 1.15}},
 	}
 )
 
@@ -61,7 +60,6 @@ func nudgeShares(n Needs) Needs {
 
 // Tip ids, shown by the browser in the visitor's language.
 const (
-	TipUPS        = "ups"
 	TipUpgradePSU = "upgrade_psu"
 	TipLeftOver   = "left_over"
 )
@@ -76,9 +74,6 @@ func tips(n Needs, total int64) []string {
 			}
 		}
 		return false
-	}
-	if has(PriorityPowerCuts) {
-		out = append(out, TipUPS)
 	}
 	if has(PriorityUpgrade) {
 		out = append(out, TipUpgradePSU)
@@ -95,12 +90,10 @@ var tierLines = map[string]string{
 }
 
 var priorityLines = map[string]string{
-	PriorityQuiet:     "Priority quiet: prefer larger coolers and quiet cases.\n",
-	PriorityUpgrade:   "Priority upgrade: a power supply with headroom for a stronger graphics card later.\n",
-	PriorityPowerCuts: "Priority power cuts: a reputable power supply with protections against unstable voltage.\n",
-	PrioritySmall:     "Priority small: a compact case and a matching motherboard size.\n",
-	PriorityRGB:       "Priority RGB: prefer RGB parts when the price is close.\n",
-	PriorityWifi:      "Priority Wi-Fi: a motherboard with Wi-Fi.\n",
+	PriorityUpgrade: "Priority upgrade: a power supply with headroom for a stronger graphics card later.\n",
+	PrioritySmall:   "Priority small: a compact case and a matching motherboard size.\n",
+	PriorityRGB:     "Priority RGB: prefer RGB parts when the price is close.\n",
+	PriorityWifi:    "Priority Wi-Fi: a motherboard with Wi-Fi.\n",
 }
 
 // preferenceLines tells the pick step about the tier and priorities.
@@ -129,24 +122,46 @@ var brandKeywords = map[builder.Category]map[string][]string{
 // persianBrand is the brand word added to a Digikala search.
 var persianBrand = map[string]string{"intel": "اینتل", "amd": "ای ام دی", "nvidia": "انویدیا"}
 
-// brandFor is the brand the visitor chose for a category, or "".
-func brandFor(n Needs, c builder.Category) string {
-	switch c {
+// brandFor is the brand the visitor chose for a slot, or "".
+func brandFor(n Needs, slot builder.Category) string {
+	switch slot {
 	case builder.CPU:
 		return n.CPUBrand
 	case builder.Graphics:
 		return n.GPUBrand
+	case builder.Motherboard:
+		return n.BoardBrand
+	case builder.Memory:
+		return n.MemoryBrand
+	case builder.Storage:
+		return n.SSDBrand
+	case SlotHDD:
+		return n.HDDBrand
+	}
+	return ""
+}
+
+// slotGroup is the brand group of a slot whose brands come from brandTable.
+func slotGroup(slot builder.Category) string {
+	for g, s := range groupSlot {
+		if s == slot {
+			return g
+		}
 	}
 	return ""
 }
 
 // matchesBrand reports whether a title names the brand; no brand matches all.
-func matchesBrand(c builder.Category, brand, text string) bool {
-	if brand == "" {
+func matchesBrand(slot builder.Category, brandID, text string) bool {
+	if brandID == "" {
 		return true
 	}
+	if g := slotGroup(slot); g != "" {
+		b, ok := groupBrand(g, brandID)
+		return ok && namesBrand(b, titleText(pricing.Product{Title: text}))
+	}
 	text = strings.ToLower(text) + " "
-	for _, k := range brandKeywords[c][brand] {
+	for _, k := range brandKeywords[slot][brandID] {
 		if strings.Contains(text, k) {
 			return true
 		}
@@ -154,13 +169,40 @@ func matchesBrand(c builder.Category, brand, text string) bool {
 	return false
 }
 
-// brandQuery adds the brand's Persian word to a search that does not already
-// name the brand, unless that would pass the 80-rune query limit.
-func brandQuery(c builder.Category, query, brand string) string {
-	if brand == "" || matchesBrand(c, brand, query) {
+// brandWord is the word added to a Digikala search for a brand: Persian for
+// CPU and graphics brands, else the brand's first Persian word.
+func brandWord(slot builder.Category, brandID string) string {
+	if w, ok := persianBrand[brandID]; ok && (slot == builder.CPU || slot == builder.Graphics) {
+		return w
+	}
+	b, ok := groupBrand(slotGroup(slot), brandID)
+	if !ok {
+		return ""
+	}
+	for _, w := range b.words {
+		if w = strings.TrimSpace(w); w != "" && !isLatin(w) {
+			return w
+		}
+	}
+	return strings.TrimSpace(b.words[0])
+}
+
+func isLatin(s string) bool {
+	for _, r := range s {
+		if r > 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// brandQuery adds the brand's word to a search that does not already name
+// the brand, unless that would pass the 80-rune query limit.
+func brandQuery(slot builder.Category, query, brandID string) string {
+	if brandID == "" || matchesBrand(slot, brandID, query) {
 		return query
 	}
-	out := query + " " + persianBrand[brand]
+	out := query + " " + brandWord(slot, brandID)
 	if utf8.RuneCountInString(out) > 80 {
 		return query
 	}

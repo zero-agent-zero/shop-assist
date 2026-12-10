@@ -106,7 +106,7 @@ type item struct {
 }
 
 func (it item) toProduct() pricing.Product {
-	p := pricing.Product{ID: it.ID, Title: it.TitleFa}
+	p := pricing.Product{ID: it.ID, Title: it.TitleFa, TitleEn: it.TitleEn}
 	if p.Title == "" {
 		p.Title = it.TitleEn
 	}

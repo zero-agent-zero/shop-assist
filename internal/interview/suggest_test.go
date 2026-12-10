@@ -60,6 +60,7 @@ func (c *scriptedChat) count(step string) int {
 }
 
 type fakePrices struct {
+	mu         sync.Mutex
 	products   map[int64]pricing.Product
 	searches   map[string][]pricing.Product
 	searchErr  error
@@ -68,6 +69,8 @@ type fakePrices struct {
 }
 
 func (f *fakePrices) Search(_ context.Context, q string) ([]pricing.Product, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.queries = append(f.queries, q)
 	if f.searchErr != nil {
 		return nil, f.searchErr
@@ -657,7 +660,7 @@ func TestAlternativeNeedsEveryField(t *testing.T) {
 func TestSuggestPassesPreferences(t *testing.T) {
 	r := newRig(baseParts())
 	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
-	n, err := Needs{BudgetTomans: 60_000_000, NeedsGraphics: true, Tier: TierPremium, Priorities: []string{PriorityQuiet, PriorityPowerCuts}}.Normalize()
+	n, err := Needs{BudgetTomans: 60_000_000, NeedsGraphics: true, Tier: TierPremium, Priorities: []string{PriorityUpgrade, PriorityWifi}}.Normalize()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -666,10 +669,10 @@ func TestSuggestPassesPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := r.chat.calls["Step: pick"][0][1].Content
-	if !strings.Contains(payload, `"tier":"premium"`) || !strings.Contains(payload, `"quiet"`) {
+	if !strings.Contains(payload, `"tier":"premium"`) || !strings.Contains(payload, `"wifi"`) {
 		t.Fatalf("payload lacks preferences: %s", payload)
 	}
-	if !slices.Equal(res.Tips, []string{"ups"}) {
+	if !slices.Equal(res.Tips, []string{"upgrade_psu"}) {
 		t.Fatalf("tips %v", res.Tips)
 	}
 	plain, err := newRigWithPicks(t).run(t, needsFor(t, 60_000_000, true))

@@ -5,14 +5,14 @@
       {
         "type": "vertical_product_listing",
         "data": {
-          "total_hits": 2,
+          "total_hits": 5,
           "widgets": [
             {
               "type": "product",
               "data": {
                 "id": 40000051,
-                "title_fa": "رم کامپیوتر کینگستون مدل Fury Beast DDR5 6000 ظرفیت 32 گیگابایت",
-                "title_en": "Kingston Fury Beast 32GB DDR5 6000 RAM",
+                "title_fa": "رم کامپیوتر کینگستون دو کاناله مدل Fury Beast DDR5 6000 ظرفیت 32 گیگابایت",
+                "title_en": "Kingston Fury Beast 32GB (2x16GB) DDR5 6000 RAM",
                 "url": {
                   "uri": "/product/dkp-40000051/"
                 },
@@ -49,8 +49,8 @@
               "type": "product",
               "data": {
                 "id": 40000052,
-                "title_fa": "رم کامپیوتر کورسیر مدل Vengeance DDR5 5600 ظرفیت 32 گیگابایت",
-                "title_en": "Corsair Vengeance 32GB DDR5 5600 RAM",
+                "title_fa": "رم کامپیوتر کورسیر دو کاناله مدل Vengeance DDR5 5600 ظرفیت 32 گیگابایت",
+                "title_en": "Corsair Vengeance 32GB (2x16GB) DDR5 5600 RAM",
                 "url": {
                   "uri": "/product/dkp-40000052/"
                 },
@@ -81,6 +81,138 @@
                     ]
                   }
                 ]
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000053,
+                "title_fa": "رم کامپیوتر کینگستون مدل Fury Beast DDR5 5600 ظرفیت 16 گیگابایت",
+                "title_en": "Kingston Fury Beast 16GB DDR5 5600 RAM",
+                "url": {
+                  "uri": "/product/dkp-40000053/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000053.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 26000000,
+                    "rrp_price": 26000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "نوع حافظه",
+                        "values": [
+                          "DDR5"
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "fake_specs": {
+                  "matchesCategory": true,
+                  "memory": "DDR5",
+                  "stickGB": 16,
+                  "sticks": 1
+                }
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000054,
+                "title_fa": "رم کامپیوتر کورسیر دو کاناله مدل Vengeance DDR5 5200 ظرفیت 16 گیگابایت",
+                "title_en": "Corsair Vengeance 16GB (2x8GB) DDR5 5200 RAM",
+                "url": {
+                  "uri": "/product/dkp-40000054/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000054.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 30000000,
+                    "rrp_price": 30000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "نوع حافظه",
+                        "values": [
+                          "DDR5"
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "fake_specs": {
+                  "matchesCategory": true,
+                  "memory": "DDR5",
+                  "stickGB": 8,
+                  "sticks": 2
+                }
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000055,
+                "title_fa": "رم کامپیوتر کینگستون مدل Fury Beast DDR5 4800 ظرفیت 8 گیگابایت",
+                "title_en": "Kingston Fury Beast 8GB DDR5 4800 RAM",
+                "url": {
+                  "uri": "/product/dkp-40000055/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000055.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 14000000,
+                    "rrp_price": 14000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "نوع حافظه",
+                        "values": [
+                          "DDR5"
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "fake_specs": {
+                  "matchesCategory": true,
+                  "memory": "DDR5",
+                  "stickGB": 8,
+                  "sticks": 1
+                }
               }
             }
           ]

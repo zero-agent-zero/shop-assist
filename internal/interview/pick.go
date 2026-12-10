@@ -36,6 +36,12 @@ func pickSystem(needs Needs, locale string) string {
 	if !needs.NeedsGraphics {
 		system += "There is no graphics card: the CPU must have \"integratedGraphics\": true.\n"
 	}
+	if needs.Storage == StorageSplit {
+		system += "\"storage#1\" is a second drive: a hard disk for data.\n"
+	}
+	if needs.MemorySticks > 1 {
+		system += "A candidate with a count is bought that many times; its priceTomans covers them all.\n"
+	}
 	if locale == "fa" {
 		system += "Write the reasons in Persian.\n"
 	} else {
@@ -50,6 +56,7 @@ func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 		ID          string `json:"id"`
 		Title       string `json:"title"`
 		PriceTomans int64  `json:"priceTomans"`
+		Count       int    `json:"count,omitempty"`
 	}
 	type category struct {
 		Want         string `json:"want,omitempty"`
@@ -68,8 +75,11 @@ func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 	for c, list := range cands {
 		entry := category{Want: needs.Parts[c].Want, TargetTomans: targetTomans(needs, c)}
 		for _, cand := range list {
-			entry.Candidates = append(entry.Candidates,
-				item{ID: cand.id, Title: truncateRunes(cand.title(), maxTitleRunes), PriceTomans: cand.price()})
+			it := item{ID: cand.id, Title: truncateRunes(cand.title(), maxTitleRunes), PriceTomans: cand.line()}
+			if cand.count() > 1 {
+				it.Count = cand.count()
+			}
+			entry.Candidates = append(entry.Candidates, it)
 		}
 		out.Categories[c] = entry
 	}
@@ -82,7 +92,7 @@ type attempt struct {
 	picks      map[builder.Category]candidate
 	why        map[builder.Category]string
 	alts       map[builder.Category][]string
-	selections []builder.Selection // in neededCategories order
+	selections []builder.Selection // in neededCategories (slot) order
 	review     builder.Review
 	failures   []string
 	warning    bool
@@ -113,8 +123,9 @@ type run struct {
 	locale      string
 }
 
+// neededCategories lists the slots the needs ask for, in slotOrder.
 func neededCategories(needs Needs) []builder.Category {
-	return slices.DeleteFunc(slices.Clone(builder.Categories), func(c builder.Category) bool {
+	return slices.DeleteFunc(slices.Clone(slotOrder), func(c builder.Category) bool {
 		_, ok := needs.Parts[c]
 		return !ok
 	})
@@ -336,11 +347,20 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 
 // selection builds a builder selection with a signed Digikala quote, like one
 // chosen in the builder's Digikala picker.
+// Specs the read left out are taken from the title (a memory pack's sticks, a
+// drive's type and capacity), and memory gets the count of packs the chosen
+// layout takes.
 func (r *run) selection(c candidate, specs builder.Specs, aiFields []string) builder.Selection {
 	quote := pricing.Refresh(nil, c.product, r.now)
 	sel := builder.Selection{Category: c.category}
 	sel.CustomName = strings.TrimSpace(truncateRunes(c.title(), 160))
+	specs = withTitleSpecs(specs, c.specs)
 	sel.Specs = builder.KnownSpecs(c.category, specs)
+	if c.category == builder.Memory {
+		if n := r.units(c, sel.Specs); n > 1 {
+			sel.Quantity = n
+		}
+	}
 	sel.AIFields = builder.KeepAIFields(sel.Specs, aiFields)
 	sel.PriceTomans = quote.PriceTomans
 	fetched := quote.FetchedAt
@@ -351,12 +371,42 @@ func (r *run) selection(c candidate, specs builder.Specs, aiFields []string) bui
 	return sel
 }
 
+// withTitleSpecs fills the memory and drive fields a read left empty from
+// the title's.
+func withTitleSpecs(specs, title builder.Specs) builder.Specs {
+	if specs.StickGB == 0 && specs.Sticks == 0 {
+		specs.StickGB, specs.Sticks = title.StickGB, title.Sticks
+	}
+	if specs.DriveType == "" {
+		specs.DriveType = title.DriveType
+	}
+	if specs.CapacityGB == 0 {
+		specs.CapacityGB = title.CapacityGB
+	}
+	return specs
+}
+
+// units is how many memory packs the chosen layout takes: from the read
+// sticks per pack when they fit the layout, else from the title.
+func (r *run) units(c candidate, specs builder.Specs) int {
+	want := r.needs.MemorySticks
+	if r.needs.MemoryGB == 0 || want == 0 {
+		return c.count()
+	}
+	if specs.Sticks > 0 && specs.StickGB == r.needs.MemoryGB/want && want%specs.Sticks == 0 &&
+		want/specs.Sticks <= builder.MaxMemoryCount {
+		return want / specs.Sticks
+	}
+	return c.count()
+}
+
 // alternatives keeps the AI's alternatives whose specs are known and that
 // add no mismatch (nor a display-output failure) when swapped in.
 func (r *run) alternatives(a *attempt) map[builder.Category][]Alternative {
 	out := map[builder.Category][]Alternative{}
-	for i, picked := range a.selections {
-		c := picked.Category
+	slots := neededCategories(r.needs)
+	for i := range a.selections {
+		c := slots[i]
 		var kept []Alternative
 		var seen []string
 		for _, id := range a.alts[c] {
@@ -375,11 +425,11 @@ func (r *run) alternatives(a *attempt) map[builder.Category][]Alternative {
 			swapped := slices.Clone(a.selections)
 			swapped[i] = sel
 			if slices.ContainsFunc(builder.CheckCompatibility(swapped), func(check builder.Check) bool {
-				return check.Status == builder.StatusMismatch && builder.RuleInvolves(check.Rule, c)
+				return check.Status == builder.StatusMismatch && builder.RuleInvolves(check.Rule, categoryOf(c))
 			}) {
 				continue
 			}
-			kept = append(kept, Alternative{Selection: sel, DeltaTomans: cand.price() - a.picks[c].price()})
+			kept = append(kept, Alternative{Selection: sel, DeltaTomans: lineOf(sel) - lineOf(a.selections[i])})
 		}
 		if len(kept) > 0 {
 			out[c] = kept
@@ -405,4 +455,12 @@ func (r *run) knownSelection(c candidate) (builder.Selection, bool) {
 		}
 	}
 	return r.selection(c, read.result.Specs, read.result.AIFields), true
+}
+
+// lineOf is a selection's line price, 0 when unpriced.
+func lineOf(sel builder.Selection) int64 {
+	if line := sel.LineTomans(); line != nil {
+		return *line
+	}
+	return 0
 }

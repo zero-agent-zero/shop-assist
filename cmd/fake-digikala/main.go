@@ -47,6 +47,7 @@ var categoryLine = regexp.MustCompile(`(?m)^Category: (\w+)\s*$`)
 // searchWords routes interview searches to search_<category>.json, first
 // match wins: the cooler's query also contains the CPU's word.
 var searchWords = []struct{ word, category string }{
+	{"هارد", "hdd"},
 	{"خنک کننده", "cooler"},
 	{"کارت گرافیک", "graphics"},
 	{"RTX", "graphics"},
@@ -58,11 +59,12 @@ var searchWords = []struct{ word, category string }{
 	{"کیس", "case"},
 }
 
-// interviewSpecs is the spec read for every product of search_<category>.json.
-// Together they pass every compatibility check: AM5, DDR5, ATX, a 2-stick kit
-// on 4 RAM slots, NVMe drives on 2 M.2 slots, and 650 W for an estimated
+// interviewSpecs is the spec read for every product of search_<category>.json,
+// unless the product carries its own "fake_specs". Together they pass every
+// compatibility check: AM5, DDR5, ATX, up to 4 RAM sticks on 4 slots, one
+// NVMe drive (and a hard disk) on 2 M.2 slots, and 650 W for an estimated
 // 283 W; the CPUs have integrated graphics, so a build without a graphics card
-// passes too.
+// passes too. search_hdd.json holds hard disks; drives are never read.
 var interviewSpecs = map[string]string{
 	"case":        `{"matchesCategory": true, "formFactors": ["ATX", "MATX", "ITX"]}`,
 	"motherboard": `{"matchesCategory": true, "socket": "AM5", "memory": "DDR5", "formFactor": "ATX", "memorySlots": 4, "m2Slots": 2}`,
@@ -70,6 +72,7 @@ var interviewSpecs = map[string]string{
 	"cooler":      `{"matchesCategory": true, "sockets": ["AM5", "AM4", "LGA1700"]}`,
 	"memory":      `{"matchesCategory": true, "memory": "DDR5", "stickGB": 16, "sticks": 2}`,
 	"storage":     `{"matchesCategory": true, "driveType": "NVME", "capacityGB": 1000}`,
+	"hdd":         `{"matchesCategory": true, "driveType": "HDD", "capacityGB": 2000}`,
 	"graphics":    `{"matchesCategory": true, "powerWatts": 115}`,
 	"power":       `{"matchesCategory": true, "wattage": 650}`,
 }
@@ -85,6 +88,7 @@ type fixtures struct {
 	searches    map[string][]byte // category → search_<category>.json
 	products    map[int64][]byte
 	interview   map[string]string // English product title → category
+	ownSpecs    map[string]string // English product title → its own spec read
 	pages       string
 	wikiArticle string
 }
@@ -152,7 +156,7 @@ func main() {
 // product*.json fixture. Products of the category searches are served as
 // products too, with their spec tables.
 func load(dir string) (*fixtures, error) {
-	f := &fixtures{searches: map[string][]byte{}, products: map[int64][]byte{}, interview: map[string]string{}}
+	f := &fixtures{searches: map[string][]byte{}, products: map[int64][]byte{}, interview: map[string]string{}, ownSpecs: map[string]string{}}
 	var err error
 	if f.search, err = os.ReadFile(filepath.Join(dir, "search.json")); err != nil {
 		return nil, err
@@ -212,14 +216,18 @@ func load(dir string) (*fixtures, error) {
 		}
 		for _, raw := range listed {
 			var p struct {
-				ID      int64  `json:"id"`
-				TitleEn string `json:"title_en"`
+				ID        int64           `json:"id"`
+				TitleEn   string          `json:"title_en"`
+				FakeSpecs json.RawMessage `json:"fake_specs"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil || p.ID <= 0 || p.TitleEn == "" {
 				return nil, fmt.Errorf("%s: a product needs an id and an English title", file)
 			}
 			f.products[p.ID], _ = json.Marshal(map[string]any{"status": 200, "data": map[string]any{"product": raw}})
 			f.interview[p.TitleEn] = category
+			if len(p.FakeSpecs) > 0 {
+				f.ownSpecs[p.TitleEn] = string(p.FakeSpecs)
+			}
 		}
 	}
 	return f, nil
@@ -352,10 +360,13 @@ func (f *fixtures) interviewRead(category, user string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if fixture != category {
+	if categoryOf(fixture) != category {
 		return `{"matchesCategory": false}`, true
 	}
-	return interviewSpecs[category], true
+	if own, ok := f.ownSpecs[strings.TrimSpace(english)]; ok {
+		return own, true
+	}
+	return interviewSpecs[fixture], true
 }
 
 // pickReply picks the first (cheapest) candidate of each category and offers
@@ -426,4 +437,12 @@ func logRequests(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// categoryOf is the part category of a fixture: hard disks are storage.
+func categoryOf(fixture string) string {
+	if fixture == "hdd" {
+		return "storage"
+	}
+	return fixture
 }

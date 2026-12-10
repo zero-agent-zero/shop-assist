@@ -14,6 +14,7 @@ import (
 // Suggester turns a shopping list into a checked, priced build.
 type Suggester interface {
 	Suggest(ctx context.Context, needs interview.Needs, locale string, allow func() bool) (interview.Result, error)
+	Choices(ctx context.Context, use, detail string) (interview.Choices, error)
 }
 
 // A suggest is one AI pick (up to two tries of 22 s) and parallel spec reads (12 s each),
@@ -21,6 +22,8 @@ type Suggester interface {
 const (
 	suggestTimeout = 60 * time.Second
 	suggestWrite   = 65 * time.Second
+	// Choices are four Digikala searches, made at once, no AI.
+	choicesTimeout = 15 * time.Second
 )
 
 type interviewAPI struct {
@@ -32,7 +35,8 @@ type interviewAPI struct {
 }
 
 // RegisterInterview serves POST /api/interview/suggest, which builds a PC from
-// the visitor's guided answers. A nil suggester means the interview is off:
+// the visitor's guided answers, and GET /api/interview/options?use=&detail=,
+// the brands and drive capacities live Digikala results offer for the steps. A nil suggester means the interview is off:
 // it answers 503 ai_disabled. daily is the server-wide AI budget shared with
 // other features.
 func RegisterInterview(mux *http.ServeMux, suggester Suggester, origin string, daily *aiquota.Daily) {
@@ -44,6 +48,33 @@ func RegisterInterview(mux *http.ServeMux, suggester Suggester, origin string, d
 		daily:    daily,
 	}
 	mux.HandleFunc("POST /api/interview/suggest", a.mutation(a.suggestBuild))
+	mux.HandleFunc("GET /api/interview/options", a.choices)
+}
+
+func (a *interviewAPI) choices(w http.ResponseWriter, r *http.Request) {
+	if a.suggest == nil {
+		apiError(w, http.StatusServiceUnavailable, "ai_disabled")
+		return
+	}
+	if !a.general.allow(a.clientIP(r)) {
+		limited(w, "rate_limited", "60")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), choicesTimeout)
+	defer cancel()
+	q := r.URL.Query()
+	choices, err := a.suggest.Choices(ctx, q.Get("use"), q.Get("detail"))
+	switch {
+	case err == nil:
+	case errors.Is(err, interview.ErrInvalidAnswers):
+		apiError(w, http.StatusBadRequest, "invalid_request")
+		return
+	default:
+		log.Printf("interview options: %v", err)
+		apiError(w, http.StatusBadGateway, "unavailable")
+		return
+	}
+	sendJSON(w, http.StatusOK, choices)
 }
 
 func validLocale(locale string) bool { return locale == "fa" || locale == "en" }
@@ -100,6 +131,9 @@ func (a *interviewAPI) suggestBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, interview.ErrBrandUnavailable):
 		apiError(w, http.StatusUnprocessableEntity, "brand_unavailable")
+		return
+	case errors.Is(err, interview.ErrChoiceUnavailable):
+		apiError(w, http.StatusUnprocessableEntity, "choice_unavailable")
 		return
 	case errors.Is(err, interview.ErrAISlow):
 		log.Printf("interview suggest: %v", err)

@@ -1,0 +1,167 @@
+{
+  "status": 200,
+  "data": {
+    "widgets": [
+      {
+        "type": "vertical_product_listing",
+        "data": {
+          "total_hits": 4,
+          "widgets": [
+            {
+              "type": "product",
+              "data": {
+                "id": 40000091,
+                "title_fa": "هارد دیسک اینترنال سیگیت مدل BarraCuda ظرفیت 2 ترابایت",
+                "title_en": "Seagate BarraCuda 2TB HDD",
+                "url": {
+                  "uri": "/product/dkp-40000091/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000091.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 25000000,
+                    "rrp_price": 25000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "2 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000092,
+                "title_fa": "هارد دیسک اینترنال وسترن دیجیتال مدل Blue ظرفیت 1 ترابایت",
+                "title_en": "WD Blue 1TB HDD",
+                "url": {
+                  "uri": "/product/dkp-40000092/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000092.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 18000000,
+                    "rrp_price": 18000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "1 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000093,
+                "title_fa": "هارد دیسک اینترنال توشیبا مدل P300 ظرفیت 2 ترابایت",
+                "title_en": "Toshiba P300 2TB HDD",
+                "url": {
+                  "uri": "/product/dkp-40000093/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000093.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 27000000,
+                    "rrp_price": 27000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "2 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "product",
+              "data": {
+                "id": 40000094,
+                "title_fa": "هارد اکسترنال سیگیت مدل Expansion ظرفیت 2 ترابایت",
+                "title_en": "Seagate Expansion 2TB External HDD",
+                "url": {
+                  "uri": "/product/dkp-40000094/"
+                },
+                "status": "marketable",
+                "images": {
+                  "main": {
+                    "url": [
+                      "https://dkstatics-public.digikala.com/digikala-products/40000094.jpg"
+                    ]
+                  }
+                },
+                "default_variant": {
+                  "price": {
+                    "selling_price": 22000000,
+                    "rrp_price": 22000000
+                  }
+                },
+                "specifications": [
+                  {
+                    "title": "مشخصات فنی",
+                    "attributes": [
+                      {
+                        "title": "ظرفیت",
+                        "values": [
+                          "2 ترابایت"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

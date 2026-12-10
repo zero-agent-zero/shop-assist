@@ -85,12 +85,12 @@ func TestNeedsFromNote(t *testing.T) {
 
 func TestNeedsFromKeepsPreferences(t *testing.T) {
 	n, err := NeedsFrom(Answers{Use: "gaming", Detail: "1440p", BudgetTomans: 80_000_000,
-		Tier: "Premium", CPUBrand: "AMD", GPUBrand: "nvidia", Priorities: []string{"wifi", "quiet", "bogus"}})
+		Tier: "Premium", CPUBrand: "AMD", GPUBrand: "nvidia", Priorities: []string{"wifi", "quiet", "upgrade", "bogus"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n.Tier != TierPremium || n.CPUBrand != "amd" || n.GPUBrand != "nvidia" ||
-		!reflect.DeepEqual(n.Priorities, []string{PriorityQuiet, PriorityWifi}) {
+		!reflect.DeepEqual(n.Priorities, []string{PriorityUpgrade, PriorityWifi}) {
 		t.Fatalf("%+v", n)
 	}
 	o, _ := NeedsFrom(Answers{Use: "office", BudgetTomans: 80_000_000, GPUBrand: "nvidia"})

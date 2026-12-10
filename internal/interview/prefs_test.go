@@ -51,11 +51,11 @@ func TestNudgeSharesBalancedNoop(t *testing.T) {
 	}
 }
 
-func TestNudgeSharesQuietAndEconomy(t *testing.T) {
+func TestNudgeSharesUpgradeAndEconomy(t *testing.T) {
 	base := normalized(t, Needs{NeedsGraphics: true})
-	quiet := nudgeShares(normalized(t, Needs{NeedsGraphics: true, Priorities: []string{PriorityQuiet}}))
-	if quiet.Parts[builder.Cooler].Share <= base.Parts[builder.Cooler].Share {
-		t.Fatal("quiet did not raise the cooler")
+	upgrade := nudgeShares(normalized(t, Needs{NeedsGraphics: true, Priorities: []string{PriorityUpgrade}}))
+	if upgrade.Parts[builder.Power].Share <= base.Parts[builder.Power].Share {
+		t.Fatal("upgrade did not raise the power supply")
 	}
 	economy := nudgeShares(normalized(t, Needs{NeedsGraphics: true, Tier: TierEconomy}))
 	if economy.Parts[builder.Case].Share >= base.Parts[builder.Case].Share ||
@@ -65,7 +65,7 @@ func TestNudgeSharesQuietAndEconomy(t *testing.T) {
 }
 
 func TestNudgeSurvivesNormalize(t *testing.T) {
-	m := nudgeShares(normalized(t, Needs{NeedsGraphics: true, Tier: TierPremium, Priorities: []string{PriorityPowerCuts, PriorityUpgrade}}))
+	m := nudgeShares(normalized(t, Needs{NeedsGraphics: true, Tier: TierPremium, Priorities: []string{PriorityRGB, PriorityUpgrade}}))
 	again, err := m.Normalize()
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +83,7 @@ func TestTips(t *testing.T) {
 		total int64
 		want  []string
 	}{
-		{Needs{BudgetTomans: 60_000_000, Tier: TierBalanced, Priorities: []string{PriorityUpgrade, PriorityPowerCuts}}, 59_000_000, []string{"ups", "upgrade_psu"}},
+		{Needs{BudgetTomans: 60_000_000, Tier: TierBalanced, Priorities: []string{PriorityUpgrade, "power_cuts"}}, 59_000_000, []string{"upgrade_psu"}},
 		{Needs{BudgetTomans: 60_000_000, Tier: TierEconomy, Priorities: []string{}}, 50_000_000, []string{"left_over"}},
 		{Needs{BudgetTomans: 60_000_000, Tier: TierEconomy, Priorities: []string{}}, 58_000_000, []string{}},
 		{Needs{BudgetTomans: 60_000_000, Tier: TierBalanced}, 40_000_000, []string{}},
@@ -96,9 +96,9 @@ func TestTips(t *testing.T) {
 }
 
 func TestPickSystemCarriesPreferences(t *testing.T) {
-	n := normalized(t, Needs{NeedsGraphics: true, Tier: TierPremium, Priorities: []string{PriorityQuiet, PriorityWifi}})
+	n := normalized(t, Needs{NeedsGraphics: true, Tier: TierPremium, Priorities: []string{PrioritySmall, PriorityWifi}})
 	sys := pickSystem(n, "en")
-	for _, want := range []string{"premium", "quiet", "Wi-Fi"} {
+	for _, want := range []string{"premium", "compact", "Wi-Fi"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("pick prompt missing %q", want)
 		}

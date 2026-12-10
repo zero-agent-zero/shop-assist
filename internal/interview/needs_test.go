@@ -115,12 +115,12 @@ func TestNormalizePreferences(t *testing.T) {
 			t.Errorf("%s: nil priorities", c.name)
 		}
 	}
-	n := base(Needs{Priorities: []string{"x", "quiet", "QUIET", "power_cuts"}})
-	if !reflect.DeepEqual(n.Priorities, []string{"quiet", "power_cuts"}) {
+	n := base(Needs{Priorities: []string{"x", "quiet", "RGB", "power_cuts", "rgb"}})
+	if !reflect.DeepEqual(n.Priorities, []string{"rgb"}) {
 		t.Fatalf("priorities %v", n.Priorities)
 	}
-	n = base(Needs{Priorities: []string{"wifi", "quiet"}})
-	if !reflect.DeepEqual(n.Priorities, []string{"quiet", "wifi"}) {
+	n = base(Needs{Priorities: []string{"wifi", "upgrade"}})
+	if !reflect.DeepEqual(n.Priorities, []string{"upgrade", "wifi"}) {
 		t.Fatalf("priorities not canonical order: %v", n.Priorities)
 	}
 }

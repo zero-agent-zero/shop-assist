@@ -14,6 +14,7 @@ import (
 type Product struct {
 	ID          int64
 	Title       string
+	TitleEn     string // the English title, when the source has one
 	URL         string
 	Image       string
 	PriceTomans *int64 // nil when not sellable

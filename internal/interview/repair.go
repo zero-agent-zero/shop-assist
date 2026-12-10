@@ -77,7 +77,7 @@ func (r *run) overTarget(a *attempt) []builder.Category {
 	}
 	var list []over
 	for c, cand := range a.picks {
-		if d := cand.price() - targetTomans(r.needs, c); d > 0 {
+		if d := cand.line() - targetTomans(r.needs, c); d > 0 {
 			list = append(list, over{c, d})
 		}
 	}
@@ -85,7 +85,7 @@ func (r *run) overTarget(a *attempt) []builder.Category {
 		if x.tomans != y.tomans {
 			return int(sign(y.tomans - x.tomans))
 		}
-		return slices.Index(builder.Categories, x.c) - slices.Index(builder.Categories, y.c)
+		return slices.Index(slotOrder, x.c) - slices.Index(slotOrder, y.c)
 	})
 	out := make([]builder.Category, len(list))
 	for i, o := range list {
@@ -104,8 +104,8 @@ func (r *run) swap(ctx context.Context, a *attempt, c builder.Category, accept f
 // swapCheaper is swap over the candidates priced below the current pick, so
 // no read is spent on a part that cannot lower the total.
 func (r *run) swapCheaper(ctx context.Context, a *attempt, c builder.Category, accept func(old, next *attempt) bool) (*attempt, error) {
-	price := a.picks[c].price()
-	return r.swapWhere(ctx, a, c, func(cand candidate) bool { return cand.price() < price }, accept)
+	price := a.picks[c].line()
+	return r.swapWhere(ctx, a, c, func(cand candidate) bool { return cand.line() < price }, accept)
 }
 
 func (r *run) swapWhere(ctx context.Context, a *attempt, c builder.Category, try func(candidate) bool, accept func(old, next *attempt) bool) (*attempt, error) {

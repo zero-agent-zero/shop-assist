@@ -15,11 +15,25 @@ import (
 )
 
 type fakeSuggester struct {
-	calls  int
-	needs  interview.Needs
-	result interview.Result
-	err    error
-	denied bool // asks allow() once and reports the answer
+	calls      int
+	needs      interview.Needs
+	result     interview.Result
+	err        error
+	denied     bool // asks allow() once and reports the answer
+	choices    interview.Choices
+	choicesErr error
+	asked      [2]string // the use and detail Choices got
+}
+
+func (f *fakeSuggester) Choices(_ context.Context, use, detail string) (interview.Choices, error) {
+	f.asked = [2]string{use, detail}
+	if f.choicesErr != nil {
+		return interview.Choices{}, f.choicesErr
+	}
+	if _, err := interview.Recommend(use, detail); err != nil {
+		return interview.Choices{}, err
+	}
+	return f.choices, nil
 }
 
 func (f *fakeSuggester) Suggest(_ context.Context, needs interview.Needs, _ string, allow func() bool) (interview.Result, error) {
@@ -99,6 +113,26 @@ func TestSuggestEndpointBrandUnavailable(t *testing.T) {
 	expectError(t, priceCall(mux, "POST", suggestPath, suggestBody, "10.0.0.1:1"), 422, "brand_unavailable")
 }
 
+func TestSuggestEndpointChoiceUnavailable(t *testing.T) {
+	mux, suggester := interviewFixture(500)
+	suggester.err = fmt.Errorf("%w: storage", interview.ErrChoiceUnavailable)
+	expectError(t, priceCall(mux, "POST", suggestPath, suggestBody, "10.0.0.1:1"), 422, "choice_unavailable")
+}
+
+func TestOptionsEndpoint(t *testing.T) {
+	mux, suggester := interviewFixture(500)
+	suggester.choices = interview.Choices{Groups: map[string]interview.GroupChoices{
+		"ssd": {Brands: []interview.BrandChoice{{ID: "samsung", Name: "Samsung"}}, Offers: []interview.DriveOffer{{Brand: "samsung", CapacityGB: 1000, FromTomans: 4_000_000}}},
+	}}
+	w := priceCall(mux, "GET", "/api/interview/options?use=gaming&detail=1440p", "", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"capacityGB":1000`) || suggester.asked != [2]string{"gaming", "1440p"} {
+		t.Fatalf("got %d %s, asked %v", w.Code, w.Body, suggester.asked)
+	}
+	expectError(t, priceCall(mux, "GET", "/api/interview/options?use=mining", "", ""), 400, "invalid_request")
+	suggester.choicesErr = interview.ErrUnavailable
+	expectError(t, priceCall(mux, "GET", "/api/interview/options?use=office", "", ""), 502, "unavailable")
+}
+
 func TestSuggestEndpointAISlow(t *testing.T) {
 	mux, suggester := interviewFixture(500)
 	suggester.err = fmt.Errorf("%w: pick", interview.ErrAISlow)
@@ -113,6 +147,16 @@ func TestSuggestEndpointAnswers(t *testing.T) {
 	}
 	n := suggester.needs
 	if n.NeedsGraphics || n.BudgetTomans != 40_000_000 || n.Note != "needs Excel" || len(n.Parts) != 7 {
+		t.Fatalf("needs %+v", n)
+	}
+	body = `{"answers":{"use":"office","budgetTomans":40000000,"storage":"ssd_hdd","ssdGB":256,"hddGB":2000,"hddBrand":"seagate",` +
+		`"memoryGB":16,"memorySticks":2,"boardBrand":"asus"},"locale":"en"}`
+	if w := priceCall(mux, "POST", suggestPath, body, "10.0.0.9:1"); w.Code != 200 {
+		t.Fatalf("got %d %s", w.Code, w.Body)
+	}
+	n = suggester.needs
+	if len(n.Parts) != 8 || n.Storage != interview.StorageSplit || n.SSDGB != 256 || n.HDDGB != 2000 || n.HDDBrand != "seagate" ||
+		n.MemoryGB != 16 || n.MemorySticks != 2 || n.BoardBrand != "asus" {
 		t.Fatalf("needs %+v", n)
 	}
 }

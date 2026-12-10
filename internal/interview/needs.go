@@ -3,6 +3,7 @@ package interview
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -28,7 +29,83 @@ type Needs struct {
 	GPUBrand      string                        `json:"gpuBrand"`       // "nvidia", "amd", "intel" or ""
 	Priorities    []string                      `json:"priorities"`     // a subset of priorityOrder
 	Note          string                        `json:"note,omitempty"` // the visitor's own words, at most 300 runes
+	// Brands for the parts whose makers the visitor picked from live
+	// Digikala results; "" is any brand. Ids are those of brandTable.
+	BoardBrand  string `json:"boardBrand,omitempty"`
+	MemoryBrand string `json:"memoryBrand,omitempty"`
+	SSDBrand    string `json:"ssdBrand,omitempty"`
+	HDDBrand    string `json:"hddBrand,omitempty"`
+	// Storage is StorageSSD (one SSD) or StorageSplit (a small SSD for the
+	// system in slot Storage and a larger HDD in slot SlotHDD).
+	Storage string `json:"storage,omitempty"`
+	// Capacities and the memory layout the visitor chose. Zero leaves the
+	// part unconstrained.
+	SSDGB        int `json:"ssdGB,omitempty"`
+	HDDGB        int `json:"hddGB,omitempty"`
+	MemoryGB     int `json:"memoryGB,omitempty"`
+	MemorySticks int `json:"memorySticks,omitempty"`
 }
+
+// Storage layouts.
+const (
+	StorageSSD   = "ssd"
+	StorageSplit = "ssd_hdd"
+)
+
+// SlotHDD is the second drive's slot: the builder's name for the second
+// storage selection. A build's slots are its categories plus this one.
+const SlotHDD = builder.Category("storage#1")
+
+// categoryOf is the part category a slot holds.
+func categoryOf(slot builder.Category) builder.Category {
+	if slot == SlotHDD {
+		return builder.Storage
+	}
+	return slot
+}
+
+// slotOrder is builder.Categories with the second drive after the first.
+var slotOrder = func() []builder.Category {
+	var out []builder.Category
+	for _, c := range builder.Categories {
+		out = append(out, c)
+		if c == builder.Storage {
+			out = append(out, SlotHDD)
+		}
+	}
+	return out
+}()
+
+// Memory sizes and layouts the steps offer: total GB and sticks.
+var memorySizes = []int{8, 16, 32, 64}
+
+// validMemory reports whether total GB in sticks of equal size is offered:
+// 1, 2 or 4 sticks of at least 4 GB, at most builder.MaxMemoryCount packs.
+func validMemory(gb, sticks int) bool {
+	if !slices.Contains(memorySizes, gb) {
+		return false
+	}
+	switch sticks {
+	case 1, 2, 4:
+		return gb%sticks == 0 && gb/sticks >= 4
+	}
+	return false
+}
+
+// recommendedSticks is the layout suggested for a memory size: two sticks
+// (dual channel) unless that makes them smaller than 8 GB.
+func recommendedSticks(gb int) int {
+	if gb < 16 {
+		return 1
+	}
+	return 2
+}
+
+// Drive capacities, in GB (1 TB = 1000).
+const (
+	minDriveGB = 100
+	maxDriveGB = 30_000
+)
 
 // Build tiers.
 const (
@@ -39,15 +116,13 @@ const (
 
 // Priorities the visitor may name.
 const (
-	PriorityQuiet     = "quiet"
-	PriorityUpgrade   = "upgrade"
-	PriorityPowerCuts = "power_cuts"
-	PrioritySmall     = "small"
-	PriorityRGB       = "rgb"
-	PriorityWifi      = "wifi"
+	PriorityUpgrade = "upgrade"
+	PrioritySmall   = "small"
+	PriorityRGB     = "rgb"
+	PriorityWifi    = "wifi"
 )
 
-var priorityOrder = []string{PriorityQuiet, PriorityUpgrade, PriorityPowerCuts, PrioritySmall, PriorityRGB, PriorityWifi}
+var priorityOrder = []string{PriorityUpgrade, PrioritySmall, PriorityRGB, PriorityWifi}
 
 // brandAliases maps a written brand, lower-cased, to its id.
 var brandAliases = map[string]string{
@@ -115,6 +190,7 @@ var defaultQueries = map[builder.Category]string{
 	builder.Motherboard: "مادربرد",
 	builder.Memory:      "رم کامپیوتر",
 	builder.Storage:     "اس اس دی",
+	SlotHDD:             "هارد دیسک اینترنال",
 	builder.Power:       "پاور کامپیوتر",
 	builder.Case:        "کیس کامپیوتر",
 	builder.Cooler:      "خنک کننده پردازنده",
@@ -142,13 +218,30 @@ func (n Needs) Normalize() (Needs, error) {
 		CPUBrand:      normBrand(n.CPUBrand, cpuBrands),
 		Priorities:    normPriorities(n.Priorities),
 		Note:          truncateRunes(strings.TrimSpace(n.Note), maxNoteRunes),
+		BoardBrand:    normGroupBrand(groupBoard, n.BoardBrand),
+		MemoryBrand:   normGroupBrand(groupMemory, n.MemoryBrand),
+		SSDBrand:      normGroupBrand(groupSSD, n.SSDBrand),
+		Storage:       StorageSSD,
 	}
 	if n.NeedsGraphics {
 		out.GPUBrand = normBrand(n.GPUBrand, gpuBrands)
 	}
+	if validMemory(n.MemoryGB, n.MemorySticks) {
+		out.MemoryGB, out.MemorySticks = n.MemoryGB, n.MemorySticks
+	}
+	if n.SSDGB >= minDriveGB && n.SSDGB <= maxDriveGB {
+		out.SSDGB = n.SSDGB
+	}
+	if strings.TrimSpace(n.Storage) == StorageSplit {
+		out.Storage = StorageSplit
+		out.HDDBrand = normGroupBrand(groupHDD, n.HDDBrand)
+		if n.HDDGB >= minDriveGB && n.HDDGB <= maxDriveGB {
+			out.HDDGB = n.HDDGB
+		}
+	}
 	var total float64
-	for _, c := range builder.Categories {
-		if c == builder.Graphics && !n.NeedsGraphics {
+	for _, c := range slotOrder {
+		if c == builder.Graphics && !n.NeedsGraphics || c == SlotHDD && out.Storage != StorageSplit {
 			continue
 		}
 		part := n.Parts[c]
@@ -159,6 +252,9 @@ func (n Needs) Normalize() (Needs, error) {
 		}
 		if math.IsNaN(part.Share) || part.Share < 1e-6 || part.Share > 1 {
 			part.Share = defaultShares[c]
+			if out.Storage == StorageSplit && categoryOf(c) == builder.Storage {
+				part.Share = defaultShares[builder.Storage] / 2
+			}
 		}
 		total += part.Share
 		out.Parts[c] = part
