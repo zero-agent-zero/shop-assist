@@ -68,9 +68,9 @@ var (
 const MaxAICalls = 12
 
 // Per-call limits inside the request's own limit, so one stalled call cannot
-// use the whole request.
+// use the whole request. The relay's slow but working picks take 13-18 s.
 const (
-	pickTimeout = 20 * time.Second
+	pickTimeout = 35 * time.Second
 	readTimeout = 12 * time.Second
 )
 

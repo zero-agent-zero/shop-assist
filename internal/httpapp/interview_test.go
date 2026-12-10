@@ -136,3 +136,11 @@ func TestChatEndpointGone(t *testing.T) {
 		t.Fatalf("chat: %d", w.Code)
 	}
 }
+
+// A suggest has room for a 35 s pick plus the parallel spec reads, and the
+// response can still be written after the limit.
+func TestSuggestLimitsFitASlowPick(t *testing.T) {
+	if suggestTimeout < 60*time.Second || suggestWrite <= suggestTimeout {
+		t.Fatalf("suggestTimeout %v, suggestWrite %v", suggestTimeout, suggestWrite)
+	}
+}

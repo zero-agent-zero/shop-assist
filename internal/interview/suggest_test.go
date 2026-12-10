@@ -862,3 +862,11 @@ func TestParallelReads(t *testing.T) {
 		t.Fatalf("took %v, %d reads, %+v", took, r.reader.count(), res.Failures)
 	}
 }
+
+// The relay's slow but working picks take 13-18 s (dev logs, 2026-12-10), so
+// the pick limit leaves headroom above that.
+func TestPickTimeoutCoversSlowRelay(t *testing.T) {
+	if pickTimeout < 35*time.Second {
+		t.Fatalf("pickTimeout %v", pickTimeout)
+	}
+}
