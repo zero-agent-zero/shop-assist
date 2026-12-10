@@ -356,3 +356,122 @@ test.describe('AI spec reading', () => {
     await expect(page.getByTestId('part-specs')).toHaveCount(0)
   })
 })
+
+test.describe('several drives and a RAM count', () => {
+  const toman = (amount: number) => en.common.toman.replace('{{amount}}', new Intl.NumberFormat('en-US').format(amount))
+  const rail = (page: Page) => page.locator('.rail-step')
+  const total = (page: Page) => page.locator('.builder-side .summary-total .money')
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('shop-assist:locale', 'en')
+      // Keep what the page copies, without needing clipboard permissions.
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { (window as unknown as { copied: string }).copied = text } } })
+    })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+  })
+
+  async function addDrive(page: Page, model: string, price: string) {
+    const rows = page.getByTestId('drive-row')
+    const before = await rows.count()
+    if (before > 0) await page.getByTestId('drive-add').click()
+    await page.locator('.part-option', { hasText: model }).click()
+    await page.locator(before === 0 ? '#storage-price' : `#storage-${before}-price`).fill(price)
+    await expect(rows).toHaveCount(before + 1)
+  }
+
+  test('two drives and RAM × 2 survive save, profile and share', async ({ page, browser }) => {
+    await page.goto('/builder?start=1')
+    await rail(page).nth(4).click()
+    await page.locator('.part-option', { hasText: 'VENGEANCE LPX' }).click()
+    await page.locator('#memory-price').fill('2000000')
+    await expect(page.getByTestId('memory-count')).toHaveText('1')
+    await expect(page.getByTestId('memory-count-minus')).toBeDisabled()
+    await page.getByTestId('memory-count-plus').click()
+    await expect(page.getByTestId('memory-count')).toHaveText('2')
+    await expect(page.getByTestId('memory-line-total')).toContainText(toman(4_000_000))
+
+    await rail(page).nth(5).click()
+    await addDrive(page, 'SN850X', '5000000')
+    await addDrive(page, '990 PRO', '3000000')
+    const rows = page.getByTestId('drive-row')
+    await expect(rows.nth(0)).toContainText('SN850X')
+    await expect(rows.nth(1)).toContainText('990 PRO')
+    await expect(total(page)).toHaveText(toman(12_000_000))
+
+    await page.locator('.rail-step.is-review').click()
+    const review = page.locator('.review-list')
+    await expect(review).toContainText('SN850X')
+    await expect(review).toContainText('990 PRO')
+    await expect(review).toContainText(en.summary.times.replace('{{n}}', '2'))
+    await page.getByRole('button', { name: en.summary.copyList }).click()
+    const copied = await page.evaluate(() => (window as unknown as { copied: string }).copied)
+    expect(copied).toContain('SN850X')
+    expect(copied).toContain('990 PRO')
+    expect(copied).toContain('× 2')
+    expect(copied).toContain(toman(12_000_000))
+
+    await page.getByLabel(en.summary.name).fill('Two drives')
+    await page.getByRole('button', { name: en.summary.signInToSave }).first().click()
+    await signIn(page, randomPhone('0915'), en)
+    await expect(page.getByText(en.summary.saved)).toBeVisible()
+
+    await page.getByRole('link', { name: en.nav.builds }).click()
+    await page.getByRole('link', { name: 'Two drives' }).click()
+    await expect(page).toHaveURL(/\/builder\?id=[0-9a-f]{32}$/)
+    await expect(total(page)).toHaveText(toman(12_000_000))
+    await rail(page).nth(5).click()
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText('SN850X')
+    await expect(rows.nth(1)).toContainText('990 PRO')
+    await rail(page).nth(4).click()
+    await expect(page.getByTestId('memory-count')).toHaveText('2')
+
+    await page.locator('.rail-step.is-review').click()
+    await page.getByRole('button', { name: en.summary.shareCreate }).click()
+    const link = await page.locator('.share-row input').inputValue()
+    const fresh = await browser.newContext()
+    const visitor = await fresh.newPage()
+    await visitor.addInitScript(() => localStorage.setItem('shop-assist:locale', 'en'))
+    await visitor.goto(link)
+    await expect(visitor.getByRole('heading', { name: 'Two drives' })).toBeVisible()
+    await expect(visitor.locator('.review-list')).toContainText('SN850X')
+    await expect(visitor.locator('.review-list')).toContainText('990 PRO')
+    await expect(visitor.locator('.review-list')).toContainText(en.summary.times.replace('{{n}}', '2'))
+    await expect(visitor.locator('.summary-total .money')).toHaveText(toman(12_000_000))
+    await fresh.close()
+  })
+
+  test('removing drive 1 moves drive 2 up', async ({ page }) => {
+    await page.goto('/builder?start=1')
+    await rail(page).nth(5).click()
+    await addDrive(page, 'SN850X', '5000000')
+    await addDrive(page, '990 PRO', '3000000')
+    await addDrive(page, 'P3 Plus', '1000000')
+    await expect(total(page)).toHaveText(toman(9_000_000))
+    await page.getByTestId('drive-remove').first().click()
+    const rows = page.getByTestId('drive-row')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.nth(0)).toContainText('990 PRO')
+    await expect(rows.nth(1)).toContainText('P3 Plus')
+    await expect(total(page)).toHaveText(toman(4_000_000))
+    await expect(page.getByTestId('drive-add')).toBeVisible()
+  })
+
+  test('an old v3 draft opens with its drive and RAM count 1', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (localStorage.getItem('shop-assist:draft:v4')) return
+      localStorage.setItem('shop-assist:draft:v3', JSON.stringify({ name: 'Old draft', budget: '', parts: {
+        storage: { source: 'wd-black-sn850x', name: '', specs: {}, price: '5000000' },
+        memory: { source: 'corsair-cmk16gx4m2b3200c16', name: '', specs: {}, price: '2000000' },
+      } }))
+    })
+    await page.goto('/builder')
+    await rail(page).nth(5).click()
+    await expect(page.getByTestId('drive-row')).toHaveCount(1)
+    await expect(page.getByTestId('drive-row')).toContainText('SN850X')
+    await rail(page).nth(4).click()
+    await expect(page.getByTestId('memory-count')).toHaveText('1')
+    await expect(total(page)).toHaveText(toman(7_000_000))
+  })
+})

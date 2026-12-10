@@ -337,7 +337,14 @@
       "mismatch": "This doesn't look like {{category}} — check the product.",
       "manual": "Enter the specs below so we can check this part.",
       "waitToSave": "Reading specs…"
-    }
+    },
+    "count": "Count",
+    "countDown": "One fewer",
+    "countUp": "One more",
+    "lineTotal": "Line total: {{amount}}",
+    "drive": "Drive {{n}}",
+    "addDrive": "Add another drive",
+    "removeDrive": "Remove drive {{n}}"
   },
   "summary": {
     "title": "Your build",
@@ -386,7 +393,8 @@
     "oldestUpdate": "Oldest Digikala price: {{date}}",
     "partCount_one": "{{count}} part",
     "partCount_other": "{{count}} parts",
-    "priceSplit": "Prices by source"
+    "priceSplit": "Prices by source",
+    "times": "× {{n}}"
   },
   "signin": {
     "title": "Sign in with your mobile",

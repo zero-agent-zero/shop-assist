@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
-import { categories, requiredCategories, ruleCategories, type Category, type Part, type Review } from '../../lib/api'
-import { resolvedParts, type Draft, type Slot } from '../../lib/draft'
+import { categories, requiredCategories, ruleCategories, type Part, type Review } from '../../lib/api'
+import { driveSlots, resolvedParts, slotId, type Draft, type Slot } from '../../lib/draft'
 import { SignInForm } from '../SignIn'
 import { AmountField } from './fields'
 import type { DigikalaActions } from './PartStep'
@@ -30,7 +30,7 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
   error: string
   onName: (name: string) => void
   onPrice: (slot: Slot, price: string) => void
-  onEdit: (category: Category) => void
+  onEdit: (slot: Slot) => void
   onSave: () => void
   onSignedIn: () => Promise<void>
   onCancelSignIn: () => void
@@ -44,15 +44,17 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
   const [updating, setUpdating] = useState<Slot | 'all' | null>(null)
   const [priceMessage, setPriceMessage] = useState('')
   const signInBox = useRef<HTMLDivElement>(null)
-  const resolved = new Map(resolvedParts(draft, catalog).map(part => [part.category, part]))
+  const resolvedList = resolvedParts(draft, catalog)
+  const filled = new Set(resolvedList.map(part => part.category))
+  const driveCount = resolvedList.filter(part => part.category === 'storage').length
   const shareUrl = share.token ? `${location.origin}/share/${share.token}` : ''
   const conflicts = review?.checks.filter(check => check.status === 'mismatch') ?? []
-  const missing = requiredCategories.filter(category => !resolved.has(category))
-  const digikalaParts = categories.filter(category => resolved.has(category) && signedQuote(category))
+  const missing = requiredCategories.filter(category => !filled.has(category))
+  const digikalaParts = resolvedList.map(part => part.slot).filter(slot => signedQuote(slot))
   const hasPrices = review ? review.prices.digikalaCount + review.prices.manualCount + review.missingPrices > 0 : false
 
-  function signedQuote(category: Category) {
-    const part = draft.parts[category]
+  function signedQuote(slot: Slot) {
+    const part = draft.parts[slot]
     return part?.priceSource === 'digikala' ? part.digikala : undefined
   }
 
@@ -124,45 +126,62 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
     </div>}
 
     <ul className="review-list card">
-      {categories.map(category => {
-        const part = resolved.get(category)
-        const signed = signedQuote(category)
-        const priceUpdatedAt = draft.parts[category]?.priceUpdatedAt
-        return <li key={category} className={part ? 'is-filled' : 'is-missing'}>
+      {categories.flatMap(category => {
+        const rows = resolvedList.filter(part => part.category === category)
+        if (rows.length === 0) return [<li key={category} className="is-missing">
           <div className="review-part">
             <span className="review-category">{t(`categories.${category}.name`)}</span>
-            {part ? <bdi className="review-name">{part.label}</bdi> : <span className="review-name muted">{t('builder.notChosen')}</span>}
+            <span className="review-name muted">{t('builder.notChosen')}</span>
           </div>
-          {part && <div className="review-price">
-            {signed ? <div className="review-dk">
-              <span className="review-dk-price">
-                {signed.quote.priceTomans !== null
-                  ? <strong className="money small">{formatToman(signed.quote.priceTomans)}</strong>
-                  : <span className="muted">{t('builder.price.unavailable')}</span>}
-                <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
-                {!signed.quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
-              </span>
-              <span className="field-hint">{signed.quote.priceTomans !== null
-                ? t('builder.price.fetchedAt', { date: formatDate(signed.quote.fetchedAt) })
-                : t('builder.price.checkedAt', { date: formatDate(signed.quote.checkedAt) })}</span>
-              {digikala.enabled && <button type="button" className="text-button" data-testid="digikala-update" disabled={updating !== null}
-                onClick={() => updatePrices([category], category)}>
-                {updating === category ? t('builder.price.updating') : t('builder.price.update')}
-                <span className="visually-hidden"> — {t(`categories.${category}.name`)}</span>
-              </button>}
-              {!digikala.enabled && <button type="button" className="text-button" onClick={() => digikala.onManual(category)}>
-                {t('builder.price.useManual')}<span className="visually-hidden"> — {t(`categories.${category}.name`)}</span>
-              </button>}
-            </div>
-              : <AmountField id={'review-price-' + category} hideLabel label={`${t('builder.price.label')} — ${t(`categories.${category}.name`)}`} value={draft.parts[category]?.price ?? ''}
-                placeholder={t('builder.price.label')} onChange={value => onPrice(category, value)}
-                note={priceUpdatedAt ? t('builder.price.updated', { date: formatDate(priceUpdatedAt) }) : undefined} />}
-          </div>}
           <button type="button" className="text-button" onClick={() => onEdit(category)}
-            aria-label={(part ? t('builder.change') : t('builder.choose')) + ' — ' + t(`categories.${category}.name`)}>
-            {part ? t('builder.change') : t('builder.choose')}
-          </button>
-        </li>
+            aria-label={t('builder.choose') + ' — ' + t(`categories.${category}.name`)}>{t('builder.choose')}</button>
+        </li>]
+        return rows.map(part => {
+          const slot = part.slot
+          const signed = signedQuote(slot)
+          const priceUpdatedAt = draft.parts[slot]?.priceUpdatedAt
+          const name = category === 'storage' && driveCount > 1
+            ? `${t(`categories.${category}.name`)} (${t('builder.drive', { n: driveSlots.indexOf(slot) + 1 })})`
+            : t(`categories.${category}.name`)
+          return <li key={slot} className="is-filled">
+            <div className="review-part">
+              <span className="review-category">{name}</span>
+              <span><bdi className="review-name">{part.label}</bdi>
+                {part.quantity > 1 && <> <span className="times">{t('summary.times', { n: part.quantity })}</span></>}</span>
+              {part.quantity > 1 && typeof part.lineTotal === 'number' && !Number.isNaN(part.lineTotal) &&
+                <span className="field-hint">{t('builder.lineTotal', { amount: formatToman(part.lineTotal) })}</span>}
+            </div>
+            <div className="review-price">
+              {signed ? <div className="review-dk">
+                <span className="review-dk-price">
+                  {signed.quote.priceTomans !== null
+                    ? <strong className="money small">{formatToman(signed.quote.priceTomans)}</strong>
+                    : <span className="muted">{t('builder.price.unavailable')}</span>}
+                  <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
+                  {!signed.quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+                </span>
+                <span className="field-hint">{signed.quote.priceTomans !== null
+                  ? t('builder.price.fetchedAt', { date: formatDate(signed.quote.fetchedAt) })
+                  : t('builder.price.checkedAt', { date: formatDate(signed.quote.checkedAt) })}</span>
+                {digikala.enabled && <button type="button" className="text-button" data-testid="digikala-update" disabled={updating !== null}
+                  onClick={() => updatePrices([slot], slot)}>
+                  {updating === slot ? t('builder.price.updating') : t('builder.price.update')}
+                  <span className="visually-hidden"> — {name}</span>
+                </button>}
+                {!digikala.enabled && <button type="button" className="text-button" onClick={() => digikala.onManual(slot)}>
+                  {t('builder.price.useManual')}<span className="visually-hidden"> — {name}</span>
+                </button>}
+              </div>
+                : <AmountField id={'review-price-' + slotId(slot)} hideLabel label={`${t('builder.price.label')} — ${name}`} value={draft.parts[slot]?.price ?? ''}
+                  placeholder={t('builder.price.label')} onChange={value => onPrice(slot, value)}
+                  note={priceUpdatedAt ? t('builder.price.updated', { date: formatDate(priceUpdatedAt) }) : undefined} />}
+            </div>
+            <button type="button" className="text-button" onClick={() => onEdit(slot)}
+              aria-label={t('builder.change') + ' — ' + name}>
+              {t('builder.change')}
+            </button>
+          </li>
+        })
       })}
     </ul>
 

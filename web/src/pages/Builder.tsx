@@ -7,11 +7,12 @@ import {
   type Account, type Category, type Part, type Preset, type Review, type SignedQuote, type Specs, type Suggestion, type SuggestResult,
 } from '../lib/api'
 import {
-  amountValue, categoryOf, driveSlots, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, readDraft, rememberDraft, slotOrder,
+  amountValue, categoryOf, driveSlots, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, nextDriveSlot, readDraft, rememberDraft, slotOrder,
   fromDigikalaProduct, fromSuggestion, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withoutSlot, withSpecNote, withSpecRead,
   type Draft, type DraftPart, type Slot,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
+import { DriveList } from './builder/DriveList'
 import { PartStep, type AiActions, type DigikalaActions } from './builder/PartStep'
 import { ReviewStep } from './builder/ReviewStep'
 import { Interview } from './builder/Interview'
@@ -73,7 +74,10 @@ export function Builder() {
   const dirty = Boolean(buildId) && snapshot !== JSON.stringify(draft)
   const category = categories[step] as Category | undefined
   /** The drive the storage step edits; drive 1 unless another was opened. */
-  const [activeDrive] = useState<Slot>('storage')
+  const [openDrive, setActiveDrive] = useState<Slot>('storage')
+  // Drives fill from the first slot, so an opened drive past the first empty one (after a clear or a load) falls back to drive 1.
+  const firstEmptyDrive = driveSlots.findIndex(item => !draft.parts[item])
+  const activeDrive = firstEmptyDrive < 0 || driveSlots.indexOf(openDrive) <= firstEmptyDrive ? openDrive : 'storage'
   const slot: Slot | undefined = category === 'storage' ? activeDrive : category
 
   // Load the catalog, account and (when editing) the saved build together.
@@ -252,15 +256,37 @@ export function Builder() {
 
   /** Removes a part; removing a drive moves the later drives up, so their reads (keyed by slot) stop too. */
   function removePart(target: Slot) {
-    const shifted = categoryOf(target) === 'storage' ? driveSlots.slice(driveSlots.indexOf(target)) : [target]
+    const isDrive = categoryOf(target) === 'storage'
+    const shifted = isDrive ? driveSlots.slice(driveSlots.indexOf(target)) : [target]
     shifted.forEach(stopRead)
     edit(current => withoutSlot(current, target))
+    if (isDrive) {
+      // The open drive moved up with the others; removing the open drive opens the one now in its place, or drive 1.
+      const removed = driveSlots.indexOf(target)
+      const open = driveSlots.indexOf(activeDrive)
+      const remaining = driveSlots.filter(item => draft.parts[item]).length - 1
+      const next = open > removed ? open - 1 : open === removed ? Math.min(removed, Math.max(remaining - 1, 0)) : open
+      setActiveDrive(driveSlots[next])
+    }
+  }
+
+  /** A new memory part keeps the build's count. */
+  function keepCount(target: Slot, part: DraftPart): DraftPart {
+    const quantity = categoryOf(target) === 'memory' ? draft.parts[target]?.quantity : undefined
+    return quantity ? { ...part, quantity } : part
+  }
+
+  function setQuantity(target: Slot, quantity: number) {
+    const current = draft.parts[target]
+    if (!current) return
+    const { quantity: _old, ...rest } = current
+    setPart(target, quantity > 1 ? { ...rest, quantity } : rest)
   }
 
   function choose(target: Slot, part: Part) {
     if (draft.parts[target]?.source === part.id) return
     stopRead(target)
-    setPart(target, { source: part.id, name: '', specs: {}, price: '' })
+    setPart(target, keepCount(target, { source: part.id, name: '', specs: {}, price: '' }))
   }
 
   function addCustom(target: Slot, name: string, specs: Specs) {
@@ -274,14 +300,14 @@ export function Builder() {
     // A new name is a different part: the price starts over, but specs the AI read keep their marks while unchanged.
     stopRead(target)
     const edited = custom ? withEditedSpecs(custom, specs) : undefined
-    setPart(target, { source: 'custom', name, specs, price: '', ...(edited?.aiFields ? { aiFields: edited.aiFields } : {}) })
+    setPart(target, keepCount(target, { source: 'custom', name, specs, price: '', ...(edited?.aiFields ? { aiFields: edited.aiFields } : {}) }))
   }
 
   /** Uses a Digikala product as a custom part and, when AI reading is on, reads its specs for the user to check. */
   function findOnDigikala(target: Slot, signed: SignedQuote) {
     stopRead(target)
     const needsSpecs = categoryFields[categoryOf(target)].length > 0
-    setPart(target, fromDigikalaProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual'))
+    setPart(target, keepCount(target, fromDigikalaProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual')))
     if (!aiSpecs || !needsSpecs) return
     const controller = new AbortController()
     // A result applies while this is still the category's read: everything that replaces the part aborts it first.
@@ -366,6 +392,12 @@ export function Builder() {
     enabled: digikalaEnabled, reading: reading.includes(target), onFind: signed => findOnDigikala(target, signed),
   })
   const digikala: DigikalaActions = { enabled: digikalaEnabled, onPick: pickDigikala, onManual: switchToManual, onUpdate: updateDigikala }
+
+  /** Opens the step for a slot; a drive opens on the storage step as the drive being edited. */
+  function editSlot(target: Slot) {
+    if (categoryOf(target) === 'storage') setActiveDrive(target)
+    goTo(categories.indexOf(categoryOf(target)))
+  }
 
   function startEmpty() {
     setStarted(true)
@@ -494,9 +526,14 @@ export function Builder() {
 
   async function copyList() {
     const lines = [t('summary.listHeader', { name: draft.name.trim() || t('summary.unnamed') }), '']
-    for (const part of resolvedParts(draft, catalog ?? [])) {
-      const price = typeof part.price === 'number' && !Number.isNaN(part.price) ? ' — ' + formatToman(part.price) : ''
-      lines.push(`${t(`categories.${part.category}.name`)}: ${part.label}${price}`)
+    const resolved = resolvedParts(draft, catalog ?? [])
+    const driveCount = resolved.filter(part => part.category === 'storage').length
+    for (const part of resolved) {
+      const price = typeof part.lineTotal === 'number' && !Number.isNaN(part.lineTotal) ? ' — ' + formatToman(part.lineTotal) : ''
+      const times = part.quantity > 1 ? ' ' + t('summary.times', { n: part.quantity }) : ''
+      const name = t(`categories.${part.category}.name`)
+      const heading = part.category === 'storage' && driveCount > 1 ? `${name} (${t('builder.drive', { n: driveSlots.indexOf(part.slot) + 1 })})` : name
+      lines.push(`${heading}: ${part.label}${times}${price}`)
     }
     lines.push('', `${t('summary.total')}: ${formatToman(review?.totalTomans ?? 0)}`)
     try {
@@ -603,7 +640,8 @@ export function Builder() {
       <nav className="step-rail" ref={rail} aria-label={t('builder.stepsLabel')}>
         <ol>
           {categories.map((item, index) => {
-            const part = parts.find(entry => entry.category === item)
+            const railLabel = parts.filter(entry => entry.category === item)
+              .map(entry => entry.label + (entry.quantity > 1 ? ' ' + t('summary.times', { n: entry.quantity }) : '')).join(' + ')
             const state = conflicts.includes(item) ? 'conflict' : installed[item] ? 'done' : 'empty'
             return <li key={item}>
               <button type="button" className={'rail-step is-' + state} aria-current={step === index ? 'step' : undefined} onClick={() => goTo(index)}>
@@ -612,7 +650,7 @@ export function Builder() {
                 </span>
                 <span className="rail-text">
                   <span className="rail-name">{t(`categories.${item}.name`)}</span>
-                  <bdi className="rail-part">{part?.label ?? ''}</bdi>
+                  <bdi className="rail-part">{railLabel}</bdi>
                 </span>
                 {state !== 'empty' && <span className="visually-hidden">{t(`builder.railState.${state}`)}</span>}
               </button>
@@ -634,12 +672,16 @@ export function Builder() {
             nextLabel={primaryLabel} digikala={digikala} ai={ai(slot)}
             onChoose={part => choose(slot, part)} onCustom={(name, specs) => addCustom(slot, name, specs)}
             onRemove={() => removePart(slot)} onPrice={price => setPrice(slot, price)}
-            onBack={() => goTo(step - 1)} onNext={() => goTo(step + 1)} />
+            onQuantity={category === 'memory' ? quantity => setQuantity(slot, quantity) : undefined}
+            onBack={() => goTo(step - 1)} onNext={() => goTo(step + 1)}>
+            {category === 'storage' && <DriveList draft={draft} catalog={catalog} active={activeDrive} onSelect={setActiveDrive} onRemove={removePart}
+              onAdd={() => { const next = nextDriveSlot(draft); if (next) setActiveDrive(next) }} />}
+          </PartStep>
           : <ReviewStep draft={draft} catalog={catalog} review={review} digikala={digikala} stepLabel={stepLabel} nameInput={nameInput}
             signedIn={Boolean(account)} signInOpen={signInOpen} saving={saving} reading={reading.length > 0} savedId={buildId} dirty={dirty}
             share={{ token: shareToken, busy: shareBusy }} notice={saveNotice} error={saveError}
             onName={name => edit(current => ({ ...current, name }))} onPrice={setPrice}
-            onEdit={target => goTo(categories.indexOf(target))} onSave={() => save()}
+            onEdit={editSlot} onSave={() => save()}
             onSignedIn={signedInToSave} onCancelSignIn={() => setSignInOpen(false)}
             onShare={() => toggleShare(true)} onUnshare={() => toggleShare(false)} onCopyList={copyList}
             onBack={() => goTo(reviewIndex - 1)} />}

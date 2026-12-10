@@ -3,7 +3,7 @@ import { SpecChips, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
 import { categoryFields, requiredCategories, type Category, type Part, type SignedQuote, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
-import { slotId, type DraftPart, type Slot } from '../../lib/draft'
+import { amountValue, maxMemoryCount, slotId, unitsOf, type DraftPart, type Slot } from '../../lib/draft'
 import { DigikalaPicker, ProductImage } from './DigikalaPicker'
 import { AmountField } from './fields'
 
@@ -150,13 +150,36 @@ function DigikalaCard({ signed, cardRef, actions }: {
   </div>
 }
 
-function PricePanel({ slot, label, selected, digikala, onPrice, onRemove }: {
+/** How many of the chosen memory part, 1–4, with the line total beside it. Prices stay per unit. */
+function MemoryCount({ selected, onQuantity }: { selected: DraftPart; onQuantity: (quantity: number) => void }) {
+  const { t, formatNumber, formatToman } = useI18n()
+  const count = unitsOf(selected)
+  const unit = selected.priceSource === 'digikala' && selected.digikala ? selected.digikala.quote.priceTomans : amountValue(selected.price)
+  const id = useId()
+  return <div className="count-control">
+    <span className="field-label" id={id}>{t('builder.count')}</span>
+    <span className="count-stepper" role="group" aria-labelledby={id}>
+      <button type="button" className="button secondary icon-button small" data-testid="memory-count-minus" aria-label={t('builder.countDown')}
+        disabled={count <= 1} onClick={() => onQuantity(count - 1)}>−</button>
+      <output data-testid="memory-count" aria-live="polite">{formatNumber(count)}</output>
+      <button type="button" className="button secondary icon-button small" data-testid="memory-count-plus" aria-label={t('builder.countUp')}
+        disabled={count >= maxMemoryCount} onClick={() => onQuantity(count + 1)}>+</button>
+    </span>
+    {typeof unit === 'number' && !Number.isNaN(unit) && <span className="field-hint" data-testid="memory-line-total">
+      {t('builder.lineTotal', { amount: formatToman(unit * count) })}
+    </span>}
+  </div>
+}
+
+function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuantity }: {
   slot: Slot
   label: string
   selected: DraftPart
   digikala: DigikalaActions
   onPrice: (price: string) => void
   onRemove: () => void
+  /** Memory only: changes the count. */
+  onQuantity?: (quantity: number) => void
 }) {
   const { t, formatDate } = useI18n()
   const base = useId()
@@ -237,11 +260,12 @@ function PricePanel({ slot, label, selected, digikala, onPrice, onRemove }: {
     <p className={message ? 'field-error' : 'visually-hidden'} role="status">{message}</p>
 
     {pickerOpen && <DigikalaPicker open initialQuery={label} onPick={pick} onClose={() => setPickerOpen(false)} />}
+    {onQuantity && <MemoryCount selected={selected} onQuantity={onQuantity} />}
     <button type="button" className="text-button danger" onClick={onRemove}><Icon name="trash" size="sm" />{t('builder.remove')}</button>
   </div>
 }
 
-export function PartStep({ category, slot = category, parts, selected, suggestions, stepLabel, nextLabel, digikala, ai, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
+export function PartStep({ category, slot = category, parts, selected, suggestions, stepLabel, nextLabel, digikala, ai, onChoose, onCustom, onRemove, onPrice, onQuantity, onBack, onNext, isFirst, children }: {
   category: Category
   /** The slot this step edits; a drive slot on the storage step. Defaults to the category. */
   slot?: Slot
@@ -256,9 +280,13 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
   onCustom: (name: string, specs: Specs) => void
   onRemove: () => void
   onPrice: (price: string) => void
+  /** Memory only: changes how many of the part the build holds. */
+  onQuantity?: (quantity: number) => void
   onBack: () => void
   onNext: () => void
   isFirst: boolean
+  /** Shown above the options, such as the storage step's drive list. */
+  children?: ReactNode
 }) {
   const { t, tp } = useI18n()
   const [query, setQuery] = useState('')
@@ -290,6 +318,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
       <h2 id="step-title">{t(`categories.${category}.prompt`)}</h2>
       <p className="step-hint">{t(`categories.${category}.hint`)}</p>
     </header>
+    {children}
 
     <div className="step-toolbar">
       {parts.length > 4 && <div className="field search-field">
@@ -326,7 +355,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
               {t('common.manufacturerSpec')}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
             </a>
             {isSelected && selected && <PricePanel slot={slot} label={`${part.manufacturer} ${part.model}`} selected={selected}
-              digikala={digikala} onPrice={onPrice} onRemove={onRemove} />}
+              digikala={digikala} onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />}
           </div>
         </li>
       })}
@@ -348,7 +377,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
         category={category} current={selected} reading={ai.reading} onSave={onCustom} />}
       {selected?.source === 'custom' && <div className="part-card is-selected">
         <PartSpecs category={category} selected={selected} reading={ai.reading} />
-        <PricePanel slot={slot} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} />
+        <PricePanel slot={slot} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
       </div>}
     </div>
 

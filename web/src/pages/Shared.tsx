@@ -32,8 +32,11 @@ export function Shared({ token }: { token: string }) {
   </section>
 
   const installed: Partial<Record<Category, string>> = {}
-  build.selections.forEach(selection => { installed[selection.category] = selection.catalogId ?? selection.customName ?? '' })
-  const byCategory = new Map(build.selections.map(selection => [selection.category, selection]))
+  build.selections.forEach(selection => {
+    const key = selection.catalogId ?? selection.customName ?? ''
+    installed[selection.category] = installed[selection.category] ? installed[selection.category] + ' + ' + key : key
+  })
+  const driveCount = build.selections.filter(selection => selection.category === 'storage').length
 
   function useThis() {
     // Digikala parts keep their signed quotes; a manual price starts fresh for the new owner.
@@ -53,7 +56,7 @@ export function Shared({ token }: { token: string }) {
     </div>
     <div className="shared-grid">
       <div className="shared-side">
-        <div className="case-frame"><CaseVisual installed={installed} label={t('builder.caseLabel', { count: build.selections.length, total: categories.length })} /></div>
+        <div className="case-frame"><CaseVisual installed={installed} label={t('builder.caseLabel', { count: Object.keys(installed).length, total: categories.length })} /></div>
         <div className="summary card">
           <div className="summary-total">
             <span className="summary-label">{t('summary.total')}</span>
@@ -68,33 +71,41 @@ export function Shared({ token }: { token: string }) {
         </div>
       </div>
       <ul className="review-list card compact">
-        {categories.map(category => {
-          const selection = byCategory.get(category)
-          const part = catalog.find(item => item.id === selection?.catalogId)
-          const quote = selection?.priceSource === 'digikala' ? selection.digikala : undefined
-          const price = quote ? quote.priceTomans : selection?.priceTomans
-          return <li key={category} className={selection ? 'is-filled' : 'is-missing'}>
-            <div className="review-part">
-              <span className="review-category">{t(`categories.${category}.name`)}</span>
-              <bdi className="review-name">{part ? `${part.manufacturer} ${part.model}` : selection?.customName ?? '—'}</bdi>
-              {selection && <SpecChips category={category} specs={part?.specs ?? selection.specs} aiFields={selection.catalogId ? undefined : selection.aiFields} />}
-              {quote && <a className="dk-link" href={quote.url} target="_blank" rel="noopener noreferrer">
-                <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
-              </a>}
-            </div>
-            {selection && <div className="line-price">
-              <span className="money small">{price != null ? formatToman(price) : '—'}</span>
-              {quote
-                ? <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
-                : price != null && <span className="source-tag">{t('share.enteredByOwner')}</span>}
-              {quote && !quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
-              {quote
-                ? <span className="field-hint">{quote.priceTomans !== null
-                  ? t('builder.price.fetchedAt', { date: formatDate(quote.fetchedAt) })
-                  : t('builder.price.checkedAt', { date: formatDate(quote.checkedAt) })}</span>
-                : selection.priceUpdatedAt && <span className="field-hint">{t('builder.price.updated', { date: formatDate(selection.priceUpdatedAt) })}</span>}
-            </div>}
-          </li>
+        {categories.flatMap(category => {
+          const rows = build.selections.filter(selection => selection.category === category)
+          return (rows.length ? rows : [undefined]).map((selection, index) => {
+            const part = catalog.find(item => item.id === selection?.catalogId)
+            const quote = selection?.priceSource === 'digikala' ? selection.digikala : undefined
+            const price = quote ? quote.priceTomans : selection?.priceTomans
+            const quantity = selection?.quantity && selection.quantity > 1 ? selection.quantity : 1
+            const name = category === 'storage' && driveCount > 1
+              ? `${t(`categories.${category}.name`)} (${t('builder.drive', { n: index + 1 })})`
+              : t(`categories.${category}.name`)
+            return <li key={category + index} className={selection ? 'is-filled' : 'is-missing'}>
+              <div className="review-part">
+                <span className="review-category">{name}</span>
+                <span><bdi className="review-name">{part ? `${part.manufacturer} ${part.model}` : selection?.customName ?? '—'}</bdi>
+                  {quantity > 1 && <> <span className="times">{t('summary.times', { n: quantity })}</span></>}</span>
+                {selection && <SpecChips category={category} specs={part?.specs ?? selection.specs} aiFields={selection.catalogId ? undefined : selection.aiFields} />}
+                {quote && <a className="dk-link" href={quote.url} target="_blank" rel="noopener noreferrer">
+                  <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
+                </a>}
+              </div>
+              {selection && <div className="line-price">
+                <span className="money small">{price != null ? formatToman(price) : '—'}</span>
+                {quantity > 1 && price != null && <span className="field-hint">{t('builder.lineTotal', { amount: formatToman(price * quantity) })}</span>}
+                {quote
+                  ? <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
+                  : price != null && <span className="source-tag">{t('share.enteredByOwner')}</span>}
+                {quote && !quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+                {quote
+                  ? <span className="field-hint">{quote.priceTomans !== null
+                    ? t('builder.price.fetchedAt', { date: formatDate(quote.fetchedAt) })
+                    : t('builder.price.checkedAt', { date: formatDate(quote.checkedAt) })}</span>
+                  : selection.priceUpdatedAt && <span className="field-hint">{t('builder.price.updated', { date: formatDate(selection.priceUpdatedAt) })}</span>}
+              </div>}
+            </li>
+          })
         })}
       </ul>
     </div>

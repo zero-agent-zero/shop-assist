@@ -337,7 +337,14 @@
       "mismatch": "به نظر نمی‌رسد این {{category}} باشد — محصول را بررسی کن.",
       "manual": "پایین مشخصات را وارد کن تا این قطعه را بررسی کنیم.",
       "waitToSave": "در حال خواندن مشخصات…"
-    }
+    },
+    "count": "تعداد",
+    "countDown": "یکی کمتر",
+    "countUp": "یکی بیشتر",
+    "lineTotal": "جمع این ردیف: {{amount}}",
+    "drive": "درایو {{n}}",
+    "addDrive": "افزودن درایو دیگر",
+    "removeDrive": "حذف درایو {{n}}"
   },
   "summary": {
     "title": "اسمبل تو",
@@ -386,7 +393,8 @@
     "oldestUpdate": "قدیمی‌ترین قیمت دیجی‌کالا: {{date}}",
     "partCount_one": "{{count}} قطعه",
     "partCount_other": "{{count}} قطعه",
-    "priceSplit": "قیمت‌ها به تفکیک منبع"
+    "priceSplit": "قیمت‌ها به تفکیک منبع",
+    "times": "× {{n}}"
   },
   "signin": {
     "title": "ورود با شمارهٔ موبایل",
