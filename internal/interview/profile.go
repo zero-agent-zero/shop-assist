@@ -107,18 +107,20 @@ func NeedsFrom(a Answers) (Needs, error) {
 		return Needs{}, ErrInvalidAnswers
 	}
 	p := profiles[key]
-	summary := strings.TrimSpace(use + " " + detail)
-	if note := truncateRunes(strings.TrimSpace(a.Note), maxNoteRunes); note != "" {
-		summary += "; note: " + note
+	// Office skips the brands step, so a brand chosen before the use changed is dropped.
+	cpuBrand, gpuBrand := a.CPUBrand, a.GPUBrand
+	if use == "office" {
+		cpuBrand, gpuBrand = "", ""
 	}
 	n := Needs{
 		BudgetTomans:  a.BudgetTomans,
-		Summary:       summary,
+		Summary:       strings.TrimSpace(use + " " + detail),
+		Note:          a.Note,
 		NeedsGraphics: p.graphics,
 		Parts:         map[builder.Category]PartNeed{},
 		Tier:          a.Tier,
-		CPUBrand:      a.CPUBrand,
-		GPUBrand:      a.GPUBrand,
+		CPUBrand:      cpuBrand,
+		GPUBrand:      gpuBrand,
 		Priorities:    a.Priorities,
 	}
 	for _, c := range builder.Categories {

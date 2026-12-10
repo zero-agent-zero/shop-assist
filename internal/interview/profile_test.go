@@ -75,8 +75,8 @@ func TestNeedsFromNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(n.Summary, "needs Premiere") || !strings.Contains(n.Summary, "work video") {
-		t.Fatalf("summary %q", n.Summary)
+	if n.Note != "needs Premiere" || n.Summary != "work video" {
+		t.Fatalf("summary %q note %q", n.Summary, n.Note)
 	}
 	if _, err := NeedsFrom(Answers{Use: "office", BudgetTomans: 80_000_000, Note: strings.Repeat("ن", 400)}); err != nil {
 		t.Fatalf("long note: %v", err)
@@ -96,5 +96,32 @@ func TestNeedsFromKeepsPreferences(t *testing.T) {
 	o, _ := NeedsFrom(Answers{Use: "office", BudgetTomans: 80_000_000, GPUBrand: "nvidia"})
 	if o.GPUBrand != "" {
 		t.Fatal("office kept a GPU brand")
+	}
+}
+
+// The whole note (up to 300 runes) reaches the pick, as its own field.
+func TestNeedsFromKeepsWholeNote(t *testing.T) {
+	note := strings.Repeat("ن", 299) + "Z"
+	n, err := NeedsFrom(Answers{Use: "work", Detail: "video", BudgetTomans: 80_000_000, Note: note + " extra words"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Note != note {
+		t.Fatalf("note has %d runes", len([]rune(n.Note)))
+	}
+	payload := pickPayload(n, nil)
+	if !strings.Contains(payload, note) {
+		t.Fatal("note not in the pick payload")
+	}
+}
+
+// Office skips the brands step, so a brand chosen earlier is dropped.
+func TestNeedsFromOfficeDropsBrands(t *testing.T) {
+	n, err := NeedsFrom(Answers{Use: "office", BudgetTomans: 80_000_000, CPUBrand: "intel", GPUBrand: "nvidia"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.CPUBrand != "" || n.GPUBrand != "" {
+		t.Fatalf("office kept brands: %q %q", n.CPUBrand, n.GPUBrand)
 	}
 }

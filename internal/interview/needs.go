@@ -23,10 +23,11 @@ type Needs struct {
 	Summary       string                        `json:"summary"` // at most 200 runes
 	NeedsGraphics bool                          `json:"needsGraphics"`
 	Parts         map[builder.Category]PartNeed `json:"parts"`
-	Tier          string                        `json:"tier"`       // TierEconomy, TierBalanced or TierPremium
-	CPUBrand      string                        `json:"cpuBrand"`   // "intel", "amd" or ""
-	GPUBrand      string                        `json:"gpuBrand"`   // "nvidia", "amd", "intel" or ""
-	Priorities    []string                      `json:"priorities"` // a subset of priorityOrder
+	Tier          string                        `json:"tier"`           // TierEconomy, TierBalanced or TierPremium
+	CPUBrand      string                        `json:"cpuBrand"`       // "intel", "amd" or ""
+	GPUBrand      string                        `json:"gpuBrand"`       // "nvidia", "amd", "intel" or ""
+	Priorities    []string                      `json:"priorities"`     // a subset of priorityOrder
+	Note          string                        `json:"note,omitempty"` // the visitor's own words, at most 300 runes
 }
 
 // Build tiers.
@@ -140,6 +141,7 @@ func (n Needs) Normalize() (Needs, error) {
 		Tier:          normTier(n.Tier),
 		CPUBrand:      normBrand(n.CPUBrand, cpuBrands),
 		Priorities:    normPriorities(n.Priorities),
+		Note:          truncateRunes(strings.TrimSpace(n.Note), maxNoteRunes),
 	}
 	if n.NeedsGraphics {
 		out.GPUBrand = normBrand(n.GPUBrand, gpuBrands)

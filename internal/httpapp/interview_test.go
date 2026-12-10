@@ -112,7 +112,7 @@ func TestSuggestEndpointAnswers(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 	n := suggester.needs
-	if n.NeedsGraphics || n.BudgetTomans != 40_000_000 || !strings.Contains(n.Summary, "needs Excel") || len(n.Parts) != 7 {
+	if n.NeedsGraphics || n.BudgetTomans != 40_000_000 || n.Note != "needs Excel" || len(n.Parts) != 7 {
 		t.Fatalf("needs %+v", n)
 	}
 }

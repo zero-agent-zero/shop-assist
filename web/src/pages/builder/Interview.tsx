@@ -126,7 +126,9 @@ export function Interview({ catalog, onUse, onCancel }: {
     return {
       ...answers,
       detail: steps.includes('detail') ? answers.detail : '',
-      gpuBrand: graphics ? answers.gpuBrand : '',
+      // A brand chosen before switching to a use without the brands step is not shown, so it is not sent.
+      cpuBrand: steps.includes('brands') ? answers.cpuBrand : '',
+      gpuBrand: steps.includes('brands') && graphics ? answers.gpuBrand : '',
       priorities: priorityIds.filter(id => answers.priorities.includes(id)),
       note: answers.note.trim(),
     }

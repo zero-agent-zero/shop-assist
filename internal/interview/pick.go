@@ -23,7 +23,7 @@ const (
 
 const pickPrompt = `Step: pick
 You choose parts for a desktop PC for a visitor in Iran, from candidate lists priced on Digikala.
-Pick exactly one candidate id from each category's list, using only ids from that list. Prefer parts that fit the visitor's use and the category's "want"; stay within the total budget.
+Pick exactly one candidate id from each category's list, using only ids from that list. Prefer parts that fit the visitor's use, the category's "want" and the visitorNote if there is one; stay within the total budget.
 The parts must work together: the CPU socket matches the motherboard socket, the memory type matches the motherboard, the case supports the motherboard size, the cooler supports the CPU socket, and the power supply covers the CPU and graphics card power plus 80 W with about 30% headroom.
 Give a one-line reason per pick, and up to two alternative ids per category from the same list.
 Reply with one JSON object only, no prose:
@@ -61,8 +61,9 @@ func pickPayload(needs Needs, cands map[builder.Category][]candidate) string {
 		NeedsGraphics bool                          `json:"needsGraphics"`
 		Tier          string                        `json:"tier"`
 		Priorities    []string                      `json:"priorities,omitempty"`
+		VisitorNote   string                        `json:"visitorNote,omitempty"`
 		Categories    map[builder.Category]category `json:"categories"`
-	}{needs.BudgetTomans, needs.Summary, needs.NeedsGraphics, needs.Tier, needs.Priorities, map[builder.Category]category{}}
+	}{needs.BudgetTomans, needs.Summary, needs.NeedsGraphics, needs.Tier, needs.Priorities, needs.Note, map[builder.Category]category{}}
 	for c, list := range cands {
 		entry := category{Want: needs.Parts[c].Want, TargetTomans: targetTomans(needs, c)}
 		for _, cand := range list {
