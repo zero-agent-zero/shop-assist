@@ -107,6 +107,7 @@ type fakeReader struct {
 	errs    map[int64]error
 	reads   []int64
 	delay   time.Duration
+	stall   map[int64]bool // reads that never answer
 }
 
 func (f *fakeReader) count() int {
@@ -125,6 +126,10 @@ func (f *fakeReader) Read(ctx context.Context, id int64, cat builder.Category,
 	}
 	if !allow() {
 		return specread.Result{}, specread.ErrRateLimited
+	}
+	if f.stall[id] {
+		<-ctx.Done()
+		return specread.Result{}, ctx.Err()
 	}
 	if f.delay > 0 {
 		select {
@@ -868,5 +873,36 @@ func TestParallelReads(t *testing.T) {
 func TestPickTimeoutCoversSlowRelay(t *testing.T) {
 	if pickTimeout < 35*time.Second {
 		t.Fatalf("pickTimeout %v", pickTimeout)
+	}
+}
+
+// One read the relay never answers costs that candidate, not the build
+// (dev logs, 2026-12-10: five reads took 4-7 s and one CPU read over 25 s).
+func TestStalledReadIsReplaced(t *testing.T) {
+	defer func(d time.Duration) { readTimeout = d }(readTimeout)
+	readTimeout = 30 * time.Millisecond
+	r := newRig(baseParts())
+	r.reader.stall = map[int64]bool{dkID("cpu-7600"): true}
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	res, err := r.run(t, needsFor(t, 60_000_000, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cpu := selectionFor(res, builder.CPU)
+	if !res.Passing || cpu.Specs.Socket != "AM5" || cpu.Specs.PowerWatts != 65 {
+		t.Fatalf("passing %v, cpu %+v, failures %v", res.Passing, cpu.Specs, res.Failures)
+	}
+}
+
+// When the request itself runs out during the reads, the visitor hears the
+// AI is slow.
+func TestRequestDeadlineDuringReadsIsAISlow(t *testing.T) {
+	r := newRig(baseParts())
+	r.reader.stall = map[int64]bool{dkID("cpu-7600"): true}
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := r.suggester().Suggest(ctx, needsFor(t, 60_000_000, true), "en", r.allow); !errors.Is(err, ErrAISlow) {
+		t.Fatalf("err %v", err)
 	}
 }

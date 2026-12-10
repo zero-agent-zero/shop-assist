@@ -289,8 +289,9 @@ func (r *run) remember(c candidate, read specRead) {
 
 // read reads a Digikala candidate's specs once per Suggest, within
 // readTimeout. The caller's allow saying no gives ErrRateLimited; the AI call
-// cap leaves the read unknown; passing the time limit gives ErrAISlow; any
-// other failure (spec table, AI) gives ErrUnavailable.
+// cap or a read passing readTimeout leaves the read unknown, so evaluate fills
+// the category with another candidate; the request itself running out gives
+// ErrAISlow; any other failure (spec table, AI) gives ErrUnavailable.
 func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 	if read, ok := r.known(c); ok {
 		return read, nil
@@ -315,8 +316,12 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 		read := specRead{} // the call cap was reached
 		r.remember(c, read)
 		return read, nil
-	case errors.Is(readCtx.Err(), context.DeadlineExceeded):
+	case ctx.Err() != nil:
 		return specRead{}, fmt.Errorf("%w: spec read: %v", ErrAISlow, err)
+	case errors.Is(readCtx.Err(), context.DeadlineExceeded):
+		read := specRead{} // this read stalled; another candidate can stand in
+		r.remember(c, read)
+		return read, nil
 	}
 	return specRead{}, unavailable("spec read", err)
 }

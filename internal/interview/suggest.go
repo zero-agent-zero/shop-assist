@@ -69,10 +69,10 @@ const MaxAICalls = 12
 
 // Per-call limits inside the request's own limit, so one stalled call cannot
 // use the whole request. The relay's slow but working picks take 13-18 s.
-const (
-	pickTimeout = 35 * time.Second
-	readTimeout = 12 * time.Second
-)
+const pickTimeout = 35 * time.Second
+
+// readTimeout is a variable so tests can shorten it.
+var readTimeout = 12 * time.Second
 
 // errCapped means MaxAICalls were used; the caller skips optional work.
 var errCapped = errors.New("ai call cap reached")
