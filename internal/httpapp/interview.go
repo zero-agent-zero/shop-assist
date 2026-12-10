@@ -156,6 +156,9 @@ func (a *interviewAPI) suggestBuild(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, interview.ErrRateLimited):
 		limited(w, "ai_busy", "3600")
 		return
+	case errors.Is(err, interview.ErrBrandUnavailable):
+		apiError(w, http.StatusUnprocessableEntity, "brand_unavailable")
+		return
 	default:
 		log.Printf("interview suggest: %v", err)
 		apiError(w, http.StatusBadGateway, "unavailable")

@@ -806,3 +806,52 @@ func newRigWithPicks(t *testing.T) *rig {
 	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
 	return r
 }
+
+// brandedParts gives the AMD CPUs real names and adds an Intel CPU.
+func brandedParts() []fixturePart {
+	parts := baseParts()
+	for i := range parts {
+		if parts[i].part.Category == builder.CPU {
+			parts[i].part.Manufacturer, parts[i].part.Model = "AMD", "Ryzen "+parts[i].part.ID
+		}
+	}
+	intel := fp("cpu-14400", builder.CPU, builder.Specs{Socket: "LGA1700", PowerWatts: 65, IntegratedGraphics: yes()}, 9_000_000)
+	intel.part.Manufacturer, intel.part.Model = "Intel", "Core i5-14400"
+	return append(parts, intel)
+}
+
+func TestSuggestFiltersByBrand(t *testing.T) {
+	r := newRig(brandedParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	n, err := Needs{BudgetTomans: 60_000_000, NeedsGraphics: true, CPUBrand: "amd"}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.run(t, n); err != nil {
+		t.Fatal(err)
+	}
+	payload := r.chat.calls["Step: pick"][0][1].Content
+	if strings.Contains(payload, "c:cpu-14400") || !strings.Contains(payload, "c:cpu-7600") {
+		t.Fatalf("brand not filtered: %s", payload)
+	}
+}
+
+func TestSuggestBrandUnavailable(t *testing.T) {
+	parts := slices.DeleteFunc(brandedParts(), func(p fixturePart) bool { return p.part.ID == "cpu-14400" })
+	r := newRig(parts)
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	n, err := Needs{BudgetTomans: 60_000_000, NeedsGraphics: true, CPUBrand: "intel"}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.run(t, n)
+	if !errors.Is(err, ErrBrandUnavailable) {
+		t.Fatalf("got %v", err)
+	}
+	if !slices.Contains(r.prices.queries, "پردازنده اینتل") {
+		t.Fatalf("did not search with the brand: %v", r.prices.queries)
+	}
+	if r.chat.count("Step: pick") != 0 {
+		t.Fatal("picked although the brand is unavailable")
+	}
+}

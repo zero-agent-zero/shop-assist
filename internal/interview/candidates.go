@@ -90,6 +90,7 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 			continue
 		}
 		target := targetTomans(needs, category)
+		brand := brandFor(needs, category)
 		var list []candidate
 		for i := range parts {
 			part := &parts[i]
@@ -104,7 +105,7 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 				return nil, unavailable("digikala product", err)
 			}
 			product.ID = part.DigikalaProductID
-			if sellable(product) {
+			if sellable(product) && matchesBrand(category, brand, part.Manufacturer+" "+part.Model) {
 				list = append(list, candidate{id: "c:" + part.ID, category: category, part: part, product: product})
 			}
 		}
@@ -116,7 +117,7 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 			}
 		}
 		if within < 2 {
-			found, err := s.o.Prices.Search(ctx, need.Query)
+			found, err := s.o.Prices.Search(ctx, brandQuery(category, need.Query, brand))
 			if err != nil {
 				return nil, unavailable("digikala search", err)
 			}
@@ -126,7 +127,7 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 				if added == maxPerSource {
 					break
 				}
-				if product.ID <= 0 || taken[product.ID] || !sellable(product) {
+				if product.ID <= 0 || taken[product.ID] || !sellable(product) || !matchesBrand(category, brand, product.Title) {
 					continue
 				}
 				if _, dup := findCandidate(list, id); dup {
@@ -135,6 +136,9 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 				list = append(list, candidate{id: id, category: category, product: product})
 				added++
 			}
+		}
+		if len(list) == 0 && brand != "" {
+			return nil, fmt.Errorf("%w: no %s %s candidates", ErrBrandUnavailable, brand, category)
 		}
 		if len(list) == 0 {
 			return nil, fmt.Errorf("%w: no %s candidates", ErrUnavailable, category)

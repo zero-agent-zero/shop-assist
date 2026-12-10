@@ -3,6 +3,7 @@ package httpapp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -192,4 +193,10 @@ func TestFeaturesReportInterview(t *testing.T) {
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"digikala":true,"aiSpecs":true,"interview":true}` {
 		t.Fatalf("features: %d %s", w.Code, w.Body)
 	}
+}
+
+func TestSuggestEndpointBrandUnavailable(t *testing.T) {
+	mux, _, suggester := interviewFixture(``, 500)
+	suggester.err = fmt.Errorf("%w: cpu", interview.ErrBrandUnavailable)
+	expectError(t, priceCall(mux, "POST", suggestPath, suggestBody, "10.0.0.1:1"), 422, "brand_unavailable")
 }

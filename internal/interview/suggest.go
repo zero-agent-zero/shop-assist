@@ -66,6 +66,9 @@ type Result struct {
 var (
 	ErrUnavailable = errors.New("suggestion unavailable")  // Digikala or the AI failed
 	ErrRateLimited = errors.New("suggestion rate limited") // allow() said no
+	// ErrBrandUnavailable means Digikala has no sellable part of the brand
+	// the visitor chose for a category.
+	ErrBrandUnavailable = errors.New("brand unavailable")
 )
 
 // MaxAICalls bounds the AI calls of one suggestion, spec reads included.

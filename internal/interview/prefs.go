@@ -1,6 +1,11 @@
 package interview
 
-import "shop-assist/internal/builder"
+import (
+	"strings"
+	"unicode/utf8"
+
+	"shop-assist/internal/builder"
+)
 
 // shareNudge multiplies one category's budget share.
 type shareNudge struct {
@@ -103,6 +108,61 @@ func preferenceLines(n Needs) string {
 	out := tierLines[n.Tier]
 	for _, p := range n.Priorities {
 		out += priorityLines[p]
+	}
+	return out
+}
+
+// brandKeywords are lower-case words in a product title that name the brand,
+// per category: an AMD CPU says Ryzen, an AMD graphics card says Radeon.
+var brandKeywords = map[builder.Category]map[string][]string{
+	builder.CPU: {
+		"intel": {"intel", "core i", "core ultra", "اینتل"},
+		"amd":   {"amd", "ryzen", "ای ام دی", "رایزن"},
+	},
+	builder.Graphics: {
+		"nvidia": {"nvidia", "geforce", "rtx", "gtx", "انویدیا"},
+		"amd":    {"radeon", "rx ", "amd", "رادئون"},
+		"intel":  {"arc ", "intel", "اینتل"},
+	},
+}
+
+// persianBrand is the brand word added to a Digikala search.
+var persianBrand = map[string]string{"intel": "اینتل", "amd": "ای ام دی", "nvidia": "انویدیا"}
+
+// brandFor is the brand the visitor chose for a category, or "".
+func brandFor(n Needs, c builder.Category) string {
+	switch c {
+	case builder.CPU:
+		return n.CPUBrand
+	case builder.Graphics:
+		return n.GPUBrand
+	}
+	return ""
+}
+
+// matchesBrand reports whether a title names the brand; no brand matches all.
+func matchesBrand(c builder.Category, brand, text string) bool {
+	if brand == "" {
+		return true
+	}
+	text = strings.ToLower(text) + " "
+	for _, k := range brandKeywords[c][brand] {
+		if strings.Contains(text, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// brandQuery adds the brand's Persian word to a search that does not already
+// name the brand, unless that would pass the 80-rune query limit.
+func brandQuery(c builder.Category, query, brand string) string {
+	if brand == "" || matchesBrand(c, brand, query) {
+		return query
+	}
+	out := query + " " + persianBrand[brand]
+	if utf8.RuneCountInString(out) > 80 {
+		return query
 	}
 	return out
 }

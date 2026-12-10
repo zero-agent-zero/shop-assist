@@ -108,3 +108,45 @@ func TestPickSystemCarriesPreferences(t *testing.T) {
 		t.Error("balanced prompt carries preference lines")
 	}
 }
+
+func TestMatchesBrand(t *testing.T) {
+	cases := []struct {
+		c     builder.Category
+		brand string
+		text  string
+		want  bool
+	}{
+		{builder.CPU, "amd", "AMD Ryzen 7 7700 Processor", true},
+		{builder.CPU, "intel", "AMD Ryzen 7 7700 Processor", false},
+		{builder.CPU, "amd", "پردازنده ای ام دی مدل Ryzen 7 7700", true},
+		{builder.CPU, "intel", "پردازنده اینتل مدل Core i5-14400F", true},
+		{builder.CPU, "intel", "Intel Core Ultra 5 245K", true},
+		{builder.Graphics, "nvidia", "کارت گرافیک ایسوس مدل Dual GeForce RTX 4060", true},
+		{builder.Graphics, "amd", "کارت گرافیک ایسوس مدل Dual GeForce RTX 4060", false},
+		{builder.Graphics, "amd", "Sapphire Radeon RX 7600 8GB", true},
+		{builder.Graphics, "intel", "ASRock Intel Arc B580 Steel Legend", true},
+		{builder.Graphics, "nvidia", "Sapphire Radeon RX 7600 8GB", false},
+		{builder.CPU, "", "anything", true},
+	}
+	for _, c := range cases {
+		if got := matchesBrand(c.c, c.brand, c.text); got != c.want {
+			t.Errorf("%s %s %q: got %v", c.c, c.brand, c.text, got)
+		}
+	}
+}
+
+func TestBrandQuery(t *testing.T) {
+	if got := brandQuery(builder.CPU, "پردازنده", "intel"); got != "پردازنده اینتل" {
+		t.Errorf("got %q", got)
+	}
+	if got := brandQuery(builder.Graphics, "کارت گرافیک RTX 4060", "nvidia"); got != "کارت گرافیک RTX 4060" {
+		t.Errorf("got %q", got)
+	}
+	if got := brandQuery(builder.CPU, "پردازنده", ""); got != "پردازنده" {
+		t.Errorf("got %q", got)
+	}
+	long := strings.Repeat("ق", 78)
+	if got := brandQuery(builder.CPU, long, "amd"); got != long {
+		t.Errorf("overlong query changed: %q", got)
+	}
+}
