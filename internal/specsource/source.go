@@ -25,10 +25,25 @@ const (
 )
 
 // DefaultHosts is the manufacturer allowlist used when Options.Hosts is nil.
-var DefaultHosts = []string{"amd.com", "intel.com", "nvidia.com", "asus.com", "msi.com", "gigabyte.com", "asrock.com",
-	"corsair.com", "kingston.com", "gskill.com", "crucial.com", "westerndigital.com", "samsung.com", "seasonic.com",
-	"coolermaster.com", "nzxt.com", "fractal-design.com", "deepcool.com", "noctua.at", "bequiet.com", "lian-li.com",
-	"thermaltake.com", "seagate.com", "adata.com", "sapphiretech.com", "zotac.com", "xfx.com", "pny.com"}
+// The web spec lookup (internal/specread) searches and cites the same sites.
+// Each entry was checked to be the maker's own site; a host's subdomains are
+// allowed too. Brands found in stored Digikala parts with no confirmed site
+// (Data Plus, Fadak, Awest, 2026-12-11) are left out: their specs come only
+// from Digikala's page.
+var DefaultHosts = []string{
+	// Chip makers
+	"amd.com", "intel.com", "nvidia.com",
+	// Motherboards and graphics cards
+	"asus.com", "msi.com", "gigabyte.com", "asrock.com", "sapphiretech.com", "zotac.com", "xfxforce.com", "pny.com",
+	// Memory and storage
+	"corsair.com", "kingston.com", "gskill.com", "crucial.com", "micron.com", "samsung.com", "westerndigital.com",
+	"wdc.com", "seagate.com", "adata.com", "lexar.com", "hiksemitech.com", "kingmax.com", "twinmos.com", "acer.com",
+	// Cases, cooling and power
+	"seasonic.com", "coolermaster.com", "nzxt.com", "fractal-design.com", "deepcool.com", "noctua.at", "bequiet.com",
+	"lian-li.com", "thermaltake.com", "gamdias.com",
+	// Iranian makers: Green (Pardis Sanat Sayareh Sabz) and Fater
+	"green.ir", "faterco.ir",
+}
 
 var (
 	// ErrNotAllowed means the URL was refused before any request was made.

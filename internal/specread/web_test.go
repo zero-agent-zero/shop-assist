@@ -97,3 +97,27 @@ func TestWebLookupPointsGraphicsPowerAtGPUMaker(t *testing.T) {
 		t.Fatalf("prompt: %s", prompt)
 	}
 }
+
+func TestWebLookupAllowsConfirmedMakerSites(t *testing.T) {
+	w := NewWebLookup(nil, nil)
+	for _, source := range []string{
+		"https://www.green.ir/products/power-supply",
+		"https://faterco.ir/product-category/cpu-cooler",
+		"https://www.hiksemitech.com/en/hiksemi/all-products.html",
+		"https://www.gamdias.com/en/component/power/KRATOS_E1-500",
+		"https://www.xfxforce.com/gpu/rx500",
+		"https://www.crucial.com/memory",
+	} {
+		if !w.allowedSource(source) {
+			t.Errorf("%s refused", source)
+		}
+	}
+	for _, source := range []string{"https://greenpower.ir/", "https://xfx.com/", "https://www.digikala.com/product/dkp-1/"} {
+		if w.allowedSource(source) {
+			t.Errorf("%s allowed", source)
+		}
+	}
+	if len(w.domains) > maxSearchDomains {
+		t.Fatalf("%d domains, search allows %d", len(w.domains), maxSearchDomains)
+	}
+}

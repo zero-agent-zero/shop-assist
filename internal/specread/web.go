@@ -12,6 +12,7 @@ import (
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/specparse"
+	"shop-assist/internal/specsource"
 )
 
 const saveSpecs = "save_specs"
@@ -19,11 +20,9 @@ const saveSpecs = "save_specs"
 // The Responses web search filter accepts up to 100 domains.
 const maxSearchDomains = 100
 
-var makerDomains = []string{
-	"msi.com", "asus.com", "gigabyte.com", "asrock.com", "amd.com", "intel.com",
-	"nvidia.com", "corsair.com", "kingston.com", "samsung.com", "wdc.com",
-	"westerndigital.com", "seagate.com", "lian-li.com", "deepcool.com", "coolermaster.com",
-}
+// makerDomains are the sites a lookup may search and cite: the same list
+// the maker-page check uses.
+var makerDomains = specsource.DefaultHosts
 
 // Responder accepts one Responses API prompt with a set of tools.
 type Responder interface {
