@@ -270,7 +270,8 @@ func TestReadStoresValidFieldsEvenWithTitleOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRow := Cached{ProductID: 1, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
-		AIFields: []string{"powerWatts"}, FieldSources: map[string]string{"socket": "parsed", "powerWatts": "table"}, Title: "پردازنده ای ام دی Ryzen 5 7600", TitleEn: "AMD Ryzen 5 7600", MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow}
+		AIFields: []string{"powerWatts"}, FieldSources: map[string]string{"socket": "parsed", "powerWatts": "table"}, Title: "پردازنده ای ام دی Ryzen 5 7600", TitleEn: "AMD Ryzen 5 7600", MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow,
+		TableReadAt: timePtr(testNow)} // the table was read: not read again
 	if row, ok := store.row(1, builder.CPU); !ok || !reflect.DeepEqual(row, wantRow) {
 		t.Errorf("saved %+v, want %+v", row, wantRow)
 	}

@@ -115,6 +115,9 @@ func run() error {
 		if cfg.WebSpecLookup {
 			domains := append(append([]string(nil), cfg.WebSpecMakerDomains...), cfg.SpecSourceHosts...)
 			readerOptions.Web = specread.NewWebLookup(chat, domains)
+			if specSource != nil {
+				readerOptions.Tables = specSource // reads Digikala's table when no maker page has the specs
+			}
 		}
 		reader = specread.NewReader(readerOptions)
 		if cfg.WebSpecLookup {

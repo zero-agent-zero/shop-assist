@@ -15,10 +15,12 @@ import (
 func (s *Store) CachedSpecRead(ctx context.Context, productID int64, category builder.Category) (specread.Cached, bool, error) {
 	read := specread.Cached{ProductID: productID, Category: category}
 	err := s.pool.QueryRow(ctx, `
-		SELECT specs,ai_fields,matches_category,model,parser_version,read_at,title,title_en,field_sources,source_url
+		SELECT specs,ai_fields,matches_category,model,parser_version,read_at,title,title_en,field_sources,source_url,
+			web_miss_at,web_miss_key,table_read_at
 		FROM digikala_parts WHERE product_id=$1 AND category=$2 AND parser_version>0
 	`, productID, category).Scan(&read.Specs, &read.AIFields, &read.MatchesCategory, &read.Model, &read.ParserVersion,
-		&read.ReadAt, &read.Title, &read.TitleEn, &read.FieldSources, &read.SourceURL)
+		&read.ReadAt, &read.Title, &read.TitleEn, &read.FieldSources, &read.SourceURL,
+		&read.WebMissAt, &read.WebMissKey, &read.TableReadAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return specread.Cached{}, false, nil
 	}
@@ -39,8 +41,8 @@ func (s *Store) SaveSpecRead(ctx context.Context, read specread.Cached) error {
 	}
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO digikala_parts AS p(product_id,category,specs,ai_fields,matches_category,model,parser_version,read_at,
-			title,title_en,field_sources,source_url,first_seen_at,seen_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$8,$8)
+			title,title_en,field_sources,source_url,first_seen_at,seen_at,web_miss_at,web_miss_key,table_read_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$8,$8,$13,$14,$15)
 		ON CONFLICT (product_id,category) DO UPDATE SET
 			specs=CASE WHEN EXCLUDED.matches_category AND p.matches_category AND p.parser_version>=4
 				THEN p.specs || EXCLUDED.specs ELSE EXCLUDED.specs END,
@@ -55,9 +57,13 @@ func (s *Store) SaveSpecRead(ctx context.Context, read specread.Cached) error {
 			matches_category=EXCLUDED.matches_category, model=EXCLUDED.model,
 			parser_version=EXCLUDED.parser_version, read_at=greatest(p.read_at,EXCLUDED.read_at),
 			title=coalesce(nullif(EXCLUDED.title,''),p.title), title_en=coalesce(nullif(EXCLUDED.title_en,''),p.title_en),
-			seen_at=greatest(p.seen_at,EXCLUDED.seen_at)
+			seen_at=greatest(p.seen_at,EXCLUDED.seen_at),
+			web_miss_key=CASE WHEN EXCLUDED.web_miss_at IS NOT NULL AND (p.web_miss_at IS NULL OR EXCLUDED.web_miss_at>=p.web_miss_at)
+				THEN EXCLUDED.web_miss_key ELSE p.web_miss_key END,
+			web_miss_at=greatest(p.web_miss_at,EXCLUDED.web_miss_at),
+			table_read_at=greatest(p.table_read_at,EXCLUDED.table_read_at)
 	`, read.ProductID, read.Category, read.Specs, read.AIFields, read.MatchesCategory, read.Model, read.ParserVersion,
-		read.ReadAt, read.Title, read.TitleEn, read.FieldSources, read.SourceURL)
+		read.ReadAt, read.Title, read.TitleEn, read.FieldSources, read.SourceURL, read.WebMissAt, read.WebMissKey, read.TableReadAt)
 	return err
 }
 

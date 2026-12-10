@@ -2,6 +2,8 @@ package specread
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -47,6 +49,15 @@ func NewWebLookup(responder Responder, extraDomains []string) *WebLookup {
 		}
 	}
 	return &WebLookup{responder: responder, domains: domains}
+}
+
+// DomainsKey fingerprints the allowed sites. A stored "found nothing" counts
+// only while the list is the same, so a newly added maker site is tried.
+func (w *WebLookup) DomainsKey() string {
+	domains := slices.Clone(w.domains)
+	slices.Sort(domains)
+	sum := sha256.Sum256([]byte(strings.Join(domains, ",")))
+	return hex.EncodeToString(sum[:6])
 }
 
 // Lookup returns the requested, validated fields and the source of those

@@ -39,6 +39,13 @@ type Result struct {
 	AIFields        []string // PresentFields(Specs) contributed by the model
 	MatchesCategory bool
 	Cached          bool
+
+	// WebMissAt is when the maker-site lookup last found nothing, searching
+	// the allowed sites WebMissKey names; TableReadAt is when the model last
+	// read Digikala's table for the gaps. Both are stored with the part.
+	WebMissAt   time.Time
+	WebMissKey  string
+	TableReadAt time.Time
 }
 
 // Cached is a stored read.
@@ -55,6 +62,9 @@ type Cached struct {
 	Model           string
 	ParserVersion   int
 	ReadAt          time.Time
+	WebMissAt       *time.Time
+	WebMissKey      string
+	TableReadAt     *time.Time
 }
 
 // Store keeps reads per (product, category).
@@ -68,11 +78,17 @@ type WebSource interface {
 	Lookup(context.Context, builder.Category, string, []string) (builder.Specs, string, error)
 }
 
+// TableSource loads a Digikala product's spec table, for background reads.
+type TableSource interface {
+	Specs(ctx context.Context, productID int64) (pricing.ProductSpecs, error)
+}
+
 // Options configures a Reader.
 type Options struct {
 	Chat        Chatter
-	Web         WebSource // optional
-	Store       Store     // optional
+	Web         WebSource   // optional
+	Tables      TableSource // optional: lets the background queue read tables
+	Store       Store       // optional
 	Model       string
 	LoadTimeout time.Duration // default 6s
 	ChatTimeout time.Duration // default 25s; the relayed model can take 10-20s
@@ -92,6 +108,7 @@ type Reader struct {
 	webQueue     chan webJob
 	queuedWeb    map[string]bool
 	webMisses    map[string]time.Time // lookups that found nothing, by flightKey
+	domainsKey   string               // fingerprint of the web source's allowed sites
 }
 
 type flight struct {
@@ -119,6 +136,9 @@ func NewReader(o Options) *Reader {
 	if o.Web != nil {
 		r.webQueue = make(chan webJob, 64)
 		r.queuedWeb = make(map[string]bool)
+		if keyed, ok := o.Web.(interface{ DomainsKey() string }); ok {
+			r.domainsKey = keyed.DomainsKey()
+		}
 	}
 	return r
 }
@@ -223,7 +243,13 @@ func (r *Reader) cached(ctx context.Context, productID int64, category builder.C
 		row.AIFields = nil
 	}
 	res := Result{Specs: row.Specs, AIFields: row.AIFields, FieldSources: row.FieldSources, SourceURL: row.SourceURL,
-		MatchesCategory: row.MatchesCategory, Cached: true}
+		MatchesCategory: row.MatchesCategory, Cached: true, WebMissKey: row.WebMissKey}
+	if row.WebMissAt != nil {
+		res.WebMissAt = *row.WebMissAt
+	}
+	if row.TableReadAt != nil {
+		res.TableReadAt = *row.TableReadAt
+	}
 	if row.MatchesCategory && len(res.FieldSources) == 0 {
 		res.setSources(fieldsOf(row.Specs), "parsed")
 		res.setSources(row.AIFields, "table")
@@ -282,14 +308,43 @@ func (r *Reader) start(ctx context.Context, productID int64, category builder.Ca
 	return f
 }
 
-// tableFields drops fields Digikala's spec tables do not give: a graphics
-// card's board power is never there (card makers list a recommended PSU), so
-// asking the model to read it from the table only costs a call.
-func tableFields(category builder.Category, fields []string) []string {
-	if category != builder.Graphics {
-		return fields
+// tableGaps lists the missing fields the model should read from Digikala's
+// table: none once a table read ran for this part. A graphics card's board
+// power is left to the maker's site (card makers list a recommended PSU, not
+// board power), unless that lookup found nothing.
+func (r *Reader) tableGaps(category builder.Category, res Result) []string {
+	if !res.TableReadAt.IsZero() || !res.MatchesCategory {
+		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(fields), func(f string) bool { return f == "powerWatts" })
+	fields := Missing(category, res.Specs)
+	if category == builder.Graphics && r.o.Web != nil && !r.webMissed(res) {
+		fields = slices.DeleteFunc(fields, func(f string) bool { return f == "powerWatts" })
+	}
+	return fields
+}
+
+// readTable asks the model for fields from Digikala's table.
+func (r *Reader) readTable(ctx context.Context, productID int64, category builder.Category,
+	table pricing.ProductSpecs, res Result, fields []string) (Result, error) {
+	chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
+	reply, err := r.o.Chat.Chat(chatCtx, Prompt(category, table, fields))
+	cancel()
+	if err != nil {
+		log.Printf("specread: chat for product %d (%s): %v", productID, category, err)
+		return res, err
+	}
+	ai, err := Parse(category, reply)
+	if err != nil {
+		return res, err
+	}
+	if !ai.MatchesCategory {
+		return ai, nil
+	}
+	res.Specs = fillGaps(res.Specs, ai.Specs)
+	res.FieldSources = maps.Clone(res.FieldSources)
+	res.setSources(intersection(fieldsOf(ai.Specs), fields), "table")
+	res.TableReadAt = r.o.Now()
+	return res, nil
 }
 
 // read runs one uncached read for flight f; f.specs is set when load
@@ -328,30 +383,15 @@ func (r *Reader) read(ctx, request context.Context, f *flight, productID int64, 
 		}
 	}
 	model := "go"
-	// The model reads Digikala's table only for fields a table can hold.
-	missing := tableFields(category, Missing(category, res.Specs))
-	if len(missing) > 0 {
+	if fields := r.tableGaps(category, res); len(fields) > 0 {
 		if !allow() {
 			return Result{}, r.parsedRow(productID, category, res, table), ErrRateLimited
 		}
-		chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
-		reply, err := r.o.Chat.Chat(chatCtx, Prompt(category, table, missing))
-		cancel()
-		if err != nil {
-			log.Printf("specread: chat for product %d (%s): %v", productID, category, err)
-			return Result{}, r.parsedRow(productID, category, res, table), ErrUnavailable
-		}
-		ai, err := Parse(category, reply)
-		if err != nil {
+		var err error
+		if res, err = r.readTable(ctx, productID, category, table, res, fields); err != nil {
 			return Result{}, r.parsedRow(productID, category, res, table), ErrUnavailable
 		}
 		model = r.o.Model
-		if !ai.MatchesCategory {
-			res = ai
-		} else {
-			res.Specs = fillGaps(res.Specs, ai.Specs)
-			res.setSources(intersection(fieldsOf(ai.Specs), missing), "table")
-		}
 	}
 	res.AIFields = aiFieldsOf(res)
 	return res, r.cacheRow(productID, category, res, model, table), nil
@@ -366,7 +406,9 @@ func (r *Reader) parsedRow(productID int64, category builder.Category, res Resul
 }
 
 func (r *Reader) cacheRow(productID int64, category builder.Category, res Result, model string, specs pricing.ProductSpecs) *Cached {
-	if r.o.Store == nil || (len(specs.Rows) == 0 && len(fieldsOf(res.Specs)) == 0) {
+	// A part with no specs yet is still stored when a lookup found nothing
+	// or the table was read, so neither is repeated.
+	if r.o.Store == nil || (len(specs.Rows) == 0 && len(fieldsOf(res.Specs)) == 0 && res.WebMissAt.IsZero() && res.TableReadAt.IsZero()) {
 		return nil
 	}
 	title, titleEn, _ := strings.Cut(specs.Title, " / ")
@@ -383,7 +425,17 @@ func (r *Reader) cacheRow(productID int64, category builder.Category, res Result
 		Model:           model,
 		ParserVersion:   ParserVersion,
 		ReadAt:          r.o.Now(),
+		WebMissAt:       timePtr(res.WebMissAt),
+		WebMissKey:      res.WebMissKey,
+		TableReadAt:     timePtr(res.TableReadAt),
 	}
+}
+
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 // save stores a read, bounded by SaveTimeout.

@@ -84,3 +84,36 @@ func TestChipPowerIsStoredAndUpdated(t *testing.T) {
 		t.Fatal("stored a non-https source")
 	}
 }
+
+func TestWebMissAndTableReadAreKeptAcrossSaves(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	missAt := time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
+	read := specread.Cached{ProductID: 9, Category: builder.Power, Title: "Data Plus PSU", Specs: builder.Specs{Wattage: 500},
+		FieldSources: map[string]string{"wattage": "table"}, MatchesCategory: true, Model: "m", ParserVersion: specread.ParserVersion,
+		ReadAt: missAt, WebMissAt: &missAt, WebMissKey: "sites-a", TableReadAt: &missAt}
+	if err := db.SaveSpecRead(ctx, read); err != nil {
+		t.Fatal(err)
+	}
+	// A later table parse knows nothing of either: both stay.
+	later := read
+	later.Model, later.ReadAt, later.WebMissAt, later.WebMissKey, later.TableReadAt = "go", missAt.Add(time.Hour), nil, "", nil
+	if err := db.SaveSpecRead(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := db.CachedSpecRead(ctx, 9, builder.Power)
+	if err != nil || !ok || got.WebMissAt == nil || !got.WebMissAt.Equal(missAt) || got.WebMissKey != "sites-a" ||
+		got.TableReadAt == nil || !got.TableReadAt.Equal(missAt) {
+		t.Fatalf("%+v ok=%v err=%v", got, ok, err)
+	}
+	// A newer miss, on a new site list, replaces the old one.
+	newer := missAt.Add(48 * time.Hour)
+	later.WebMissAt, later.WebMissKey = &newer, "sites-b"
+	if err := db.SaveSpecRead(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = db.CachedSpecRead(ctx, 9, builder.Power)
+	if got.WebMissAt == nil || !got.WebMissAt.Equal(newer) || got.WebMissKey != "sites-b" {
+		t.Fatalf("newer miss: %+v", got)
+	}
+}

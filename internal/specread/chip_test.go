@@ -2,6 +2,7 @@ package specread
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -157,5 +158,106 @@ func TestPreviewQueuesLookupForMissingFields(t *testing.T) {
 		case <-deadline:
 			t.Fatal("background lookup did not store the figure")
 		}
+	}
+}
+
+type tableFunc func(context.Context, int64) (pricing.ProductSpecs, error)
+
+func (f tableFunc) Specs(ctx context.Context, id int64) (pricing.ProductSpecs, error) {
+	return f(ctx, id)
+}
+
+// A part the maker sites have nothing for gets its specs from Digikala's
+// table instead, once; both facts are stored with the part.
+func TestWebMissFallsBackToDigikalaTableOnce(t *testing.T) {
+	store := newMemStore()
+	chat := &fakeChat{reply: `{"matchesCategory":true,"wattage":500}`}
+	var lookups atomic.Int32
+	reader := NewReader(Options{Store: store, Chat: chat, Now: func() time.Time { return testNow },
+		Tables: tableFunc(func(context.Context, int64) (pricing.ProductSpecs, error) {
+			return pricing.ProductSpecs{Title: "Data Plus PSU 500", Rows: []pricing.SpecRow{{Title: "توان", Value: "پانصد"}}}, nil
+		}),
+		Web: fakeWeb(func(context.Context, builder.Category, string, []string) (builder.Specs, string, error) {
+			lookups.Add(1)
+			return builder.Specs{}, "", nil
+		})})
+	allow := func() bool { return true }
+	reader.processWeb(context.Background(), webJob{9, builder.Power, "Data Plus PSU 500", Result{MatchesCategory: true}}, allow)
+	row, ok := store.row(9, builder.Power)
+	if !ok || row.Specs.Wattage != 500 || row.FieldSources["wattage"] != "table" || row.WebMissAt == nil || row.TableReadAt == nil {
+		t.Fatalf("stored %+v", row)
+	}
+	// Later reads, even by a new Reader after a restart, repeat neither.
+	again := NewReader(Options{Store: store, Chat: chat, Now: func() time.Time { return testNow.Add(time.Hour) },
+		Web: fakeWeb(func(context.Context, builder.Category, string, []string) (builder.Specs, string, error) {
+			lookups.Add(1)
+			return builder.Specs{}, "", nil
+		})})
+	got, err := again.ReadWithWeb(context.Background(), 9, builder.Power, func(context.Context) (pricing.ProductSpecs, error) {
+		t.Fatal("table loaded again")
+		return pricing.ProductSpecs{}, nil
+	}, allow)
+	if err != nil || got.Specs.Wattage != 500 || lookups.Load() != 1 || chat.calls.Load() != 1 {
+		t.Fatalf("%+v %v; %d lookups, %d model calls", got, err, lookups.Load(), chat.calls.Load())
+	}
+}
+
+func TestStoredWebMissExpiresOrResetsWithNewSites(t *testing.T) {
+	r := NewReader(Options{Now: func() time.Time { return testNow }})
+	r.domainsKey = "now"
+	for name, tc := range map[string]struct {
+		res  Result
+		want bool
+	}{
+		"recent":          {Result{WebMissAt: testNow.Add(-24 * time.Hour), WebMissKey: "now"}, true},
+		"after 30 days":   {Result{WebMissAt: testNow.Add(-31 * 24 * time.Hour), WebMissKey: "now"}, false},
+		"sites changed":   {Result{WebMissAt: testNow.Add(-time.Hour), WebMissKey: "before"}, false},
+		"never looked up": {Result{}, false},
+	} {
+		if got := r.webMissed(tc.res); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestGraphicsPowerReadFromTableOnlyAfterWebMiss(t *testing.T) {
+	r := NewReader(Options{Web: fakeWeb(nil), Now: func() time.Time { return testNow }})
+	if got := r.tableGaps(builder.Graphics, Result{MatchesCategory: true}); len(got) != 0 {
+		t.Fatalf("before a miss: %v", got)
+	}
+	missed := Result{MatchesCategory: true, WebMissAt: testNow, WebMissKey: r.domainsKey}
+	if got := r.tableGaps(builder.Graphics, missed); len(got) != 1 || got[0] != "powerWatts" {
+		t.Fatalf("after a miss: %v", got)
+	}
+	missed.TableReadAt = testNow
+	if got := r.tableGaps(builder.Graphics, missed); len(got) != 0 {
+		t.Fatalf("after the table read: %v", got)
+	}
+}
+
+func TestDomainsKeyChangesWithSites(t *testing.T) {
+	a, b := NewWebLookup(nil, nil).DomainsKey(), NewWebLookup(nil, []string{"example-maker.com"}).DomainsKey()
+	if a == "" || a == b || a != NewWebLookup(nil, nil).DomainsKey() {
+		t.Fatalf("keys %q %q", a, b)
+	}
+}
+
+// The miss is stored even when nothing at all is known about the part yet and
+// the table read after it fails: the next try reads the table, not the web.
+func TestWebMissIsStoredForPartWithNoSpecs(t *testing.T) {
+	store := newMemStore()
+	var lookups atomic.Int32
+	reader := NewReader(Options{Store: store, Chat: &fakeChat{err: errors.New("relay stalled")}, Now: func() time.Time { return testNow },
+		Tables: tableFunc(func(context.Context, int64) (pricing.ProductSpecs, error) {
+			return pricing.ProductSpecs{Title: "Cooler A200"}, nil
+		}),
+		Web: fakeWeb(func(context.Context, builder.Category, string, []string) (builder.Specs, string, error) {
+			lookups.Add(1)
+			return builder.Specs{}, "", nil
+		})})
+	reader.processWeb(context.Background(), webJob{5, builder.Cooler, "Cooler A200", Result{MatchesCategory: true}}, func() bool { return true })
+	row, ok := store.row(5, builder.Cooler)
+	if !ok || row.WebMissAt == nil || row.TableReadAt != nil {
+		t.Fatalf("stored %+v (ok=%v)", row, ok)
 	}
 }

@@ -69,3 +69,9 @@ Still seen: the relay stalls on some single calls (a request that answers in 7 s
 - Interview previews queue web lookups for candidates with missing fields; one background worker fills them. A lookup that found nothing is not repeated for 24 h (in memory).
 - The fallback single pick runs when at least 10 s are left.
 - Live: first interview 33 s, passing, RTX 3050 at 130 W from nvidia.com; the same interview again took 16 s with no AI table reads.
+
+## Stored lookup misses and Digikala fallback (2026-12-11)
+
+- `digikala_parts.web_miss_at` / `web_miss_key` (migration 011): a maker-site lookup that found nothing is stored with the part and not repeated for 30 days, or until the allowed-site list changes (the key is a fingerprint of the list).
+- After a miss, the background queue reads Digikala's own table for the gaps, once (`table_read_at`), including a graphics card's board power. A table read that ran is not repeated by later interviews.
+- Live: unbranded A200 cooler — web found nothing, Digikala's table gave its sockets; both marks stored.

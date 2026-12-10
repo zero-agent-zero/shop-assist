@@ -23,7 +23,7 @@ type webJob struct {
 func (r *Reader) Enrich(ctx context.Context, productID int64, category builder.Category, title string, res Result, allow func() bool) Result {
 	job := webJob{productID, category, title, res}
 	out := r.webLookup(ctx, job, allow, true)
-	if len(Missing(category, out.Specs)) < len(Missing(category, res.Specs)) {
+	if changed(category, res, out) {
 		if row := r.cacheRow(productID, category, out, r.o.Model, pricing.ProductSpecs{Title: title}); row != nil {
 			r.save(ctx, *row)
 		}
@@ -38,7 +38,7 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 	}
 	res = r.fromChip(ctx, job.category, job.title, res)
 	missing := Missing(job.category, res.Specs)
-	if len(missing) == 0 || r.recentMiss(job) {
+	if len(missing) == 0 || r.webMissed(res) {
 		return res
 	}
 	if deadline, ok := ctx.Deadline(); canDefer && ok && time.Until(deadline) < webTimeout {
@@ -52,7 +52,10 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 	defer cancel()
 	specs, sourceURL, err := r.o.Web.Lookup(ctx, job.category, job.title, missing)
 	if err == nil && sourceURL == "" {
-		r.noteMiss(job) // searched and found nothing: no maker page for it
+		// Searched and found nothing: no maker page for it. Stored with the
+		// part, so the search is not repeated before webMissTTL.
+		r.noteMiss(job)
+		res.WebMissAt, res.WebMissKey = r.o.Now(), r.domainsKey
 	}
 	if err != nil || sourceURL == "" {
 		return res
@@ -66,18 +69,30 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 	return res
 }
 
-// webMissTTL is how long a lookup that found nothing is not repeated. A
-// part from a brand with no maker page on the allowed list would otherwise
-// be searched again on every interview.
-const webMissTTL = 24 * time.Hour
+// webMissTTL is how long a lookup that found nothing is not repeated, unless
+// the allowed sites change. A maker may publish a page later.
+const webMissTTL = 30 * 24 * time.Hour
+
+// webMissed reports a recent lookup for the part that found nothing on the
+// sites allowed now.
+func (r *Reader) webMissed(res Result) bool {
+	if !res.WebMissAt.IsZero() && res.WebMissKey == r.domainsKey && r.o.Now().Sub(res.WebMissAt) < webMissTTL {
+		return true
+	}
+	return false
+}
 
 func (r *Reader) recentMiss(job webJob) bool {
+	if r.webMissed(job.result) {
+		return true
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	at, ok := r.webMisses[flightKey(job.productID, job.category)]
 	return ok && r.o.Now().Sub(at) < webMissTTL
 }
 
+// noteMiss also remembers the miss in memory, for a Reader without a Store.
 func (r *Reader) noteMiss(job webJob) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -87,8 +102,16 @@ func (r *Reader) noteMiss(job webJob) {
 	r.webMisses[flightKey(job.productID, job.category)] = r.o.Now()
 }
 
+// changed reports a result worth storing: fewer gaps, or a new lookup miss
+// or table read.
+func changed(category builder.Category, before, after Result) bool {
+	return len(Missing(category, after.Specs)) < len(Missing(category, before.Specs)) ||
+		!after.WebMissAt.Equal(before.WebMissAt) || !after.TableReadAt.Equal(before.TableReadAt)
+}
+
 func (r *Reader) deferWeb(job webJob) {
-	if r.webQueue == nil || r.recentMiss(job) {
+	// After a miss the queue still reads Digikala's table, once.
+	if r.webQueue == nil || (r.recentMiss(job) && (!job.result.TableReadAt.IsZero() || r.o.Tables == nil)) {
 		return
 	}
 	key := flightKey(job.productID, job.category)
@@ -135,9 +158,43 @@ func (r *Reader) processWeb(ctx context.Context, job webJob, allow func() bool) 
 		job.result = stored
 	}
 	out := r.webLookup(ctx, job, allow, false)
-	if len(Missing(job.category, out.Specs)) < len(Missing(job.category, job.result.Specs)) {
+	if len(Missing(job.category, out.Specs)) > 0 && r.recentMiss(webJob{job.productID, job.category, job.title, out}) {
+		out = r.tableFallback(ctx, job, out, allow)
+	}
+	if changed(job.category, job.result, out) {
 		if row := r.cacheRow(job.productID, job.category, out, r.o.Model, pricing.ProductSpecs{Title: job.title}); row != nil {
 			r.save(ctx, *row)
 		}
 	}
+}
+
+// tableFallback reads Digikala's own table for a part the maker sites gave
+// nothing for: its gaps are then filled from the seller's listing.
+func (r *Reader) tableFallback(ctx context.Context, job webJob, res Result, allow func() bool) Result {
+	if r.o.Tables == nil || !res.TableReadAt.IsZero() || !res.MatchesCategory {
+		return res
+	}
+	if res.WebMissAt.IsZero() {
+		// Missed before the miss was stored (memory only): store it now.
+		res.WebMissAt, res.WebMissKey = r.o.Now(), r.domainsKey
+	}
+	fields := r.tableGaps(job.category, res)
+	if len(fields) == 0 || !allow() {
+		return res
+	}
+	loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
+	table, err := r.o.Tables.Specs(loadCtx, job.productID)
+	cancel()
+	if err != nil {
+		return res
+	}
+	if table.Title == "" {
+		table.Title = job.title
+	}
+	out, err := r.readTable(ctx, job.productID, job.category, table, res, fields)
+	if err != nil {
+		return res
+	}
+	out.AIFields = aiFieldsOf(out)
+	return out
 }
