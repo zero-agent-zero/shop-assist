@@ -389,3 +389,77 @@ func TestSpecsAreCapped(t *testing.T) {
 		t.Errorf("rows %d, value runes %d", len(sp.Rows), len([]rune(sp.Rows[0].Value)))
 	}
 }
+
+func TestTooManyRequestsIsRetriedOnce(t *testing.T) {
+	body := fixture(t, "product.json")
+	var hits atomic.Int32
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		serve(body)(w, r)
+	}, Options{})
+	p, err := c.Product(context.Background(), 12345678)
+	if err != nil || p.PriceTomans == nil || hits.Load() != 2 {
+		t.Fatalf("product %+v err %v hits %d", p, err, hits.Load())
+	}
+}
+
+func TestTooManyRequestsTwiceFails(t *testing.T) {
+	var hits atomic.Int32
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}, Options{})
+	c.retryWait = time.Millisecond
+	_, err := c.Product(context.Background(), 12345678)
+	if !errors.Is(err, pricing.ErrUnavailable) || hits.Load() != 2 {
+		t.Fatalf("err %v hits %d", err, hits.Load())
+	}
+}
+
+func TestRequestsInFlightAreBounded(t *testing.T) {
+	body := fixture(t, "product.json")
+	var now, peak atomic.Int32
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		n := now.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		now.Add(-1)
+		serve(body)(w, r)
+	}, Options{CacheTTL: time.Nanosecond})
+	done := make(chan error, 12)
+	for i := range 12 {
+		go func() {
+			_, err := c.Specs(context.Background(), int64(1000+i))
+			done <- err
+		}()
+	}
+	for range 12 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if peak.Load() > maxInFlight || peak.Load() < 2 {
+		t.Fatalf("peak in flight %d, want 2..%d", peak.Load(), maxInFlight)
+	}
+}
+
+func TestRetryAfterIsCapped(t *testing.T) {
+	c := &Client{retryWait: 700 * time.Millisecond}
+	for header, want := range map[string]time.Duration{
+		"": 700 * time.Millisecond, "x": 700 * time.Millisecond, "0": 100 * time.Millisecond,
+		"1": time.Second, "60": maxRetryWait,
+	} {
+		if got := c.retryAfter(header); got != want {
+			t.Errorf("Retry-After %q: %v, want %v", header, got, want)
+		}
+	}
+}

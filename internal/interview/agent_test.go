@@ -272,3 +272,40 @@ func TestAgentChecksPartialSpecsFromSearch(t *testing.T) {
 		t.Fatalf("check response: %s, AI spec reads %d", output, f.reader.count())
 	}
 }
+
+func TestSuggestFallsBackToPickWhenAgentGivesNoBuild(t *testing.T) {
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	s := r.suggester()
+	turns := 0
+	s.o.Agent = agentChatFunc(func(context.Context, []llm.Message, []llm.Tool) (llm.Reply, error) {
+		turns++
+		return llm.Reply{}, errors.New("relay stalled")
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*pickFallbackTime)
+	defer cancel()
+	res, err := s.Suggest(ctx, needsFor(t, 60_000_000, true), "en", r.allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turns != 1 || len(r.chat.calls["Step: pick"]) != 1 || len(res.Selections) != 8 || !res.Passing {
+		t.Fatalf("turns %d picks %d selections %d passing %v %v", turns, len(r.chat.calls["Step: pick"]), len(res.Selections), res.Passing, res.Failures)
+	}
+}
+
+func TestSuggestReturnsAgentErrorWithoutTimeForPick(t *testing.T) {
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	s := r.suggester()
+	s.o.Agent = agentChatFunc(func(context.Context, []llm.Message, []llm.Tool) (llm.Reply, error) {
+		return llm.Reply{}, errors.New("relay stalled")
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), pickFallbackTime/2)
+	defer cancel()
+	if _, err := s.Suggest(ctx, needsFor(t, 60_000_000, true), "en", r.allow); err == nil {
+		t.Fatal("built without time for a pick")
+	}
+	if n := len(r.chat.calls["Step: pick"]); n != 0 {
+		t.Fatalf("pick ran %d times", n)
+	}
+}

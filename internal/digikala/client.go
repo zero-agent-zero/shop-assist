@@ -20,9 +20,14 @@ import (
 )
 
 const (
-	siteOrigin    = "https://www.digikala.com"
-	userAgent     = "Mozilla/5.0 (compatible; price-check)"
-	maxBody       = 2 << 20
+	siteOrigin = "https://www.digikala.com"
+	userAgent  = "Mozilla/5.0 (compatible; price-check)"
+	maxBody    = 2 << 20
+	// maxInFlight bounds concurrent requests to Digikala: a burst of product
+	// pages (the interview reads a shortlist at once) gets 429 Too Many Requests.
+	maxInFlight = 4
+	// maxRetryWait caps how long a 429 is waited out before the one retry.
+	maxRetryWait  = 2 * time.Second
 	maxResults    = 12
 	maxCacheItems = 500
 )
@@ -43,6 +48,9 @@ type Client struct {
 
 	mu    sync.Mutex
 	cache map[string]cacheEntry
+
+	slots     chan struct{} // one per request in flight, at most maxInFlight
+	retryWait time.Duration // wait before retrying a 429 without Retry-After
 }
 
 type cacheEntry struct {
@@ -77,10 +85,12 @@ func New(o Options) (*Client, error) {
 		tr.Proxy = http.ProxyURL(pu)
 	}
 	return &Client{
-		base:  base.String(),
-		http:  &http.Client{Transport: tr, Timeout: o.Timeout},
-		ttl:   o.CacheTTL,
-		cache: map[string]cacheEntry{},
+		base:      base.String(),
+		http:      &http.Client{Transport: tr, Timeout: o.Timeout},
+		ttl:       o.CacheTTL,
+		cache:     map[string]cacheEntry{},
+		slots:     make(chan struct{}, maxInFlight),
+		retryWait: 700 * time.Millisecond,
 	}, nil
 }
 
@@ -132,29 +142,66 @@ func (it item) toProduct() pricing.Product {
 
 // get fetches path and decodes the JSON body into v.
 func (c *Client) get(ctx context.Context, path string, v any) error {
+	select {
+	case c.slots <- struct{}{}:
+		defer func() { <-c.slots }()
+	case <-ctx.Done():
+		return fmt.Errorf("%w: %v", pricing.ErrUnavailable, ctx.Err())
+	}
+	wait, err := c.fetch(ctx, path, v)
+	if wait <= 0 {
+		return err
+	}
+	// Digikala said 429: wait it out once, then try again.
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		return err
+	}
+	_, err = c.fetch(ctx, path, v)
+	return err
+}
+
+// fetch makes one request. A positive wait means Digikala answered 429 and
+// the request may be retried after it.
+func (c *Client) fetch(ctx context.Context, path string, v any) (time.Duration, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
 	if err != nil {
-		return fmt.Errorf("%w: %v", pricing.ErrUnavailable, err)
+		return 0, fmt.Errorf("%w: %v", pricing.ErrUnavailable, err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: request failed", pricing.ErrUnavailable)
+		return 0, fmt.Errorf("%w: request failed", pricing.ErrUnavailable)
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
-		return pricing.ErrNotFound
+		return 0, pricing.ErrNotFound
+	case resp.StatusCode == http.StatusTooManyRequests:
+		io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+		return c.retryAfter(resp.Header.Get("Retry-After")), fmt.Errorf("%w: status %d", pricing.ErrUnavailable, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
-		return fmt.Errorf("%w: status %d", pricing.ErrUnavailable, resp.StatusCode)
+		return 0, fmt.Errorf("%w: status %d", pricing.ErrUnavailable, resp.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(v); err != nil {
-		return fmt.Errorf("%w: bad response", pricing.ErrUnavailable)
+		return 0, fmt.Errorf("%w: bad response", pricing.ErrUnavailable)
 	}
-	return nil
+	return 0, nil
+}
+
+// retryAfter reads a Retry-After header in seconds, capped at maxRetryWait;
+// without one it is the client's default wait.
+func (c *Client) retryAfter(header string) time.Duration {
+	if seconds, err := strconv.Atoi(strings.TrimSpace(header)); err == nil && seconds >= 0 {
+		return min(max(time.Duration(seconds)*time.Second, 100*time.Millisecond), maxRetryWait)
+	}
+	return c.retryWait
 }
 
 func (c *Client) cached(key string) ([]pricing.Product, bool) {

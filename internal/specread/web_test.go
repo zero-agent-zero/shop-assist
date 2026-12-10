@@ -83,3 +83,17 @@ func TestWebLookupKeepsExplicitNoIntegratedGraphics(t *testing.T) {
 		t.Fatalf("lookup = %+v, %q, %v", specs, source, err)
 	}
 }
+
+func TestWebLookupPointsGraphicsPowerAtGPUMaker(t *testing.T) {
+	var prompt string
+	w := NewWebLookup(responderFunc(func(_ context.Context, in string, _ []llm.ResponseTool) (llm.Reply, error) {
+		prompt = in
+		return llm.Reply{}, nil
+	}), nil)
+	if _, _, err := w.Lookup(context.Background(), builder.Graphics, "ASUS Dual RTX 3050", []string{"powerWatts"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt, "nvidia.com") || !strings.Contains(prompt, "Never use the recommended PSU") {
+		t.Fatalf("prompt: %s", prompt)
+	}
+}

@@ -70,6 +70,11 @@ func (w *WebLookup) Lookup(ctx context.Context, category builder.Category, title
 	for _, field := range requested {
 		fmt.Fprintf(&prompt, "- %s\n", FieldGuide(category, field))
 	}
+	if category == builder.Graphics && slices.Contains(requested, "powerWatts") {
+		// Card makers (ASUS, MSI, Gigabyte) often list only a recommended PSU;
+		// the GPU maker states the board power for the chip the card uses.
+		prompt.WriteString("If the card maker's page gives no board power, use the graphics card power (TGP / TBP) that nvidia.com, amd.com or intel.com states for this card's GPU and give that page as sourceUrl. Never use the recommended PSU wattage.\n")
+	}
 
 	tools := []llm.ResponseTool{
 		{Type: "web_search", AllowedDomains: slices.Clone(w.domains)},

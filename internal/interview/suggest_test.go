@@ -872,11 +872,13 @@ func TestParallelReads(t *testing.T) {
 }
 
 // With low effort the relay's picks take 10-14 s and now and then stall past
-// 35 s (dev logs, 2026-12-10). Each try has headroom over a normal pick, and
-// two tries plus the parallel reads fit the 60 s request.
+// 90 s (live test, 2026-12-10). Each call has headroom over a normal pick, the
+// twin starts after a normal pick would have answered, and a hedged pick plus
+// the parallel reads fit well inside the 90 s request.
 func TestPickTimeoutCoversSlowRelay(t *testing.T) {
-	if pickTimeout < 20*time.Second || pickTries*pickTimeout+readTimeout > 58*time.Second {
-		t.Fatalf("pickTimeout %v, %d tries, readTimeout %v", pickTimeout, pickTries, readTimeout)
+	if pickTimeout < 20*time.Second || hedgeDelay < 10*time.Second || hedgeDelay >= pickTimeout ||
+		hedgeDelay+pickTimeout+readTimeout > 58*time.Second {
+		t.Fatalf("pickTimeout %v, hedgeDelay %v, readTimeout %v", pickTimeout, hedgeDelay, readTimeout)
 	}
 }
 

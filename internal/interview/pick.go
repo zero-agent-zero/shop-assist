@@ -325,10 +325,7 @@ func (r *run) remember(c candidate, read specRead) {
 // the category with another candidate; the request itself running out gives
 // ErrAISlow; any other failure (spec table, AI) gives ErrUnavailable.
 func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
-	return r.readCandidate(ctx, c, false)
-}
 
-func (r *run) readCandidate(ctx context.Context, c candidate, preload bool) (specRead, error) {
 	if read, ok := r.known(c); ok && !read.provisional {
 		return read, nil
 	}
@@ -340,11 +337,7 @@ func (r *run) readCandidate(ctx context.Context, c candidate, preload bool) (spe
 	}
 	readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	allow := r.calls.take
-	if preload {
-		allow = func() bool { return r.calls.takeBefore(MaxAICalls - 6) }
-	}
-	res, err := r.s.o.Reader.Read(readCtx, c.product.ID, c.category, load, allow)
+	res, err := r.s.o.Reader.Read(readCtx, c.product.ID, c.category, load, r.calls.take)
 	switch {
 	case r.calls.wasDenied():
 		return specRead{}, ErrRateLimited
@@ -354,17 +347,13 @@ func (r *run) readCandidate(ctx context.Context, c candidate, preload bool) (spe
 		return read, nil
 	case errors.Is(err, specread.ErrRateLimited) && readCtx.Err() == nil:
 		read := specRead{} // the call cap was reached
-		if !preload {
-			r.remember(c, read)
-		}
+		r.remember(c, read)
 		return read, nil
 	case ctx.Err() != nil:
 		return specRead{}, fmt.Errorf("%w: spec read: %v", ErrAISlow, err)
 	case errors.Is(readCtx.Err(), context.DeadlineExceeded):
 		read := specRead{} // this read stalled; another candidate can stand in
-		if !preload {
-			r.remember(c, read)
-		}
+		r.remember(c, read)
 		return read, nil
 	}
 	return specRead{}, unavailable("spec read", err)

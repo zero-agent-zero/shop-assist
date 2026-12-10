@@ -7,8 +7,9 @@ import (
 
 // maxInFlight caps relay calls in flight across the process: the dev relay
 // hangs one call for about 35 s whenever more than 4 are in flight
-// (2026-12-10).
-const maxInFlight = 4
+// (2026-12-10), and a live interview on 2026-12-11 saw one of 4 calls sent
+// together hang until its limit while the other 3 answered in 5 s.
+const maxInFlight = 3
 
 var inFlight = make(chan struct{}, maxInFlight)
 

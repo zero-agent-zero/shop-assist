@@ -37,4 +37,27 @@
 - [x] Test an old saved build against the retirement migration and exercise an empty manual builder.
 - [x] Retire seed IDs without breaking existing selections. Source current listings and MCP output from stored Digikala parts, and fetch fresh quotes.
 - [x] Remove presets and startup seeding. Verify catalog learning, manual search, and Playwright.
-- [x] Refresh graphify and run the complete Docker suite. (Not yet done: check the live relay with explicit feature settings.)
+- [x] Refresh graphify and run the complete Docker suite.
+- [x] Live check with `INTERVIEW_AGENT=on WEB_SPEC_LOOKUP=on` against the relay and real Digikala (2026-12-11).
+
+## Live check findings and fixes (2026-12-11)
+
+Request: gaming 1440p, 1 TB SSD, 32 GB as 2 sticks.
+
+| Run | Budget | Result | Cause |
+| --- | --- | --- | --- |
+| 1 | 120M | 200 in 78 s, failed budget, fallback build | budget too low (cheapest set 205M); Digikala 429s in preload; both agent turns timed out |
+| 2 | 300M | 200 in 90 s, failed memory_generation | 4 AI spec reads at once in preload: 1 answered, 3 hung 20-25 s; agent turns then timed out |
+| 3 | 300M | 503 `ai_slow` in 35 s | relay stalled on both agent turns; no fallback |
+| 4 | 300M | 200 in 34 s, passing, 298.6M | all fixes below |
+
+Fixes:
+
+- Hedged AI calls (`internal/interview/hedge.go`): the pick and each agent turn start a twin call after 12 s when the first has not answered; the first answer wins. A twin takes AI budget like any call.
+- Preload uses no AI: it remembers stored and Go-parsed specs; AI reads for the gaps happen only when the pick, `get_specs` or repair needs them.
+- Relay calls in flight capped at 3 (was 4).
+- When the agent loop gives no build, the single pick runs if there is time for it.
+- Digikala client: at most 4 requests in flight; one retry after 429, honoring Retry-After (capped at 2 s).
+- Graphics web lookups: card makers' pages often give only a recommended PSU, so the prompt allows the GPU maker's board power (nvidia.com / amd.com / intel.com). Verified live: ASUS Dual RTX 3050 V2 → 130 W from nvidia.com.
+
+Still seen: the relay stalls on some single calls (a request that answers in 7 s on one try can hang 90 s on another). Hedging and the fallbacks hide this, but it costs extra calls.

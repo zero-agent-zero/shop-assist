@@ -21,6 +21,12 @@ type pickSpec struct {
 	warning string
 }
 
+// preload gives the pick what is known without AI: stored specs and what Go
+// parses from each candidate's table. A candidate with every field is known;
+// the rest stay provisional and get a full read (AI for the gaps) only when
+// the pick, the agent's get_specs or repair needs them. AI reads here would
+// run several relay calls at once right before the pick, and the relay
+// stalls when it gets more than a few at a time (live test, 2026-12-11).
 func (r *run) preload(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, preloadTimeout)
 	defer cancel()
@@ -29,7 +35,7 @@ func (r *run) preload(ctx context.Context) {
 	for range preloadWorkers {
 		workers.Go(func() {
 			for c := range queue {
-				_, _ = r.readCandidate(ctx, c, true)
+				r.previewCandidate(ctx, c)
 			}
 		})
 	}
@@ -52,6 +58,20 @@ send:
 	close(queue)
 	workers.Wait()
 	r.markPairings()
+}
+
+// previewCandidate remembers a candidate's stored and Go-parsed specs.
+func (r *run) previewCandidate(ctx context.Context, c candidate) {
+	res, err := r.previewSpec(ctx, c)
+	if err != nil {
+		return // unknown until a read
+	}
+	if !res.MatchesCategory {
+		r.remember(c, specRead{result: res, known: true})
+		return
+	}
+	complete := len(specread.Missing(c.category, res.Specs)) == 0
+	r.remember(c, specRead{result: res, known: complete, provisional: !complete})
 }
 
 func (r *run) pickSpec(c candidate) pickSpec {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -82,16 +83,25 @@ var (
 const MaxAICalls = 24
 
 // Per-call limits inside the request's own limit, so one stalled call cannot
-// use the whole request. With low effort the relay answers a pick in 10-14 s.
-// pickTries is how many times the pick is tried when a try passes pickTimeout:
-// the relay now and then stalls on a call it would answer in 10-14 s.
-const pickTries = 2
+// use the whole request. With low effort the relay answers a pick in 10-14 s;
+// a call that stalls gets a twin after hedgeDelay (see hedged).
 
 // The limits are variables so tests can shorten them.
 var (
 	pickTimeout = 22 * time.Second
 	readTimeout = 12 * time.Second
 )
+
+// pickFallbackTime is the time a hedged pick and the picked parts' reads need
+// when the agent loop gives no build.
+var pickFallbackTime = hedgeDelay + pickTimeout + readTimeout
+
+func timeLeft(ctx context.Context) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok {
+		return time.Until(deadline)
+	}
+	return time.Duration(1<<63 - 1)
+}
 
 // errCapped means MaxAICalls were used; the caller skips optional work.
 var errCapped = errors.New("ai call cap reached")
@@ -106,13 +116,9 @@ type aiBudget struct {
 }
 
 func (b *aiBudget) take() bool {
-	return b.takeBefore(MaxAICalls)
-}
-
-func (b *aiBudget) takeBefore(limit int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.denied || b.granted >= limit {
+	if b.denied || b.granted >= MaxAICalls {
 		return false
 	}
 	if !b.allow() {
@@ -145,11 +151,8 @@ func NewSuggester(o Options) *Suggester {
 
 // chat makes one AI call through the budget.
 func (s *Suggester) chat(ctx context.Context, calls *aiBudget, msgs []llm.Message) (string, error) {
-	if !calls.take() {
-		if calls.wasDenied() {
-			return "", ErrRateLimited
-		}
-		return "", errCapped
+	if err := calls.start(); err != nil {
+		return "", err
 	}
 	reply, err := s.o.Chat.Chat(ctx, msgs)
 	if err != nil {
@@ -180,10 +183,16 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	}
 	if s.o.Agent != nil {
 		a, err := r.agent(ctx, s.o.Agent)
-		if err != nil {
+		if err == nil {
+			return r.result(a), nil
+		}
+		// The loop gave no build at all. The relay often stalls on the long
+		// prompt with tools while it answers the same prompt without tools,
+		// so the single pick below is the fallback while there is time for it.
+		if !(errors.Is(err, ErrAISlow) || errors.Is(err, ErrUnavailable)) || timeLeft(ctx) < pickFallbackTime {
 			return Result{}, err
 		}
-		return r.result(a), nil
+		log.Printf("interview: agent loop gave no build (%v); trying a single pick", err)
 	}
 
 	reply, slow, err := s.pick(ctx, calls, r.pickMessages())
@@ -213,16 +222,13 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 func (s *Suggester) pick(ctx context.Context, calls *aiBudget, msgs []llm.Message) (reply string, slow bool, err error) {
 	// Low effort halves the pick on the relay without changing what it picks.
 	ctx = llm.WithReasoningEffort(ctx, "low")
-	for try := 0; try < pickTries; try++ {
-		pickCtx, cancel := context.WithTimeout(ctx, pickTimeout)
-		reply, err = s.chat(pickCtx, calls, msgs)
-		slow = errors.Is(pickCtx.Err(), context.DeadlineExceeded)
-		cancel()
-		if err == nil || !slow || ctx.Err() != nil {
-			break
+	return hedged(ctx, calls.start, func(ctx context.Context) (string, error) {
+		reply, err := s.o.Chat.Chat(ctx, msgs)
+		if err != nil {
+			return "", unavailable("chat", err)
 		}
-	}
-	return reply, slow, err
+		return reply, nil
+	})
 }
 
 func (r *run) result(a *attempt) Result {

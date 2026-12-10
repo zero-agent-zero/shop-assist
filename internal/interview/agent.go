@@ -170,27 +170,18 @@ func agentToolContext(ctx context.Context) (context.Context, context.CancelFunc)
 
 func (r *run) agentTurn(ctx context.Context, chat agentConverse, messages []llm.Message, tools []llm.Tool) (llm.Reply, error) {
 	ctx = llm.WithReasoningEffort(ctx, "low")
-	for try := 0; try < pickTries; try++ {
-		if !r.calls.take() {
-			if r.calls.wasDenied() {
-				return llm.Reply{}, ErrRateLimited
-			}
-			return llm.Reply{}, errCapped
-		}
-		turnCtx, cancel := context.WithTimeout(ctx, pickTimeout)
-		reply, err := chat.Converse(turnCtx, messages, tools)
-		slow := errors.Is(turnCtx.Err(), context.DeadlineExceeded)
-		cancel()
-		switch {
-		case err == nil:
-			return reply, nil
-		case !slow:
-			return llm.Reply{}, unavailable("agent turn", err)
-		case ctx.Err() != nil || try+1 == pickTries || agentTimeLeft(ctx) < agentFinalReserve:
-			return llm.Reply{}, ErrAISlow
-		}
+	reply, slow, err := hedged(ctx, r.calls.start, func(ctx context.Context) (llm.Reply, error) {
+		return chat.Converse(ctx, messages, tools)
+	})
+	switch {
+	case err == nil:
+		return reply, nil
+	case errors.Is(err, ErrRateLimited), errors.Is(err, errCapped):
+		return llm.Reply{}, err
+	case slow || ctx.Err() != nil:
+		return llm.Reply{}, ErrAISlow
 	}
-	return llm.Reply{}, ErrAISlow
+	return llm.Reply{}, unavailable("agent turn", err)
 }
 
 func newAgentAttempt() *attempt {
