@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,12 +19,12 @@ var ErrBuildNotFound = errors.New("build not found")
 
 func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT b.id,b.name,b.updated_at,coalesce(sum(s.price_tomans),0)::bigint,
+		SELECT b.id,b.name,b.updated_at,coalesce(sum(s.price_tomans*s.quantity),0)::bigint,
 		       count(s.category) FILTER (WHERE s.price_tomans IS NULL),
-		       b.budget_tomans,count(s.category),b.share_token IS NOT NULL,
-		       coalesce(sum(s.price_tomans) FILTER (WHERE s.price_source='manual'),0)::bigint,
+		       b.budget_tomans,count(DISTINCT s.category),b.share_token IS NOT NULL,
+		       coalesce(sum(s.price_tomans*s.quantity) FILTER (WHERE s.price_source='manual'),0)::bigint,
 		       count(s.price_tomans) FILTER (WHERE s.price_source='manual'),
-		       coalesce(sum(s.price_tomans) FILTER (WHERE s.price_source='digikala'),0)::bigint,
+		       coalesce(sum(s.price_tomans*s.quantity) FILTER (WHERE s.price_source='digikala'),0)::bigint,
 		       count(s.price_tomans) FILTER (WHERE s.price_source='digikala'),
 		       min(s.price_updated_at) FILTER (WHERE s.price_source='digikala' AND s.price_tomans IS NOT NULL)
 		FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
@@ -65,8 +66,8 @@ const buildQuery = `
 	           'category',s.category,'catalogId',s.catalog_id,'customName',s.custom_name,
 	           'specs',coalesce(c.specs,s.specs),'priceTomans',s.price_tomans,
 	           'priceUpdatedAt',s.price_updated_at,'priceSource',s.price_source,'digikala',s.digikala,
-	           'aiFields',s.ai_fields
-	       )) ORDER BY s.category) FILTER (WHERE s.category IS NOT NULL),'[]'::jsonb)
+	           'aiFields',s.ai_fields,'quantity',nullif(s.quantity,1)
+	       )) ORDER BY s.category,s.position) FILTER (WHERE s.category IS NOT NULL),'[]'::jsonb)
 	FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
 	LEFT JOIN catalog_parts c ON c.id=s.catalog_id`
 
@@ -86,7 +87,11 @@ func scanBuild(row pgx.Row) (builder.Build, error) {
 	review := builder.ReviewSelections(build.Selections)
 	build.TotalTomans, build.MissingPrices = review.TotalTomans, review.MissingPrices
 	build.Checks, build.Power, build.Prices = review.Checks, review.Power, review.Prices
-	build.PartCount = len(build.Selections)
+	categories := make(map[builder.Category]bool, len(build.Selections))
+	for _, selection := range build.Selections {
+		categories[selection.Category] = true
+	}
+	build.PartCount = len(categories)
 	build.Shared = build.ShareToken != ""
 	return build, nil
 }
@@ -160,12 +165,41 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 		return builder.Build{}, err
 	}
 
+	// Single categories match their previous row by category. Drives match
+	// the first unused previous drive with the same identity, so reordered or
+	// identical drives keep their own unedited manual prices.
 	byCategory := make(map[builder.Category]builder.Selection, len(previous.Selections))
+	var previousDrives []builder.Selection
 	for _, selection := range previous.Selections {
-		byCategory[selection.Category] = selection
+		if selection.Category == builder.Storage {
+			previousDrives = append(previousDrives, selection)
+		} else {
+			byCategory[selection.Category] = selection
+		}
 	}
+	usedDrives := make([]bool, len(previousDrives))
+	previousFor := func(selection builder.Selection) (builder.Selection, bool) {
+		if selection.Category != builder.Storage {
+			old, exists := byCategory[selection.Category]
+			return old, exists
+		}
+		key := driveIdentity(selection)
+		for i, old := range previousDrives {
+			if !usedDrives[i] && driveIdentity(old) == key {
+				usedDrives[i] = true
+				return old, true
+			}
+		}
+		return builder.Selection{}, false
+	}
+	drivePosition := 0
 	for _, requested := range input.Selections {
 		selection := requested.Selection
+		position := 0
+		if selection.Category == builder.Storage {
+			position = drivePosition
+			drivePosition++
+		}
 		source, snapshot := builder.PriceManual, any(nil)
 		if selection.PriceSource == builder.PriceDigikala && selection.Digikala != nil {
 			// The handler has already verified the quote; store it as given.
@@ -176,7 +210,7 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 				fetched := selection.Digikala.FetchedAt
 				selection.PriceUpdatedAt = &fetched
 			}
-		} else if old, exists := byCategory[selection.Category]; exists {
+		} else if old, hasOld := previousFor(selection); hasOld {
 			if old.CatalogID != selection.CatalogID || old.CustomName != selection.CustomName {
 				if !requested.PriceEdited {
 					selection.PriceTomans = nil
@@ -198,9 +232,9 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 			aiFields = selection.AIFields
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at,price_source,digikala,ai_fields)
-			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9,$10)
-		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt, source, snapshot, aiFields); err != nil {
+			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at,price_source,digikala,ai_fields,position,quantity)
+			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9,$10,$11,$12)
+		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt, source, snapshot, aiFields, position, selection.Units()); err != nil {
 			return builder.Build{}, err
 		}
 	}
@@ -212,6 +246,19 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 		return builder.Build{}, err
 	}
 	return build, nil
+}
+
+// driveIdentity is what makes two drive rows the same drive: catalog ID,
+// else Digikala product, else the trimmed custom name.
+func driveIdentity(selection builder.Selection) string {
+	switch {
+	case selection.CatalogID != "":
+		return "c:" + selection.CatalogID
+	case selection.Digikala != nil:
+		return "d:" + strconv.FormatInt(selection.Digikala.ProductID, 10)
+	default:
+		return "n:" + strings.TrimSpace(selection.CustomName)
+	}
 }
 
 func (s *Store) DeleteBuild(ctx context.Context, owner int64, id string) error {
