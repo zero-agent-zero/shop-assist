@@ -16,8 +16,9 @@ import (
 // ParserVersion invalidates cached reads when the prompt or parser changes.
 const ParserVersion = 2 // 2: CPUs also read integratedGraphics
 
-// MaxAge is how long a cached read stays fresh.
-const MaxAge = 90 * 24 * time.Hour
+// MaxAge is how long a cached read stays fresh; older reads are read again
+// and replaced, so part data follows Digikala's pages.
+const MaxAge = 7 * 24 * time.Hour
 
 var (
 	ErrRateLimited       = errors.New("spec read rate limited")

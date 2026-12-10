@@ -77,7 +77,8 @@ func (s *Store) ClearCatalogMatch(ctx context.Context, partID string) (bool, err
 	return tag.RowsAffected() == 1, nil
 }
 
-// LearnPart inserts a verified part; false when its id or product exists.
+// LearnPart stores a verified part, replacing a learned row with the same id.
+// It returns false when a seed row has the id or owns the Digikala product.
 func (s *Store) LearnPart(ctx context.Context, part catalog.Part, at time.Time) (bool, error) {
 	if part.DigikalaProductID <= 0 || part.ID != fmt.Sprintf("dk-%d", part.DigikalaProductID) {
 		return false, errors.New("learned part id must be dk-<productId>")
@@ -94,11 +95,18 @@ func (s *Store) LearnPart(ctx context.Context, part catalog.Part, at time.Time) 
 	if err := builder.ValidateSpecs(part.Category, part.Specs); err != nil {
 		return false, err
 	}
+	// A learned row is replaced with what was just verified; a seed row is
+	// never touched, whether it has the id or owns the product.
 	tag, err := s.pool.Exec(ctx, `
 		INSERT INTO catalog_parts(id,category,manufacturer,model,source_url,specs,origin,digikala_product_id,learned_at)
 		VALUES($1,$2,$3,$4,$5,$6,'learned',$7,$8)
-		ON CONFLICT DO NOTHING
+		ON CONFLICT (id) DO UPDATE SET category=excluded.category, manufacturer=excluded.manufacturer,
+			model=excluded.model, source_url=excluded.source_url, specs=excluded.specs, learned_at=excluded.learned_at
+		WHERE catalog_parts.origin='learned'
 	`, part.ID, part.Category, part.Manufacturer, part.Model, part.SourceURL, part.Specs, part.DigikalaProductID, at)
+	if isViolation(err, "23505") {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}

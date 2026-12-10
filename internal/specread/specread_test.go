@@ -212,7 +212,7 @@ func TestReadUsesFreshCache(t *testing.T) {
 	store := newMemStore()
 	store.rows[storeKey(7, builder.CPU)] = Cached{
 		ProductID: 7, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5"}, AIFields: []string{"socket"},
-		MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow.Add(-89 * 24 * time.Hour),
+		MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow.Add(-6 * 24 * time.Hour),
 	}
 	chat := &fakeChat{reply: `{}`}
 	var loads counter
@@ -233,7 +233,7 @@ func TestReadUsesFreshCache(t *testing.T) {
 func TestReadRereadsStaleCache(t *testing.T) {
 	stale := []Cached{
 		{ParserVersion: 0, ReadAt: testNow},
-		{ParserVersion: ParserVersion, ReadAt: testNow.Add(-91 * 24 * time.Hour)},
+		{ParserVersion: ParserVersion, ReadAt: testNow.Add(-8 * 24 * time.Hour)},
 	}
 	for _, row := range stale {
 		store := newMemStore()
@@ -619,3 +619,29 @@ func TestCPUReadsIntegratedGraphics(t *testing.T) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// Stored reads are reused for a week, then read again and replaced.
+func TestCachedReadExpiresAfterAWeek(t *testing.T) {
+	if MaxAge != 7*24*time.Hour {
+		t.Fatalf("MaxAge = %v", MaxAge)
+	}
+	for days, reread := range map[int]bool{6: false, 8: true} {
+		store := newMemStore()
+		store.rows[storeKey(7, builder.CPU)] = Cached{ProductID: 7, Category: builder.CPU, Specs: builder.Specs{Socket: "AM4"},
+			AIFields: []string{"socket"}, MatchesCategory: true, ParserVersion: ParserVersion,
+			ReadAt: testNow.Add(-time.Duration(days) * 24 * time.Hour)}
+		chat := &fakeChat{reply: `{"socket":"AM5"}`}
+		var loads counter
+		var allows atomic.Int32
+		got, err := newTestReader(chat, store).Read(context.Background(), 7, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (chat.calls.Load() == 1) != reread || got.Cached == reread {
+			t.Errorf("%d days: read %+v, chat calls %d", days, got, chat.calls.Load())
+		}
+		if saved, _ := store.row(7, builder.CPU); reread && (saved.Specs.Socket != "AM5" || !saved.ReadAt.Equal(testNow)) {
+			t.Errorf("%d days: row not replaced: %+v", days, saved)
+		}
+	}
+}

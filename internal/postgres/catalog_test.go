@@ -14,6 +14,7 @@ import (
 )
 
 func yes() *bool { v := true; return &v }
+func no() *bool  { v := false; return &v }
 
 func learnedCPU(id int64) catalog.Part {
 	return catalog.Part{ID: fmt.Sprintf("dk-%d", id), Category: builder.CPU, Manufacturer: "AMD", Model: "Ryzen X",
@@ -78,7 +79,7 @@ func TestLearnPartAndList(t *testing.T) {
 	if ok, err := db.LearnPart(ctx, learnedCPU(777), at); err != nil || !ok {
 		t.Fatalf("learn = %v, %v", ok, err)
 	}
-	if ok, err := db.LearnPart(ctx, learnedCPU(777), at); err != nil || ok {
+	if ok, err := db.LearnPart(ctx, learnedCPU(777), at); err != nil || !ok {
 		t.Fatalf("relearn = %v, %v", ok, err)
 	}
 	check := func() {
@@ -98,6 +99,53 @@ func TestLearnPartAndList(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
+}
+
+func TestLearnPartUpdatesLearnedRow(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	first := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	if ok, err := db.LearnPart(ctx, learnedCPU(790), first); err != nil || !ok {
+		t.Fatalf("learn = %v, %v", ok, err)
+	}
+	again := learnedCPU(790)
+	again.Model, again.Manufacturer = "Ryzen 5 7600", "AMD Inc"
+	again.Specs = builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: no()}
+	later := first.Add(48 * time.Hour)
+	if ok, err := db.LearnPart(ctx, again, later); err != nil || !ok {
+		t.Fatalf("relearn = %v, %v", ok, err)
+	}
+	got := catalogPart(t, db, "dk-790")
+	if got.Model != "Ryzen 5 7600" || got.Manufacturer != "AMD Inc" || got.Specs.PowerWatts != 88 ||
+		got.Specs.IntegratedGraphics == nil || *got.Specs.IntegratedGraphics || got.LearnedAt == nil || !got.LearnedAt.Equal(later) {
+		t.Fatalf("part = %+v", got)
+	}
+}
+
+func TestLearnPartNeverTouchesSeed(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	if err := db.Seed(ctx); err != nil {
+		t.Fatal(err)
+	}
+	parts, err := db.Catalog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := firstParts(parts, builder.CPU, 1)[0]
+	if ok, err := db.MatchCatalogPart(ctx, seed.ID, 791); err != nil || !ok {
+		t.Fatalf("match = %v, %v", ok, err)
+	}
+	// A seed row owns product 791: learning it changes nothing.
+	if ok, err := db.LearnPart(ctx, learnedCPU(791), time.Now()); err != nil || ok {
+		t.Fatalf("learn over seed = %v, %v", ok, err)
+	}
+	if got := catalogPart(t, db, seed.ID); got.Origin != catalog.OriginSeed || got.Model != seed.Model || got.LearnedAt != nil {
+		t.Fatalf("seed changed: %+v", got)
+	}
+	if learned, err := db.LearnedParts(ctx); err != nil || len(learned) != 0 {
+		t.Fatalf("learned = %+v, %v", learned, err)
+	}
 }
 
 func TestLearnPartRejectsInvalid(t *testing.T) {
