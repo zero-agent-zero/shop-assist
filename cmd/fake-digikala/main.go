@@ -16,9 +16,10 @@
 // It also fakes an OpenAI-compatible relay at POST /openai/v1/chat/completions.
 // It answers 401 unless the bearer token equals -llm-key. The reply depends on
 // the system message:
-//   - "Step: chat": a question when the visitor's last message has no digits
-//     (a list without a budget when it may not ask), otherwise a gaming
-//     shopping list with the visitor's budget in millions of tomans.
+//   - "Step: chat": a question with two budget options when the visitor's last
+//     message has no digits (a list without a budget when it may not ask),
+//     otherwise a premium gaming shopping list (AMD CPU, Nvidia graphics,
+//     power cuts as a priority) with the visitor's budget in millions of tomans.
 //   - "Step: match": no catalog part matches.
 //   - "Step: pick": the first candidate of each category, the next two as
 //     alternatives.
@@ -387,7 +388,7 @@ func chatReply(visitor string, final bool) string {
 	case run == "" && final:
 		return `{"needs": {"budgetTomans": 0, "needsGraphics": true, "parts": {}}}`
 	case run == "":
-		return `{"ask": "برای چه بازی‌هایی و با چه بودجه‌ای؟"}`
+		return `{"ask": "برای چه بازی‌هایی و با چه بودجه‌ای؟", "options": ["۸۰ میلیون تومان", "۱۵۰ میلیون تومان"]}`
 	}
 	millions, _ := strconv.Atoi(strings.Map(func(r rune) rune {
 		if r >= '۰' && r <= '۹' {
@@ -399,6 +400,10 @@ func chatReply(visitor string, final bool) string {
 		"budgetTomans":  millions * 1_000_000,
 		"summary":       "بازی در 1080p",
 		"needsGraphics": true,
+		"tier":          "premium",
+		"cpuBrand":      "amd",
+		"gpuBrand":      "nvidia",
+		"priorities":    []string{"power_cuts"},
 		"parts": map[string]any{
 			"graphics": map[string]any{"want": "RTX 4060-class card for 1080p high settings", "query": "کارت گرافیک RTX 4060", "share": 0.3},
 		},
