@@ -5,16 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/specparse"
 )
 
 // ParserVersion invalidates cached reads when the prompt or parser changes.
-const ParserVersion = 3 // 2: CPUs also read integratedGraphics; 3: RAM, board and drive counts
+const ParserVersion = 4 // Go parses the spec table first.
 
 // MaxAge is how long a cached read stays fresh; older reads are read again
 // and replaced, so part data follows Digikala's pages.
@@ -34,7 +36,7 @@ type Chatter interface {
 // Result is one product's specs for a category.
 type Result struct {
 	Specs           builder.Specs
-	AIFields        []string // PresentFields(Specs); empty when !MatchesCategory
+	AIFields        []string // PresentFields(Specs) contributed by the model
 	MatchesCategory bool
 	Cached          bool
 }
@@ -108,8 +110,8 @@ func flightKey(productID int64, category builder.Category) string {
 }
 
 // Read returns the category's specs for a product. load fetches the spec
-// table on a miss; allow is asked once, after load and right before the LLM
-// call, and false gives ErrRateLimited.
+// table on a miss. If the table parser leaves gaps, allow is asked before
+// the model call, and false gives ErrRateLimited.
 func (r *Reader) Read(ctx context.Context, productID int64, category builder.Category,
 	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (Result, error) {
 	if len(builder.CategoryFields(category)) == 0 {
@@ -240,12 +242,20 @@ func (r *Reader) read(ctx context.Context, f *flight, productID int64, category 
 		f.specs = &loaded
 	}
 	specs := *f.specs
+	parsed, have := specparse.Parse(category, specs.Rows)
+	missing := slices.DeleteFunc(specparse.Needed(category), func(field string) bool {
+		return slices.Contains(have, field)
+	})
+	if len(missing) == 0 {
+		res := Result{Specs: parsed, MatchesCategory: true}
+		return res, r.cacheRow(productID, category, res, "go", specs), nil
+	}
 	if !allow() {
 		return Result{}, nil, ErrRateLimited
 	}
 
 	chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
-	reply, err := r.o.Chat.Chat(chatCtx, Prompt(category, specs))
+	reply, err := r.o.Chat.Chat(chatCtx, Prompt(category, specs, missing))
 	cancel()
 	if err != nil {
 		log.Printf("specread: chat for product %d (%s): %v", productID, category, err)
@@ -256,19 +266,27 @@ func (r *Reader) read(ctx context.Context, f *flight, productID int64, category 
 		log.Printf("specread: unusable reply for product %d (%s)", productID, category)
 		return Result{}, nil, ErrUnavailable
 	}
-	if len(specs.Rows) == 0 || r.o.Store == nil {
-		return res, nil, nil
+	if res.MatchesCategory {
+		res.Specs = fillGaps(parsed, res.Specs)
+		res.AIFields = builder.KeepAIFields(res.Specs, missing)
 	}
-	return res, &Cached{
+	return res, r.cacheRow(productID, category, res, r.o.Model, specs), nil
+}
+
+func (r *Reader) cacheRow(productID int64, category builder.Category, res Result, model string, specs pricing.ProductSpecs) *Cached {
+	if len(specs.Rows) == 0 || r.o.Store == nil {
+		return nil
+	}
+	return &Cached{
 		ProductID:       productID,
 		Category:        category,
 		Specs:           res.Specs,
 		AIFields:        res.AIFields,
 		MatchesCategory: res.MatchesCategory,
-		Model:           r.o.Model,
+		Model:           model,
 		ParserVersion:   ParserVersion,
 		ReadAt:          r.o.Now(),
-	}, nil
+	}
 }
 
 // save stores a read, bounded by SaveTimeout.

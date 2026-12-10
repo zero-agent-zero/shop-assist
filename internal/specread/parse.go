@@ -1,6 +1,7 @@
 package specread
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"strings"
@@ -178,4 +179,28 @@ func readBool(raw json.RawMessage) *bool {
 		}
 	}
 	return nil
+}
+
+// fillGaps keeps every field read from the table, including an explicit
+// false for integrated graphics.
+func fillGaps(table, ai builder.Specs) builder.Specs {
+	if len(table.FormFactors) == 0 {
+		table.FormFactors = ai.FormFactors
+	}
+	if len(table.Sockets) == 0 {
+		table.Sockets = ai.Sockets
+	}
+	table.Socket = cmp.Or(table.Socket, ai.Socket)
+	table.Memory = cmp.Or(table.Memory, ai.Memory)
+	table.FormFactor = cmp.Or(table.FormFactor, ai.FormFactor)
+	table.PowerWatts = cmp.Or(table.PowerWatts, ai.PowerWatts)
+	table.Wattage = cmp.Or(table.Wattage, ai.Wattage)
+	table.StickGB = cmp.Or(table.StickGB, ai.StickGB)
+	table.Sticks = cmp.Or(table.Sticks, ai.Sticks)
+	table.MemorySlots = cmp.Or(table.MemorySlots, ai.MemorySlots)
+	table.M2Slots = cmp.Or(table.M2Slots, ai.M2Slots)
+	table.DriveType = cmp.Or(table.DriveType, ai.DriveType)
+	table.CapacityGB = cmp.Or(table.CapacityGB, ai.CapacityGB)
+	table.IntegratedGraphics = cmp.Or(table.IntegratedGraphics, ai.IntegratedGraphics)
+	return table
 }

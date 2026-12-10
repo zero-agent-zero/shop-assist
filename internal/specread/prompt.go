@@ -1,5 +1,5 @@
-// Package specread reads a Digikala product's spec table with a language
-// model and keeps only the values our own normalization accepts.
+// Package specread reads and caches Digikala product specs, using a
+// language model to fill gaps in the table parser.
 package specread
 
 import (
@@ -10,6 +10,7 @@ import (
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/specparse"
 )
 
 const maxUserRunes = 6000
@@ -59,23 +60,25 @@ func FieldGuide(category builder.Category, field string) string {
 		return `"driveType": "NVME" for an M.2 NVMe SSD, "SATA" for a SATA SSD (2.5 inch or M.2 SATA), "HDD" for a hard disk`
 	case "capacityGB":
 		return `"capacityGB": the capacity in GB as an integer, with 1 TB = 1000, e.g. 512 or 2000`
+	case "integratedGraphics":
+		return `"integratedGraphics": true when the CPU has built-in graphics (a display output without a graphics card), false when it has none (e.g. Ryzen "F" or Intel "F" models)`
 	}
 	return ""
 }
 
-// Prompt builds the system and user messages for reading a product's specs.
-func Prompt(category builder.Category, specs pricing.ProductSpecs) []llm.Message {
+// Prompt asks for the specified fields. A nil list asks for every needed field.
+func Prompt(category builder.Category, specs pricing.ProductSpecs, fields []string) []llm.Message {
 	name := categoryNames[category]
 	var sys strings.Builder
 	sys.WriteString("You read PC part specifications from a Digikala product page.\n")
 	fmt.Fprintf(&sys, "Category: %s\n", category)
 	sys.WriteString("Reply with one JSON object only, no prose, with these keys:\n")
 	fmt.Fprintf(&sys, `- "matchesCategory": true, or false when the product is not a %s`+"\n", name)
-	for _, field := range builder.CategoryFields(category) {
-		fmt.Fprintf(&sys, "- %s\n", FieldGuide(category, field))
+	if fields == nil {
+		fields = specparse.Needed(category)
 	}
-	if category == builder.CPU {
-		sys.WriteString(`- "integratedGraphics": true when the CPU has built-in graphics (a display output without a graphics card), false when it has none (e.g. Ryzen "F" or Intel "F" models)` + "\n")
+	for _, field := range fields {
+		fmt.Fprintf(&sys, "- %s\n", FieldGuide(category, field))
 	}
 	sys.WriteString("Use null for anything the page does not state. Never guess.")
 

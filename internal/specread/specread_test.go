@@ -19,15 +19,19 @@ import (
 var testNow = time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 
 type fakeChat struct {
-	reply   string
-	err     error
-	calls   atomic.Int32
-	started chan struct{} // optional: receives once per call
-	release chan struct{} // optional: Chat blocks until closed
+	reply    string
+	err      error
+	calls    atomic.Int32
+	started  chan struct{}      // optional: receives once per call
+	release  chan struct{}      // optional: Chat blocks until closed
+	messages chan []llm.Message // optional: records the request
 }
 
-func (f *fakeChat) Chat(ctx context.Context, _ []llm.Message) (string, error) {
+func (f *fakeChat) Chat(ctx context.Context, messages []llm.Message) (string, error) {
 	f.calls.Add(1)
+	if f.messages != nil {
+		f.messages <- messages
+	}
 	if f.started != nil {
 		f.started <- struct{}{}
 	}
@@ -108,7 +112,7 @@ func newTestReader(chat Chatter, store Store) *Reader {
 }
 
 func TestPromptListsOnlyCategoryFields(t *testing.T) {
-	msgs := Prompt(builder.CPU, ryzenSpecs)
+	msgs := Prompt(builder.CPU, ryzenSpecs, nil)
 	if len(msgs) != 2 || msgs[0].Role != "system" || msgs[1].Role != "user" {
 		t.Fatalf("messages = %+v", msgs)
 	}
@@ -126,7 +130,7 @@ func TestPromptListsOnlyCategoryFields(t *testing.T) {
 			t.Errorf("system mentions %q:\n%s", bad, system)
 		}
 	}
-	board := Prompt(builder.Motherboard, ryzenSpecs)[0].Content
+	board := Prompt(builder.Motherboard, ryzenSpecs, nil)[0].Content
 	for _, want := range []string{"EATX", "ATX", "MATX", "ITX", "Category: motherboard"} {
 		if !strings.Contains(board, want) {
 			t.Errorf("motherboard system lacks %q", want)
@@ -138,7 +142,7 @@ func TestPromptListsOnlyCategoryFields(t *testing.T) {
 			t.Errorf("user lacks %q:\n%s", want, user)
 		}
 	}
-	bare := Prompt(builder.CPU, pricing.ProductSpecs{Title: "Ryzen"})[1].Content
+	bare := Prompt(builder.CPU, pricing.ProductSpecs{Title: "Ryzen"}, nil)[1].Content
 	if bare != "Product: Ryzen" {
 		t.Errorf("title-only user = %q", bare)
 	}
@@ -146,7 +150,7 @@ func TestPromptListsOnlyCategoryFields(t *testing.T) {
 	for range 1000 {
 		long.Rows = append(long.Rows, pricing.SpecRow{Title: "عنوان", Value: "مقدار طولانی"})
 	}
-	if n := len([]rune(Prompt(builder.CPU, long)[1].Content)); n > 6000 {
+	if n := len([]rune(Prompt(builder.CPU, long, nil)[1].Content)); n > 6000 {
 		t.Errorf("user message has %d runes", n)
 	}
 }
@@ -266,7 +270,7 @@ func TestReadCachesOnlyWithSpecTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRow := Cached{ProductID: 1, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
-		AIFields: []string{"socket", "powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow}
+		AIFields: []string{"powerWatts"}, MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow}
 	if row, ok := store.row(1, builder.CPU); !ok || !reflect.DeepEqual(row, wantRow) {
 		t.Errorf("saved %+v, want %+v", row, wantRow)
 	}
@@ -591,10 +595,10 @@ func TestReadRecoversFromPanic(t *testing.T) {
 // A CPU read also says whether it has integrated graphics, so a build
 // without a graphics card can be checked; it is not an AI field.
 func TestCPUReadsIntegratedGraphics(t *testing.T) {
-	if sys := Prompt(builder.CPU, ryzenSpecs)[0].Content; !strings.Contains(sys, `"integratedGraphics"`) {
+	if sys := Prompt(builder.CPU, ryzenSpecs, nil)[0].Content; !strings.Contains(sys, `"integratedGraphics"`) {
 		t.Fatalf("cpu prompt lacks integratedGraphics:\n%s", sys)
 	}
-	if sys := Prompt(builder.Motherboard, ryzenSpecs)[0].Content; strings.Contains(sys, "integratedGraphics") {
+	if sys := Prompt(builder.Motherboard, ryzenSpecs, nil)[0].Content; strings.Contains(sys, "integratedGraphics") {
 		t.Fatal("motherboard prompt asks integratedGraphics")
 	}
 	for reply, want := range map[string]*bool{
@@ -653,7 +657,7 @@ func TestReadsMemoryBoardAndDriveCounts(t *testing.T) {
 		builder.Motherboard: {`"memorySlots"`, `"m2Slots"`},
 		builder.Storage:     {`"driveType"`, `"capacityGB"`},
 	} {
-		sys := Prompt(cat, ryzenSpecs)[0].Content
+		sys := Prompt(cat, ryzenSpecs, nil)[0].Content
 		for _, key := range keys {
 			if !strings.Contains(sys, key) {
 				t.Errorf("%s prompt lacks %s", cat, key)
@@ -678,5 +682,102 @@ func TestReadsMemoryBoardAndDriveCounts(t *testing.T) {
 	}
 	if ParserVersion < 3 {
 		t.Fatalf("ParserVersion %d: stored reads lack the new fields", ParserVersion)
+	}
+}
+
+func TestReadSkipsAIWhenTableIsParsed(t *testing.T) {
+	table := pricing.ProductSpecs{Rows: []pricing.SpecRow{{Title: "سازگار با سوکت‌های", Value: "AM5 / LGA 1700"}}}
+	for _, allow := range []bool{true, false} {
+		t.Run(map[bool]string{true: "budget available", false: "rate limited"}[allow], func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			chat := &fakeChat{}
+			store := newMemStore()
+			store.saved = make(chan Cached, 1)
+			var loads counter
+			var allows atomic.Int32
+			reader := newTestReader(chat, store)
+			got, err := reader.Read(ctx, 1, builder.Cooler, loads.load(table, nil), allowWith(allow, &allows))
+			if err != nil || !got.MatchesCategory || !reflect.DeepEqual(got.Specs.Sockets, []string{"AM5", "LGA1700"}) ||
+				got.AIFields != nil || chat.calls.Load() != 0 || allows.Load() != 0 {
+				t.Fatalf("read = %+v, %v; chat %d, allow %d", got, err, chat.calls.Load(), allows.Load())
+			}
+			select {
+			case row := <-store.saved:
+				if row.Model != "go" || row.ParserVersion != 4 || row.AIFields != nil || !reflect.DeepEqual(row.Specs, got.Specs) {
+					t.Fatalf("cached %+v", row)
+				}
+			case <-ctx.Done():
+				t.Fatal("Go read was not cached")
+			}
+			got, err = reader.Read(ctx, 1, builder.Cooler, loads.load(table, nil), allowWith(allow, &allows))
+			if err != nil || !got.Cached || got.AIFields != nil || loads.n.Load() != 1 {
+				t.Fatalf("cache read = %+v, %v; loads %d", got, err, loads.n.Load())
+			}
+		})
+	}
+}
+
+func TestReadAsksAIOnlyForMissingFields(t *testing.T) {
+	table := pricing.ProductSpecs{Rows: []pricing.SpecRow{
+		{Title: "سوکت پردازنده", Value: "AM5"},
+		{Title: "نوع حافظه قابل پشتیبانی", Value: "DDR5"},
+	}}
+	chat := &fakeChat{
+		reply:    `{"socket":"LGA1700","memory":"DDR4","formFactor":"ATX","memorySlots":4,"m2Slots":2}`,
+		messages: make(chan []llm.Message, 1),
+	}
+	var loads counter
+	var allows atomic.Int32
+	got, err := newTestReader(chat, nil).Read(context.Background(), 1, builder.Motherboard, loads.load(table, nil), allowWith(true, &allows))
+	want := builder.Specs{Socket: "AM5", Memory: "DDR5", FormFactor: "ATX", MemorySlots: 4, M2Slots: 2}
+	wantAI := []string{"formFactor", "memorySlots", "m2Slots"}
+	if err != nil || !got.MatchesCategory || !reflect.DeepEqual(got.Specs, want) ||
+		!reflect.DeepEqual(got.AIFields, wantAI) || chat.calls.Load() != 1 || allows.Load() != 1 {
+		t.Fatalf("read = %+v, %v; chat %d, allow %d", got, err, chat.calls.Load(), allows.Load())
+	}
+	system := (<-chat.messages)[0].Content
+	for _, key := range wantAI {
+		if !strings.Contains(system, `"`+key+`"`) {
+			t.Errorf("prompt lacks %s: %s", key, system)
+		}
+	}
+	for _, key := range []string{"socket", "memory"} {
+		if strings.Contains(system, `"`+key+`"`) {
+			t.Errorf("prompt asks for parsed %s: %s", key, system)
+		}
+	}
+}
+
+func TestReadDropsParsedFieldsOnMismatch(t *testing.T) {
+	chat := &fakeChat{reply: `{"matchesCategory":false}`}
+	var loads counter
+	var allows atomic.Int32
+	got, err := newTestReader(chat, nil).Read(context.Background(), 1, builder.CPU, loads.load(ryzenSpecs, nil), allowWith(true, &allows))
+	if err != nil || !reflect.DeepEqual(got, Result{MatchesCategory: false}) {
+		t.Fatalf("mismatch = %+v, %v", got, err)
+	}
+}
+
+func TestReadRereadsVersion3Cache(t *testing.T) {
+	store := newMemStore()
+	store.rows[storeKey(1, builder.Cooler)] = Cached{ProductID: 1, Category: builder.Cooler, Specs: builder.Specs{Sockets: []string{"AM4"}},
+		AIFields: []string{"sockets"}, MatchesCategory: true, ParserVersion: 3, ReadAt: testNow}
+	table := pricing.ProductSpecs{Rows: []pricing.SpecRow{{Title: "Supported sockets", Value: "AM5"}}}
+	var loads counter
+	got, err := newTestReader(nil, store).Read(context.Background(), 1, builder.Cooler, loads.load(table, nil), func() bool { return false })
+	if err != nil || got.Cached || !reflect.DeepEqual(got.Specs.Sockets, []string{"AM5"}) || loads.n.Load() != 1 {
+		t.Fatalf("read = %+v, %v; loads %d", got, err, loads.n.Load())
+	}
+}
+
+func TestPromptCanRequestIntegratedGraphicsAlone(t *testing.T) {
+	system := Prompt(builder.CPU, ryzenSpecs, []string{"integratedGraphics"})[0].Content
+	if !strings.Contains(system, `"integratedGraphics"`) || strings.Contains(system, `"socket"`) || strings.Contains(system, `"powerWatts"`) {
+		t.Fatalf("unexpected prompt: %s", system)
+	}
+	system = Prompt(builder.CPU, ryzenSpecs, []string{"powerWatts"})[0].Content
+	if !strings.Contains(system, `"powerWatts"`) || strings.Contains(system, `"integratedGraphics"`) {
+		t.Fatalf("unexpected prompt: %s", system)
 	}
 }
