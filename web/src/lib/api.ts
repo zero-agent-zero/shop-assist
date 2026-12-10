@@ -110,7 +110,7 @@ export const errorCodes = [
   'internal_error', 'network',
   'invalid_query', 'invalid_quote', 'invalid_request', 'digikala_unavailable', 'digikala_disabled',
   'ai_disabled', 'ai_unavailable',
-  'budget_needed', 'ai_busy', 'unavailable',
+  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
 
@@ -119,7 +119,11 @@ export type Features = { digikala: boolean; aiSpecs: boolean; interview: boolean
 /** One message of the "Help me choose" conversation. */
 export type Turn = { role: 'visitor' | 'assistant'; text: string }
 export type PartNeed = { want: string; query: string; share: number }
-export type Needs = { budgetTomans: number; summary: string; needsGraphics: boolean; parts: Partial<Record<Category, PartNeed>> }
+export type Tier = 'economy' | 'balanced' | 'premium'
+export type Needs = {
+  budgetTomans: number; summary: string; needsGraphics: boolean; parts: Partial<Record<Category, PartNeed>>
+  tier?: Tier; cpuBrand?: string; gpuBrand?: string; priorities?: string[]
+}
 export type Alternative = { selection: Selection; deltaTomans: number }
 export type SuggestResult = {
   selections: Selection[]
@@ -131,6 +135,8 @@ export type SuggestResult = {
   shortTomans: number
   passing: boolean
   failures?: string[]
+  /** Fixed advice ids, shown as interview.tip.<id>. */
+  tips?: string[]
 }
 export type InterviewLocale = 'fa' | 'en'
 
@@ -202,7 +208,7 @@ export const api = {
   readSpecs: (digikalaToken: string, category: Category, signal?: AbortSignal) =>
     request<SpecRead>('/specs/digikala', 'POST', { digikalaToken, category }, signal),
   interviewChat: (turns: Turn[], locale: InterviewLocale, suggestNow: boolean, signal?: AbortSignal) =>
-    request<{ ask?: string; needs?: Needs }>('/interview/chat', 'POST', { turns, locale, suggestNow }, signal),
+    request<{ ask?: string; options?: string[]; needs?: Needs }>('/interview/chat', 'POST', { turns, locale, suggestNow }, signal),
   interviewSuggest: (needs: Needs, locale: InterviewLocale, signal?: AbortSignal) =>
     request<SuggestResult>('/interview/suggest', 'POST', { needs, locale }, signal),
   shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),

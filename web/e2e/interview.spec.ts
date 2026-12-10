@@ -54,11 +54,19 @@ test('interview shows on the start screen and asks a follow-up', async ({ page }
   await expect(messages).toHaveCount(1)
   await expect(messages.first()).toHaveText(t.interview.opening)
   await expect(page.getByTestId('interview-suggest-now')).toBeDisabled()
-  await say(page, 'یک کامپیوتر برای بازی')
+  // The opening offers what the PC is for as tappable answers; a tap sends it.
+  const options = page.getByTestId('interview-option')
+  await expect(options).toHaveCount(4)
+  await expect(options.first()).toHaveText(t.interview.useGaming)
+  await options.first().click()
   await expect(messages).toHaveCount(3)
+  await expect(messages.nth(1)).toHaveText(t.interview.useGaming)
   await expect(messages.nth(1)).toHaveAttribute('data-role', 'visitor')
   await expect(messages.nth(2)).toHaveAttribute('data-role', 'assistant')
   await expect(messages.nth(2)).toContainText('بازی')
+  // The AI's question carries its own answers.
+  await expect(options).toHaveCount(2)
+  await expect(options.first()).toHaveText('۸۰ میلیون تومان')
   await expect(page.getByTestId('interview-suggest-now')).toBeEnabled()
   await fitsViewport(page)
 })
@@ -82,7 +90,7 @@ test('interview suggests a priced build, swaps an alternative and opens it in th
   await openInterview(page)
   await say(page, 'یک کامپیوتر برای بازی')
   await expect(page.getByTestId('interview-message')).toHaveCount(3)
-  await say(page, 'بودجه‌ام ۸۰ میلیون تومان است')
+  await page.getByTestId('interview-option').filter({ hasText: '۸۰ میلیون تومان' }).click()
   await expect(page.getByTestId('interview-progress')).toBeVisible()
 
   const result = page.getByTestId('interview-result')
@@ -97,6 +105,11 @@ test('interview suggests a priced build, swaps an alternative and opens it in th
   await expect(page.getByTestId('interview-part-graphics').locator('.ai-mark')).toHaveCount(1)
   await expect(page.getByTestId('interview-why')).toHaveCount(requiredCategories.length)
   await expect(page.getByTestId('interview-short')).toHaveCount(0)
+  // The fake relay asks for a premium build with AMD and Nvidia, and names power cuts.
+  await expect(page.getByTestId('interview-prefs')).toContainText(t.interview.tiers.premium)
+  await expect(page.getByTestId('interview-prefs')).toContainText('AMD')
+  await expect(page.getByTestId('interview-prefs')).toContainText('Nvidia')
+  await expect(page.getByTestId('interview-tips')).toContainText(t.interview.tip.ups)
   await fitsViewport(page)
 
   // Alternatives swap a part: its name and the total change.
@@ -150,4 +163,35 @@ test('interview is hidden when AI is off', async ({ page }) => {
   await expect(page.getByRole('heading', { name: t.builder.startTitle })).toBeVisible()
   await expect(page.getByRole('button', { name: t.builder.startEmpty })).toBeVisible()
   await expect(page.getByTestId('interview-start')).toHaveCount(0)
+})
+
+test('interview asks for a reload when the origin is rejected', async ({ page }) => {
+  await page.route('**/api/interview/chat', route => route.fulfill({ status: 403, json: { error: 'invalid_origin' } }))
+  await openInterview(page)
+  await say(page, '۲۰۰ میلیون')
+  await expect(page.getByTestId('interview-error')).toHaveText(t.errors.invalid_origin)
+})
+
+test('interview explains when the chosen brand is not on sale', async ({ page }) => {
+  await page.route('**/api/interview/suggest', route => route.fulfill({ status: 422, json: { error: 'brand_unavailable' } }))
+  await openInterview(page)
+  await say(page, 'بازی با بودجه ۸۰ میلیون')
+  await expect(page.getByTestId('interview-error')).toHaveText(t.interview.brandUnavailable)
+})
+
+test('typing instead of tapping still answers and clears the old answers', async ({ page }) => {
+  let calls = 0
+  await page.route('**/api/interview/chat', route => {
+    calls++
+    return route.fulfill({ json: calls === 1 ? { ask: 'اقتصادی یا حرفه‌ای؟', options: ['اقتصادی', 'حرفه‌ای'] } : { ask: 'برند خاصی مد نظرت هست؟' } })
+  })
+  await openInterview(page)
+  await say(page, 'برای بازی')
+  const options = page.getByTestId('interview-option')
+  await expect(options).toHaveCount(2)
+  await say(page, 'متعادل')
+  await expect(page.getByTestId('interview-message')).toHaveCount(5)
+  await expect(page.getByTestId('interview-message').nth(3)).toHaveText('متعادل')
+  await expect(options).toHaveCount(0)
+  await fitsViewport(page)
 })

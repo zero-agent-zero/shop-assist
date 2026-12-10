@@ -472,7 +472,24 @@
     "busy": "Help me choose is busy right now. Try again later.",
     "rateLimited": "You've used all your tries for now. Wait a while, then try again.",
     "inStock": "In stock",
-    "unavailable": "We couldn't put a build together right now. Try again in a few minutes."
+    "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
+    "useGaming": "Gaming",
+    "useWork": "Work: editing, rendering, AI",
+    "useOffice": "Office & study",
+    "useMixed": "A bit of everything",
+    "brandUnavailable": "Digikala has no in-stock part from the brand you picked. Try another brand or no preference.",
+    "tips": "Tips",
+    "tier": "{{tier}} build",
+    "tiers": {
+      "economy": "Economy",
+      "balanced": "Balanced",
+      "premium": "Premium"
+    },
+    "tip": {
+      "ups": "Power cuts and voltage swings: add a UPS or a voltage protector.",
+      "upgrade_psu": "The power supply leaves room for a stronger graphics card later.",
+      "left_over": "This build leaves part of your budget unspent."
+    }
   },
   "errors": {
     "invalid_phone": "Enter an Iranian mobile number, like 0912 123 4567.",
@@ -497,7 +514,8 @@
     "ai_unavailable": "Couldn't read the specs right now. Enter them yourself or try again.",
     "budget_needed": "Tell us your budget in tomans so we can suggest a build.",
     "ai_busy": "Help me choose is busy right now. Try again later.",
-    "unavailable": "We couldn't put a build together right now. Try again in a few minutes."
+    "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
+    "brand_unavailable": "Digikala has no in-stock part from the brand you picked. Try another brand or no preference."
   },
   "theme": {
     "light": "Light",

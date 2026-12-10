@@ -6,15 +6,22 @@ import {
 } from '../../lib/api'
 import { withAlternative } from '../../lib/draft'
 
-type Message = { role: Turn['role']; text: string; /** Part of the transcript the server sees. */ sent: boolean }
+type Message = {
+  role: Turn['role']; text: string; /** Part of the transcript the server sees. */ sent: boolean
+  /** Answers the visitor can tap instead of typing. */ options?: string[]
+}
 
-const maxAsks = 3
+const maxAsks = 4
 const maxRunes = 600
 const runes = (value: string) => Array.from(value).length
 const progressKeys = ['interview.progressNeeds', 'interview.progressPrices', 'interview.progressPick', 'interview.progressCheck'] as const
-const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'interview.unavailable'> = {
-  ai_busy: 'interview.busy', rate_limited: 'interview.rateLimited',
+const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'interview.unavailable' | 'errors.invalid_origin' | 'interview.brandUnavailable'> = {
+  ai_busy: 'interview.busy', rate_limited: 'interview.rateLimited', invalid_origin: 'errors.invalid_origin',
+  brand_unavailable: 'interview.brandUnavailable',
 }
+const useKeys = ['interview.useGaming', 'interview.useWork', 'interview.useOffice', 'interview.useMixed'] as const
+const tipIds = ['ups', 'upgrade_psu', 'left_over'] as const
+const brandNames: Record<string, string> = { intel: 'Intel', amd: 'AMD', nvidia: 'Nvidia' }
 
 /** Consecutive visitor messages become one turn, so the server always sees alternating roles. */
 function transcript(messages: Message[], dropTrailingAsk = false): Turn[] {
@@ -40,7 +47,8 @@ export function Interview({ catalog, onUse, onCancel }: {
   onCancel: () => void
 }) {
   const { t, locale, formatToman, formatNumber } = useI18n()
-  const [messages, setMessages] = useState<Message[]>(() => [{ role: 'assistant', text: t('interview.opening'), sent: false }])
+  const opening = (): Message => ({ role: 'assistant', text: t('interview.opening'), sent: false, options: useKeys.map(key => t(key)) })
+  const [messages, setMessages] = useState<Message[]>(() => [opening()])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState(-1)
@@ -50,6 +58,7 @@ export function Interview({ catalog, onUse, onCancel }: {
   const [checking, setChecking] = useState(false)
   const swaps = useRef(0)
   const pending = useRef<Needs | undefined>(undefined)
+  const [asked, setAsked] = useState<Needs>()
   const input = useRef<HTMLInputElement>(null)
   const controller = useRef<AbortController | undefined>(undefined)
   const log = useRef<HTMLDivElement>(null)
@@ -74,6 +83,7 @@ export function Interview({ catalog, onUse, onCancel }: {
   const allowance = Math.max(0, maxRunes - used)
   const asks = messages.filter(message => message.sent && message.role === 'assistant').length
   const hasVisitor = messages.some(message => message.role === 'visitor')
+  const last = messages[messages.length - 1]
 
   function fail(code: string, all: Message[]) {
     if (code === 'budget_needed') {
@@ -86,6 +96,7 @@ export function Interview({ catalog, onUse, onCancel }: {
   async function suggest(needs: Needs, all: Message[], signal: AbortSignal) {
     setStep(0)
     pending.current = needs
+    setAsked(needs)
     try {
       setResult(await api.interviewSuggest(needs, locale, signal))
       pending.current = undefined
@@ -99,8 +110,8 @@ export function Interview({ catalog, onUse, onCancel }: {
     }
   }
 
-  async function send(forceSuggest: boolean) {
-    const value = text.trim()
+  async function send(forceSuggest: boolean, tapped?: string) {
+    const value = (tapped ?? text).trim()
     if (busy || (!value && !forceSuggest) || runes(value) > allowance) return
     if (!value && pending.current) {
       // A suggest that failed is retried as it was, without another chat call.
@@ -128,7 +139,7 @@ export function Interview({ catalog, onUse, onCancel }: {
         await suggest(answer.needs, all, next.signal)
         return
       }
-      if (answer.ask) setMessages([...all, { role: 'assistant', text: answer.ask, sent: true }])
+      if (answer.ask) setMessages([...all, { role: 'assistant', text: answer.ask, sent: true, options: answer.options }])
       setBusy(false)
     } catch (failure) {
       if (next.signal.aborted) return
@@ -139,7 +150,8 @@ export function Interview({ catalog, onUse, onCancel }: {
 
   function restart() {
     controller.current?.abort()
-    setMessages([{ role: 'assistant', text: t('interview.opening'), sent: false }])
+    setMessages([opening()])
+    setAsked(undefined)
     setText('')
     setError('')
     setResult(undefined)
@@ -205,6 +217,11 @@ export function Interview({ catalog, onUse, onCancel }: {
         <h1 id="interview-title" className="interview-result-title">
           {t('interview.resultTitle', { total: formatToman(result.totalTomans), budget: formatToman(result.budgetTomans) })}
         </h1>
+        {asked && <p className="interview-prefs muted" data-testid="interview-prefs">
+          {t('interview.tier', { tier: t(`interview.tiers.${asked.tier ?? 'balanced'}`) })}
+          {[asked.cpuBrand, asked.gpuBrand].filter(brand => brand && brandNames[brand])
+            .map(brand => <span key={brand}> · <bdi>{brandNames[brand!]}</bdi></span>)}
+        </p>}
         <ul className="interview-parts">
           {result.selections.map(selection => {
             const price = priceOf(selection)
@@ -233,6 +250,13 @@ export function Interview({ catalog, onUse, onCancel }: {
             </li>
           })}
         </ul>
+        {result.tips?.some(tip => (tipIds as readonly string[]).includes(tip)) && <div className="interview-tips">
+          <span className="field-hint">{t('interview.tips')}</span>
+          <ul data-testid="interview-tips">
+            {result.tips.filter((tip): tip is typeof tipIds[number] => (tipIds as readonly string[]).includes(tip))
+              .map(tip => <li key={tip}>{t(`interview.tip.${tip}`)}</li>)}
+          </ul>
+        </div>}
         {error && <p className="field-error" role="alert" data-testid="interview-error">{error}</p>}
         {result.shortTomans > 0 && <p className="pill warn interview-short" data-testid="interview-short">
           {t('interview.short', { amount: formatNumber(result.shortTomans) })}
@@ -259,6 +283,10 @@ export function Interview({ catalog, onUse, onCancel }: {
           {message.text}
         </p>)}
       </div>
+      {!busy && last?.role === 'assistant' && last.options?.length ? <div className="interview-options">
+        {last.options.map(option => <button key={option} type="button" className="button secondary interview-option"
+          data-testid="interview-option" onClick={() => void send(false, option)}>{option}</button>)}
+      </div> : null}
       {step >= 0 && <ol className="interview-progress" data-testid="interview-progress">
         {progressKeys.map((key, index) => <li key={key} className={index < step ? 'done' : index === step ? 'now' : undefined}>
           {index < step ? <Icon name="check" size="sm" /> : index === step ? <span className="spinner" aria-hidden="true" /> : <span className="interview-pending" aria-hidden="true" />}
