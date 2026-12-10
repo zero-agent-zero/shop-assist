@@ -3,11 +3,10 @@ package specread
 import (
 	"encoding/json"
 	"math"
-	"slices"
-	"strconv"
 	"strings"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/specparse"
 )
 
 // Parse reads the model's reply. It takes the first JSON object in the reply,
@@ -156,63 +155,8 @@ func readWatts(raw json.RawMessage) int {
 	if json.Unmarshal(raw, &s) != nil {
 		return 0
 	}
-	digits := withoutThousands([]rune(latinDigits(s)))
-	start := slices.IndexFunc(digits, isLatinDigit)
-	if start < 0 {
-		return 0
-	}
-	end := start
-	for end < len(digits) && isLatinDigit(digits[end]) {
-		end++
-	}
-	n, err := strconv.Atoi(string(digits[start:end]))
-	if err != nil {
-		return 0
-	}
+	n, _ := specparse.FirstInteger(s)
 	return n
-}
-
-// withoutThousands drops thousands separators between digits: ',', '٬'
-// (U+066C) and '،' always, '.' and ' ' only when exactly three digits follow,
-// so "1,200", "۱٬۲۰۰" and "1.200" read as 1200 but "3.8" stays a decimal.
-func withoutThousands(rs []rune) []rune {
-	out := make([]rune, 0, len(rs))
-	for i, r := range rs {
-		if i > 0 && i+1 < len(rs) && isLatinDigit(rs[i-1]) && isLatinDigit(rs[i+1]) {
-			switch r {
-			case ',', '٬', '،':
-				continue
-			case '.', ' ':
-				if threeDigitsFollow(rs, i) {
-					continue
-				}
-			}
-		}
-		out = append(out, r)
-	}
-	return out
-}
-
-func threeDigitsFollow(rs []rune, i int) bool {
-	n := 0
-	for j := i + 1; j < len(rs) && isLatinDigit(rs[j]); j++ {
-		n++
-	}
-	return n == 3
-}
-
-func isLatinDigit(r rune) bool { return r >= '0' && r <= '9' }
-
-func latinDigits(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r >= '۰' && r <= '۹':
-			return '0' + r - '۰'
-		case r >= '٠' && r <= '٩':
-			return '0' + r - '٠'
-		}
-		return r
-	}, s)
 }
 
 // readBool reads true or false, also as a string in any case; else nil.
