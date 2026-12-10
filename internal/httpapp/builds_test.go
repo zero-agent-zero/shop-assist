@@ -354,3 +354,35 @@ func TestDigikalaSnapshotSavesWhenDisabled(t *testing.T) {
 		t.Fatalf("saved: %+v", saved)
 	}
 }
+
+func TestSaveFromOldTabCannotDropDrives(t *testing.T) {
+	h, owner := newBuildHarness(t)
+	twoDrives := `{"name":"Drives","schema":2,"selections":[{"category":"storage","customName":"SSD","priceTomans":5},{"category":"storage","customName":"HDD","priceTomans":3}]}`
+	saved := h.build(h.call("POST", "/api/builds", twoDrives, owner), 201)
+	oldTab := `{"name":"Drives","selections":[{"category":"storage","customName":"SSD","priceTomans":5}]}`
+	expectError(t, h.call("PUT", "/api/builds/"+saved.ID, oldTab, owner), 409, "reload_needed")
+	if got := h.build(h.call("GET", "/api/builds/"+saved.ID, "", owner), 200); len(got.Selections) != 2 {
+		t.Fatalf("stored build changed: %+v", got.Selections)
+	}
+	h.build(h.call("PUT", "/api/builds/"+saved.ID, strings.Replace(oldTab, `"name":"Drives",`, `"name":"Drives","schema":2,`, 1), owner), 200)
+
+	sticks := h.build(h.call("POST", "/api/builds", `{"name":"Sticks","schema":2,"selections":[{"category":"memory","customName":"RAM","quantity":2}]}`, owner), 201)
+	expectError(t, h.call("PUT", "/api/builds/"+sticks.ID, `{"name":"Sticks","selections":[{"category":"memory","customName":"RAM"}]}`, owner), 409, "reload_needed")
+
+	simple := h.build(h.call("POST", "/api/builds", `{"name":"Simple","selections":[{"category":"storage","customName":"SSD"},{"category":"memory","customName":"RAM"}]}`, owner), 201)
+	h.build(h.call("PUT", "/api/builds/"+simple.ID, `{"name":"Simple","selections":[{"category":"storage","customName":"NVMe"}]}`, owner), 200)
+}
+
+func TestSaveDigikalaMemoryTimesTwo(t *testing.T) {
+	h, owner := newBuildHarness(t)
+	fetched := time.Date(2026, 11, 1, 10, 30, 0, 0, time.UTC)
+	quote := builder.DigikalaQuote{ProductID: 8, Title: "RAM 8GB", PriceTomans: tomans(8_000_000), FetchedAt: fetched, InStock: true, CheckedAt: fetched}
+	body := `{"name":"RAM","schema":2,"selections":[{"category":"memory","customName":"RAM 8GB","priceSource":"digikala","quantity":2,"digikalaToken":"` + testSigner.Sign(quote) + `"}]}`
+	saved := h.build(h.call("POST", "/api/builds", body, owner), 201)
+	if saved.TotalTomans != 16_000_000 || saved.Selections[0].Quantity != 2 || saved.Prices.DigikalaTomans != 16_000_000 {
+		t.Fatalf("saved %+v", saved)
+	}
+	if _, err := testSigner.Verify(saved.Selections[0].DigikalaToken); err != nil {
+		t.Fatal(err)
+	}
+}

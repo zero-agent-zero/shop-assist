@@ -106,3 +106,16 @@ func TestHTTPRejectsForeignOrigins(t *testing.T) {
 		t.Errorf("notification: %d", w.Code)
 	}
 }
+
+func TestCheckBuildAcceptsDrivesAndCount(t *testing.T) {
+	server := New(EmbeddedSource, "test")
+	reply := call(t, server, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check_build","arguments":{"selections":[
+		{"category":"memory","customName":"RAM","priceTomans":8000000,"quantity":2},
+		{"category":"storage","customName":"SSD","priceTomans":5000000},
+		{"category":"storage","customName":"HDD","priceTomans":3000000}]}}}`)
+	content := structured(t, reply)
+	review := content["review"].(map[string]any)
+	if review["totalTomans"] != float64(24_000_000) {
+		t.Fatalf("review %v", review)
+	}
+}

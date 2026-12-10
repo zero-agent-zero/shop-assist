@@ -260,6 +260,7 @@ type selectionArgs struct {
 	CustomName  string           `json:"customName"`
 	Specs       builder.Specs    `json:"specs"`
 	PriceTomans *int64           `json:"priceTomans"`
+	Quantity    int              `json:"quantity"`
 }
 
 // resolve fills catalog specs, so callers only need to send catalog IDs.
@@ -272,7 +273,7 @@ func resolve(parts []catalog.Part, inputs []selectionArgs) ([]builder.Selection,
 	for _, input := range inputs {
 		selection := builder.Selection{
 			Category: input.Category, CatalogID: input.CatalogID, CustomName: strings.TrimSpace(input.CustomName),
-			Specs: builder.NormalizeSpecs(input.Specs), PriceTomans: input.PriceTomans,
+			Specs: builder.NormalizeSpecs(input.Specs), PriceTomans: input.PriceTomans, Quantity: input.Quantity,
 		}
 		if selection.CatalogID != "" {
 			part, ok := byID[selection.CatalogID]

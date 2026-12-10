@@ -168,8 +168,10 @@ func (b *builds) get(w http.ResponseWriter, r *http.Request, owner int64) {
 
 func (b *builds) save(w http.ResponseWriter, r *http.Request, owner int64) {
 	id := r.PathValue("id")
+	var stored builder.Build
 	if id != "" {
-		if _, err := b.db.GetBuild(r.Context(), owner, id); err != nil {
+		var err error
+		if stored, err = b.db.GetBuild(r.Context(), owner, id); err != nil {
 			buildError(w, err)
 			return
 		}
@@ -190,6 +192,11 @@ func (b *builds) save(w http.ResponseWriter, r *http.Request, owner int64) {
 	if _, ok := b.resolve(w, r, input.Selections); !ok {
 		return
 	}
+	if input.Schema < 2 && needsNewClient(stored) {
+		// A tab running code from before several drives would drop them.
+		apiError(w, http.StatusConflict, "reload_needed")
+		return
+	}
 	result, err := b.db.SaveBuild(r.Context(), owner, id, input)
 	if err != nil {
 		buildError(w, err)
@@ -201,6 +208,21 @@ func (b *builds) save(w http.ResponseWriter, r *http.Request, owner int64) {
 		status = http.StatusCreated
 	}
 	sendJSON(w, status, result)
+}
+
+// needsNewClient reports whether a build holds more than one drive or a
+// memory count above 1, which clients without schema 2 cannot round-trip.
+func needsNewClient(build builder.Build) bool {
+	drives := 0
+	for _, selection := range build.Selections {
+		if selection.Category == builder.Storage {
+			drives++
+		}
+		if selection.Units() > 1 {
+			return true
+		}
+	}
+	return drives > 1
 }
 
 func (b *builds) remove(w http.ResponseWriter, r *http.Request, owner int64) {

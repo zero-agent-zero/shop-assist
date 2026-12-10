@@ -21,10 +21,13 @@ var selectionSchema = map[string]any{
 				"wattage":     map[string]any{"type": "integer", "description": "Power supply rated output in watts"},
 			},
 		},
-		"priceTomans": map[string]any{"type": "integer", "minimum": 0, "description": "Optional price in whole tomans"},
+		"priceTomans": map[string]any{"type": "integer", "minimum": 0, "description": "Optional unit price in whole tomans"},
+		"quantity":    map[string]any{"type": "integer", "minimum": 1, "maximum": 4, "description": "Memory only: how many of this memory part (1-4, default 1). The total multiplies the unit price."},
 	},
 	"required": []string{"category"},
 }
+
+const selectionsDescription = "At most one part per category, except storage, which may repeat up to 4 times (the first is the main drive). Only memory takes a quantity."
 
 var readOnly = map[string]any{"readOnlyHint": true, "openWorldHint": false}
 
@@ -65,7 +68,7 @@ var tools = []map[string]any{
 		"description": "Check a full or partial build: socket, memory, case size, cooler and power supply rules, the price total and which categories are still missing.",
 		"inputSchema": map[string]any{
 			"type":       "object",
-			"properties": map[string]any{"selections": map[string]any{"type": "array", "items": selectionSchema}},
+			"properties": map[string]any{"selections": map[string]any{"type": "array", "items": selectionSchema, "description": selectionsDescription}},
 			"required":   []string{"selections"},
 		},
 		"annotations": readOnly,
@@ -78,7 +81,7 @@ var tools = []map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"category":   map[string]any{"type": "string", "enum": categoryEnum},
-				"selections": map[string]any{"type": "array", "items": selectionSchema},
+				"selections": map[string]any{"type": "array", "items": selectionSchema, "description": selectionsDescription},
 			},
 			"required": []string{"category"},
 		},
