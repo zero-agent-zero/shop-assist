@@ -69,6 +69,8 @@ export type Selection = {
   priceSource?: PriceSource
   digikala?: DigikalaQuote
   digikalaToken?: string
+  /** Memory only: how many of the part, 1–4; missing means 1. Prices stay per unit. */
+  quantity?: number
 }
 export const rules = ['cpu_socket', 'memory_generation', 'case_form_factor', 'cooler_socket', 'power_supply'] as const
 export type Rule = (typeof rules)[number]
@@ -111,6 +113,7 @@ export const errorCodes = [
   'invalid_query', 'invalid_quote', 'invalid_request', 'digikala_unavailable', 'digikala_disabled',
   'ai_disabled', 'ai_unavailable',
   'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'ai_slow',
+  'reload_needed',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
 
@@ -202,8 +205,9 @@ export const api = {
     request<Suggestion[]>('/suggestions', 'POST', { category, selections }, signal),
   builds: (signal?: AbortSignal) => request<BuildSummary[]>('/builds', 'GET', undefined, signal),
   build: (buildId: string, signal?: AbortSignal) => request<Build>('/builds/' + id(buildId), 'GET', undefined, signal),
+  // schema 2 tells the server this client keeps every drive and the RAM count.
   save: (buildId: string, input: { name: string; budgetTomans: number | null; selections: Selection[] }) =>
-    request<Build>(buildId ? '/builds/' + id(buildId) : '/builds', buildId ? 'PUT' : 'POST', input),
+    request<Build>(buildId ? '/builds/' + id(buildId) : '/builds', buildId ? 'PUT' : 'POST', { ...input, schema: 2 }),
   remove: (buildId: string) => request('/builds/' + id(buildId), 'DELETE'),
   share: (buildId: string) => request<{ shareToken: string }>('/builds/' + id(buildId) + '/share', 'POST'),
   unshare: (buildId: string) => request('/builds/' + id(buildId) + '/share', 'DELETE'),

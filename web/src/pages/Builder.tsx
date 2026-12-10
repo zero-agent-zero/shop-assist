@@ -7,9 +7,9 @@ import {
   type Account, type Category, type Part, type Preset, type Review, type SignedQuote, type Specs, type Suggestion, type SuggestResult,
 } from '../lib/api'
 import {
-  amountValue, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, readDraft, rememberDraft,
-  fromDigikalaProduct, fromSuggestion, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withSpecNote, withSpecRead,
-  type Draft, type DraftPart,
+  amountValue, categoryOf, driveSlots, emptyDraft, fromPreset, fromSelections, isCustomIncomplete, readDraft, rememberDraft, slotOrder,
+  fromDigikalaProduct, fromSuggestion, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withoutSlot, withSpecNote, withSpecRead,
+  type Draft, type DraftPart, type Slot,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
 import { PartStep, type AiActions, type DigikalaActions } from './builder/PartStep'
@@ -44,9 +44,9 @@ export function Builder() {
   const [aiSpecs, setAiSpecs] = useState(false)
   const [interviewEnabled, setInterviewEnabled] = useState(false)
   const [interviewing, setInterviewing] = useState(false)
-  /** Categories whose spec read is running; each has its controller in specReads. */
-  const [reading, setReading] = useState<Category[]>([])
-  const specReads = useRef<Partial<Record<Category, AbortController>>>({})
+  /** Slots whose spec read is running; each has its controller in specReads. */
+  const [reading, setReading] = useState<Slot[]>([])
+  const specReads = useRef<Partial<Record<Slot, AbortController>>>({})
   const [presets, setPresets] = useState<Preset[]>([])
   const [account, setAccount] = useState<Account | null>()
   const [loadError, setLoadError] = useState('')
@@ -72,6 +72,9 @@ export function Builder() {
   const selectionKey = JSON.stringify(selections)
   const dirty = Boolean(buildId) && snapshot !== JSON.stringify(draft)
   const category = categories[step] as Category | undefined
+  /** The drive the storage step edits; drive 1 unless another was opened. */
+  const [activeDrive] = useState<Slot>('storage')
+  const slot: Slot | undefined = category === 'storage' ? activeDrive : category
 
   // Load the catalog, account and (when editing) the saved build together.
   useEffect(() => {
@@ -175,9 +178,12 @@ export function Builder() {
   const conflictCount = review?.checks.filter(check => check.status === 'mismatch').length ?? 0
 
   const installed: Partial<Record<Category, string>> = {}
-  for (const item of categories) {
+  for (const item of slotOrder) {
     const part = draft.parts[item]
-    if (part && !isCustomIncomplete(part)) installed[item] = part.source + ':' + part.name
+    if (!part || isCustomIncomplete(part)) continue
+    const key = part.source + ':' + part.name
+    const category = categoryOf(item)
+    installed[category] = installed[category] ? installed[category] + ' + ' + key : key
   }
   const installedCount = Object.keys(installed).length
 
@@ -213,7 +219,7 @@ export function Builder() {
     setDraft(update)
   }
 
-  function setPart(target: Category, part?: DraftPart) {
+  function setPart(target: Slot, part?: DraftPart) {
     edit(current => {
       const parts = { ...current.parts }
       if (part) parts[target] = part
@@ -223,7 +229,7 @@ export function Builder() {
   }
 
   /** Updates one part from the latest draft, so a late result never overwrites newer edits. */
-  function updatePart(target: Category, update: (part: DraftPart) => DraftPart) {
+  function updatePart(target: Slot, update: (part: DraftPart) => DraftPart) {
     setDraft(current => {
       const part = current.parts[target]
       if (!part) return current
@@ -232,7 +238,7 @@ export function Builder() {
     })
   }
 
-  function stopRead(target: Category) {
+  function stopRead(target: Slot) {
     const controller = specReads.current[target]
     if (!controller) return
     controller.abort()
@@ -241,21 +247,23 @@ export function Builder() {
   }
 
   function stopAllReads() {
-    categories.forEach(stopRead)
+    slotOrder.forEach(stopRead)
   }
 
-  function removePart(target: Category) {
+  /** Removes a part; removing a drive moves the later drives up, so their reads (keyed by slot) stop too. */
+  function removePart(target: Slot) {
+    const shifted = categoryOf(target) === 'storage' ? driveSlots.slice(driveSlots.indexOf(target)) : [target]
+    shifted.forEach(stopRead)
+    edit(current => withoutSlot(current, target))
+  }
+
+  function choose(target: Slot, part: Part) {
+    if (draft.parts[target]?.source === part.id) return
     stopRead(target)
-    setPart(target, undefined)
+    setPart(target, { source: part.id, name: '', specs: {}, price: '' })
   }
 
-  function choose(part: Part) {
-    if (draft.parts[part.category]?.source === part.id) return
-    stopRead(part.category)
-    setPart(part.category, { source: part.id, name: '', specs: {}, price: '' })
-  }
-
-  function addCustom(target: Category, name: string, specs: Specs) {
+  function addCustom(target: Slot, name: string, specs: Specs) {
     const current = draft.parts[target]
     const custom = current?.source === 'custom' ? current : undefined
     if (custom && custom.name.trim() === name) {
@@ -270,9 +278,9 @@ export function Builder() {
   }
 
   /** Uses a Digikala product as a custom part and, when AI reading is on, reads its specs for the user to check. */
-  function findOnDigikala(target: Category, signed: SignedQuote) {
+  function findOnDigikala(target: Slot, signed: SignedQuote) {
     stopRead(target)
-    const needsSpecs = categoryFields[target].length > 0
+    const needsSpecs = categoryFields[categoryOf(target)].length > 0
     setPart(target, fromDigikalaProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual'))
     if (!aiSpecs || !needsSpecs) return
     const controller = new AbortController()
@@ -281,7 +289,7 @@ export function Builder() {
     const isCurrent = () => specReads.current[target] === controller
     specReads.current[target] = controller
     setReading(current => [...current.filter(item => item !== target), target])
-    api.readSpecs(signed.token, target, controller.signal)
+    api.readSpecs(signed.token, categoryOf(target), controller.signal)
       .then(read => { if (isCurrent()) updatePart(target, part => withSpecRead(part, () => true, read)) })
       .catch(failure => {
         if (controller.signal.aborted || !isCurrent()) return
@@ -294,23 +302,23 @@ export function Builder() {
       })
   }
 
-  function setPrice(target: Category, price: string) {
+  function setPrice(target: Slot, price: string) {
     const current = draft.parts[target]
     if (current) setPart(target, { ...withManualPrice(current), price })
   }
 
-  function pickDigikala(target: Category, signed: SignedQuote) {
+  function pickDigikala(target: Slot, signed: SignedQuote) {
     const current = draft.parts[target]
     if (current) setPart(target, withDigikalaPrice(current, signed))
   }
 
-  function switchToManual(target: Category) {
+  function switchToManual(target: Slot) {
     const current = draft.parts[target]
     if (current) setPart(target, withManualPrice(current))
   }
 
   /** Refreshes Digikala quotes in batches. A failed item keeps its current price. */
-  async function updateDigikala(targets: Category[]): Promise<string> {
+  async function updateDigikala(targets: Slot[]): Promise<string> {
     const previous = new Map<number, string>()
     for (const target of targets) {
       const part = draft.parts[target]
@@ -344,7 +352,7 @@ export function Builder() {
     const byId = new Map(quotes.map(signed => [signed.quote.productId, signed]))
     edit(current => {
       const parts = { ...current.parts }
-      for (const target of categories) {
+      for (const target of slotOrder) {
         const part = parts[target]
         // Only parts still priced from the same product take the new quote.
         const signed = part?.priceSource === 'digikala' && part.digikala ? byId.get(part.digikala.quote.productId) : undefined
@@ -354,7 +362,7 @@ export function Builder() {
     })
   }
 
-  const ai = (target: Category): AiActions => ({
+  const ai = (target: Slot): AiActions => ({
     enabled: digikalaEnabled, reading: reading.includes(target), onFind: signed => findOnDigikala(target, signed),
   })
   const digikala: DigikalaActions = { enabled: digikalaEnabled, onPick: pickDigikala, onManual: switchToManual, onUpdate: updateDigikala }
@@ -536,7 +544,7 @@ export function Builder() {
   const showTotal = review && review.missingPrices < installedCount
   const statusText = buildId ? (dirty ? t('builder.statusUnsaved') : t('builder.statusSaved')) : t('builder.statusDraft')
   const caseLabel = installedCount === categories.length ? t('builder.caseComplete') : t('builder.caseLabel', { count: installedCount, total: categories.length })
-  const selected = category ? draft.parts[category] : undefined
+  const selected = slot ? draft.parts[slot] : undefined
   const primaryLabel = category
     ? selected ? (step === reviewIndex - 1 ? t('builder.toReview') : t('builder.continue')) : t('builder.skip')
     : saving ? t('summary.saving') : reading.length > 0 ? t('builder.ai.waitToSave') : account ? t('summary.save') : t('summary.signInToSave')
@@ -620,12 +628,12 @@ export function Builder() {
       </nav>
 
       <div className="step-panel" ref={panel}>
-        {category
-          ? <PartStep key={category} category={category} parts={catalog.filter(part => part.category === category)}
+        {category && slot
+          ? <PartStep key={slot} category={category} slot={slot} parts={catalog.filter(part => part.category === category)}
             selected={selected} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
-            nextLabel={primaryLabel} digikala={digikala} ai={ai(category)}
-            onChoose={choose} onCustom={(name, specs) => addCustom(category, name, specs)}
-            onRemove={() => removePart(category)} onPrice={price => setPrice(category, price)}
+            nextLabel={primaryLabel} digikala={digikala} ai={ai(slot)}
+            onChoose={part => choose(slot, part)} onCustom={(name, specs) => addCustom(slot, name, specs)}
+            onRemove={() => removePart(slot)} onPrice={price => setPrice(slot, price)}
             onBack={() => goTo(step - 1)} onNext={() => goTo(step + 1)} />
           : <ReviewStep draft={draft} catalog={catalog} review={review} digikala={digikala} stepLabel={stepLabel} nameInput={nameInput}
             signedIn={Boolean(account)} signInOpen={signInOpen} saving={saving} reading={reading.length > 0} savedId={buildId} dirty={dirty}

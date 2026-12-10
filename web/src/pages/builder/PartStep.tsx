@@ -3,7 +3,7 @@ import { SpecChips, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
 import { categoryFields, requiredCategories, type Category, type Part, type SignedQuote, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
-import type { DraftPart } from '../../lib/draft'
+import { slotId, type DraftPart, type Slot } from '../../lib/draft'
 import { DigikalaPicker, ProductImage } from './DigikalaPicker'
 import { AmountField } from './fields'
 
@@ -117,10 +117,10 @@ function PartSpecs({ category, selected, reading }: { category: Category; select
 /** What the builder can do with Digikala prices. When disabled, existing Digikala prices still show. */
 export type DigikalaActions = {
   enabled: boolean
-  onPick: (category: Category, quote: SignedQuote) => void
-  onManual: (category: Category) => void
+  onPick: (slot: Slot, quote: SignedQuote) => void
+  onManual: (slot: Slot) => void
   /** Refreshes the parts' quotes and resolves to an error message, or '' when every price updated. */
-  onUpdate: (categories: Category[]) => Promise<string>
+  onUpdate: (slots: Slot[]) => Promise<string>
 }
 
 function DigikalaCard({ signed, cardRef, actions }: {
@@ -150,8 +150,8 @@ function DigikalaCard({ signed, cardRef, actions }: {
   </div>
 }
 
-function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: {
-  category: Category
+function PricePanel({ slot, label, selected, digikala, onPrice, onRemove }: {
+  slot: Slot
   label: string
   selected: DraftPart
   digikala: DigikalaActions
@@ -171,7 +171,7 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
   function chooseManual() {
     setWantDigikala(false)
     setMessage('')
-    if (signed) digikala.onManual(category)
+    if (signed) digikala.onManual(slot)
   }
 
   /** Switching to Digikala with no product picked yet opens the search right away. */
@@ -182,7 +182,7 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
   }
 
   function pick(quote: SignedQuote) {
-    digikala.onPick(category, quote)
+    digikala.onPick(slot, quote)
     setPickerOpen(false)
     setMessage('')
     window.requestAnimationFrame(() => card.current?.focus())
@@ -192,7 +192,7 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
     setBusy(true)
     setMessage('')
     try {
-      setMessage(await digikala.onUpdate([category]))
+      setMessage(await digikala.onUpdate([slot]))
     } finally {
       setBusy(false)
     }
@@ -217,7 +217,7 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
 
     {mode === 'manual'
       ? <AmountField label={t('builder.price.label')} hint={t('builder.price.hint')} value={selected.price} onChange={onPrice}
-        id={category + '-price'}
+        id={slotId(slot) + '-price'}
         note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
       : signed
         ? <DigikalaCard signed={signed} cardRef={card} actions={digikala.enabled ? <>
@@ -232,7 +232,7 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
             <Icon name="search" size="sm" />{t('builder.price.searchDigikala')}
           </button>
           <AmountField label={t('builder.price.label')} hint={t('builder.price.manualUntilPicked')} value={selected.price} onChange={onPrice}
-            id={category + '-price'} />
+            id={slotId(slot) + '-price'} />
         </>}
     <p className={message ? 'field-error' : 'visually-hidden'} role="status">{message}</p>
 
@@ -241,8 +241,10 @@ function PricePanel({ category, label, selected, digikala, onPrice, onRemove }: 
   </div>
 }
 
-export function PartStep({ category, parts, selected, suggestions, stepLabel, nextLabel, digikala, ai, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
+export function PartStep({ category, slot = category, parts, selected, suggestions, stepLabel, nextLabel, digikala, ai, onChoose, onCustom, onRemove, onPrice, onBack, onNext, isFirst }: {
   category: Category
+  /** The slot this step edits; a drive slot on the storage step. Defaults to the category. */
+  slot?: Slot
   parts: Part[]
   selected?: DraftPart
   suggestions?: Suggestion[]
@@ -323,7 +325,7 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
             <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
               {t('common.manufacturerSpec')}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
             </a>
-            {isSelected && selected && <PricePanel category={category} label={`${part.manufacturer} ${part.model}`} selected={selected}
+            {isSelected && selected && <PricePanel slot={slot} label={`${part.manufacturer} ${part.model}`} selected={selected}
               digikala={digikala} onPrice={onPrice} onRemove={onRemove} />}
           </div>
         </li>
@@ -346,7 +348,7 @@ export function PartStep({ category, parts, selected, suggestions, stepLabel, ne
         category={category} current={selected} reading={ai.reading} onSave={onCustom} />}
       {selected?.source === 'custom' && <div className="part-card is-selected">
         <PartSpecs category={category} selected={selected} reading={ai.reading} />
-        <PricePanel category={category} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} />
+        <PricePanel slot={slot} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} />
       </div>}
     </div>
 

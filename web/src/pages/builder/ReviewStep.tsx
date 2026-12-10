@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'rea
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
 import { categories, requiredCategories, ruleCategories, type Category, type Part, type Review } from '../../lib/api'
-import { resolvedParts, type Draft } from '../../lib/draft'
+import { resolvedParts, type Draft, type Slot } from '../../lib/draft'
 import { SignInForm } from '../SignIn'
 import { AmountField } from './fields'
 import type { DigikalaActions } from './PartStep'
@@ -29,7 +29,7 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
   notice: string
   error: string
   onName: (name: string) => void
-  onPrice: (category: Category, price: string) => void
+  onPrice: (slot: Slot, price: string) => void
   onEdit: (category: Category) => void
   onSave: () => void
   onSignedIn: () => Promise<void>
@@ -41,7 +41,7 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
 }) {
   const { t, tp, formatToman, formatDate } = useI18n()
   const [copied, setCopied] = useState(false)
-  const [updating, setUpdating] = useState<Category | 'all' | null>(null)
+  const [updating, setUpdating] = useState<Slot | 'all' | null>(null)
   const [priceMessage, setPriceMessage] = useState('')
   const signInBox = useRef<HTMLDivElement>(null)
   const resolved = new Map(resolvedParts(draft, catalog).map(part => [part.category, part]))
@@ -56,7 +56,7 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
     return part?.priceSource === 'digikala' ? part.digikala : undefined
   }
 
-  async function updatePrices(targets: Category[], key: Category | 'all') {
+  async function updatePrices(targets: Slot[], key: Slot | 'all') {
     setUpdating(key)
     setPriceMessage('')
     try {

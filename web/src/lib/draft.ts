@@ -14,21 +14,71 @@ export type DraftPart = {
   priceUpdatedAt?: string
   priceSource?: PriceSource // missing means manual
   digikala?: SignedQuote
+  quantity?: number // memory only, 1–4; missing means 1
 }
+
+/** Where a part sits in the draft: a category, or drives 2–4 of storage. */
+export type Slot = Category | 'storage#1' | 'storage#2' | 'storage#3'
+/** Drive slots in order; the first is the main drive. */
+export const driveSlots: readonly Slot[] = ['storage', 'storage#1', 'storage#2', 'storage#3']
+export const maxMemoryCount = 4
+/** Every slot in display order: the categories, with storage expanded into its drives. */
+export const slotOrder: readonly Slot[] = categories.flatMap((category): Slot[] => category === 'storage' ? [...driveSlots] : [category])
+
+/** A slot as a safe piece of an element ID: storage#1 → storage-1. */
+export function slotId(slot: Slot) {
+  return slot.replace('#', '-')
+}
+
+export function categoryOf(slot: Slot): Category {
+  return slot.startsWith('storage') ? 'storage' : slot as Category
+}
+
 export type Draft = {
   name: string
   budget: string
-  parts: Partial<Record<Category, DraftPart>>
+  parts: Partial<Record<Slot, DraftPart>>
+}
+
+/** Filled slots in display order, drives in order. */
+export function filledSlots(draft: Draft): Slot[] {
+  return slotOrder.filter(slot => draft.parts[slot])
+}
+
+/** The first empty drive slot, or null when the build already holds every drive. */
+export function nextDriveSlot(draft: Draft): Slot | null {
+  return driveSlots.find(slot => !draft.parts[slot]) ?? null
+}
+
+/** Removes a slot; removing a drive moves the later drives up one place, so drive 2 becomes drive 1. */
+export function withoutSlot(draft: Draft, slot: Slot): Draft {
+  const parts = { ...draft.parts }
+  delete parts[slot]
+  if (categoryOf(slot) === 'storage') {
+    const drives = driveSlots.map(item => parts[item]).filter((part): part is DraftPart => Boolean(part))
+    driveSlots.forEach((item, index) => {
+      if (drives[index]) parts[item] = drives[index]
+      else delete parts[item]
+    })
+  }
+  return { ...draft, parts }
+}
+
+/** How many units a part counts: its quantity, at least 1. */
+export function unitsOf(part?: DraftPart) {
+  return part?.quantity && part.quantity > 1 ? part.quantity : 1
 }
 
 export const emptyDraft: Draft = { name: '', budget: '', parts: {} }
 export const maxTomans = 1_000_000_000_000
-const storageKey = 'shop-assist:draft:v3'
-const legacyStorageKey = 'shop-assist:draft:v2' // drafts from before price sources; they load as manual
+const storageKey = 'shop-assist:draft:v4'
+// Older drafts keep parts by category, so they load as one drive and RAM count 1.
+// v3: before several drives; v2: before price sources (loads as manual).
+const legacyStorageKeys = ['shop-assist:draft:v3', 'shop-assist:draft:v2']
 
 export function readDraft(): Draft | null {
   try {
-    const saved = localStorage.getItem(storageKey) ?? localStorage.getItem(legacyStorageKey)
+    const saved = [storageKey, ...legacyStorageKeys].map(key => localStorage.getItem(key)).find(value => value !== null)
     if (!saved) return null
     const draft = JSON.parse(saved) as Draft
     return draft && typeof draft === 'object' && draft.parts ? { ...emptyDraft, ...draft } : null
@@ -44,7 +94,7 @@ export function rememberDraft(draft: Draft | null) {
     } else {
       localStorage.removeItem(storageKey)
     }
-    localStorage.removeItem(legacyStorageKey)
+    legacyStorageKeys.forEach(key => localStorage.removeItem(key))
   } catch {
     // The draft remains editable in memory.
   }
@@ -74,28 +124,36 @@ export function isCustomIncomplete(part?: DraftPart) {
 }
 
 export function toSelections(draft: Draft): Selection[] {
-  return categories.flatMap((category): Selection[] => {
-    const part = draft.parts[category]
+  return slotOrder.flatMap((slot): Selection[] => {
+    const part = draft.parts[slot]
     if (!part || isCustomIncomplete(part)) return []
+    const category = categoryOf(slot)
+    const quantity = category === 'memory' && unitsOf(part) > 1 ? { quantity: unitsOf(part) } : {}
     const price = amountValue(part.price)
     const source = part.source === 'custom'
       ? { customName: part.name.trim(), specs: part.specs, ...(part.aiFields?.length ? { aiFields: part.aiFields } : {}) }
       : { catalogId: part.source, specs: {} }
     if (part.priceSource === 'digikala' && part.digikala) {
       // The server owns a Digikala price: send the signed token, never an amount.
-      return [{ category, ...source, priceSource: 'digikala' as const, digikalaToken: part.digikala.token, priceTomans: null }]
+      return [{ category, ...source, ...quantity, priceSource: 'digikala' as const, digikalaToken: part.digikala.token, priceTomans: null }]
     }
-    return [{ category, ...source, priceTomans: price === null || Number.isNaN(price) ? null : price, priceEdited: part.priceEdited }]
+    return [{ category, ...source, ...quantity, priceTomans: price === null || Number.isNaN(price) ? null : price, priceEdited: part.priceEdited }]
   })
 }
 
 export function fromSelections(name: string, budget: number | null, selections: Selection[]): Draft {
   const parts: Draft['parts'] = {}
+  let drive = 0
   for (const selection of selections) {
+    let slot: Slot = selection.category
+    if (selection.category === 'storage') {
+      if (drive >= driveSlots.length) continue
+      slot = driveSlots[drive++]
+    }
     const signed = selection.priceSource === 'digikala' && selection.digikala && selection.digikalaToken
       ? { quote: selection.digikala, token: selection.digikalaToken }
       : undefined
-    parts[selection.category] = {
+    parts[slot] = {
       source: selection.catalogId ?? 'custom',
       name: selection.customName ?? '',
       specs: selection.catalogId ? {} : selection.specs ?? {},
@@ -104,6 +162,7 @@ export function fromSelections(name: string, budget: number | null, selections: 
       // A Digikala part shows its own fetched and checked times, never the manual "price saved" note.
       priceUpdatedAt: signed ? undefined : selection.priceUpdatedAt,
       ...(signed ? { priceSource: 'digikala' as const, digikala: signed } : {}),
+      ...(selection.category === 'memory' && selection.quantity && selection.quantity > 1 ? { quantity: Math.min(selection.quantity, maxMemoryCount) } : {}),
     }
   }
   return { name, budget: budget === null || budget === undefined ? '' : String(budget), parts }
@@ -201,19 +260,25 @@ export function fromPreset(preset: Preset, current: Draft): Draft {
   return { ...current, parts }
 }
 
-/** The parts and specs the case visual and summaries display. */
+/** The parts and specs the case visual and summaries display, one per filled slot, drives in order. */
 export function resolvedParts(draft: Draft, catalog: Part[]) {
   const byId = new Map(catalog.map(part => [part.id, part]))
-  return categories.flatMap(category => {
-    const part = draft.parts[category]
+  return slotOrder.flatMap(slot => {
+    const part = draft.parts[slot]
     if (!part || isCustomIncomplete(part)) return []
     const catalogPart = byId.get(part.source)
+    const price = part.priceSource === 'digikala' && part.digikala ? part.digikala.quote.priceTomans : amountValue(part.price)
+    const quantity = unitsOf(part)
     return [{
-      category,
+      slot,
+      category: categoryOf(slot),
       label: catalogPart ? `${catalogPart.manufacturer} ${catalogPart.model}` : part.name.trim(),
       specs: catalogPart?.specs ?? part.specs,
       catalogPart,
-      price: part.priceSource === 'digikala' && part.digikala ? part.digikala.quote.priceTomans : amountValue(part.price),
+      price,
+      quantity,
+      /** Unit price times quantity; null or NaN as the unit price is. */
+      lineTotal: typeof price === 'number' && !Number.isNaN(price) ? price * quantity : price,
     }]
   })
 }

@@ -554,7 +554,8 @@
     "ai_busy": "Help me choose is busy right now. Try again later.",
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
     "brand_unavailable": "Digikala has no in-stock part from the brand you picked. Try another brand or no preference.",
-    "ai_slow": "The AI is slow right now. Try again in a minute."
+    "ai_slow": "The AI is slow right now. Try again in a minute.",
+    "reload_needed": "This build was changed by a newer version of the page. Reload the page, then save again."
   },
   "theme": {
     "light": "Light",
