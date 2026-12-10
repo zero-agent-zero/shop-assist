@@ -855,3 +855,44 @@ func TestSuggestBrandUnavailable(t *testing.T) {
 		t.Fatal("picked although the brand is unavailable")
 	}
 }
+
+// When the catalog's CPUs and motherboards cannot form a working platform,
+// the platform parts are searched on Digikala even though the catalog is not
+// thin, so the pick has parts that fit together.
+func TestSuggestSearchesPlatformWhenCatalogCannotFit(t *testing.T) {
+	parts := slices.DeleteFunc(baseParts(), func(p fixturePart) bool {
+		return p.part.Category == builder.Motherboard || p.part.Category == builder.Memory
+	})
+	parts = append(parts,
+		fp("mb-h610", builder.Motherboard, builder.Specs{Socket: "LGA1700", Memory: "DDR4", FormFactor: "MATX"}, 5_000_000),
+		fp("mb-b760", builder.Motherboard, builder.Specs{Socket: "LGA1700", Memory: "DDR4", FormFactor: "MATX"}, 7_000_000),
+		fp("mem-d4a", builder.Memory, builder.Specs{Memory: "DDR4"}, 3_000_000),
+		fp("mem-d4b", builder.Memory, builder.Specs{Memory: "DDR4"}, 3_500_000),
+	)
+	r := newRig(parts)
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	needs := needsFor(t, 60_000_000, false)
+	_, _ = r.run(t, needs)
+	for _, c := range []builder.Category{builder.CPU, builder.Motherboard, builder.Memory} {
+		if !slices.Contains(r.prices.queries, needs.Parts[c].Query) {
+			t.Errorf("did not search %s: %v", c, r.prices.queries)
+		}
+	}
+	for _, c := range []builder.Category{builder.Case, builder.Storage, builder.Power} {
+		if slices.Contains(r.prices.queries, needs.Parts[c].Query) {
+			t.Errorf("searched %s although the catalog has enough", c)
+		}
+	}
+}
+
+// A coherent catalog platform still needs no search.
+func TestSuggestCoherentPlatformSkipsSearch(t *testing.T) {
+	r := newRig(baseParts())
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	if _, err := r.run(t, needsFor(t, 60_000_000, false)); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.prices.queries) != 0 {
+		t.Fatalf("searched: %v", r.prices.queries)
+	}
+}

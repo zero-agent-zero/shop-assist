@@ -65,7 +65,8 @@ func unavailable(what string, err error) error {
 }
 
 // candidates matches unmatched catalog parts, prices catalog parts and fills
-// thin categories from a Digikala search. Every needed category gets at
+// thin categories from a Digikala search. The CPU, motherboard and memory are
+// also searched when the catalog's own ones cannot fit together. Every needed category gets at
 // least one candidate, or the suggestion is unavailable. Candidates are not
 // pre-filtered by known specs: nothing is fixed before the single pick, so
 // compatibility is enforced after it, with one retry.
@@ -83,13 +84,13 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 			taken[p.DigikalaProductID] = true
 		}
 	}
+	// First the priced catalog parts of every needed category, then a
+	// Digikala search where they are thin or cannot form a platform.
 	out := map[builder.Category][]candidate{}
 	for _, category := range builder.Categories {
-		need, ok := needs.Parts[category]
-		if !ok {
+		if _, ok := needs.Parts[category]; !ok {
 			continue
 		}
-		target := targetTomans(needs, category)
 		brand := brandFor(needs, category)
 		var list []candidate
 		for i := range parts {
@@ -109,14 +110,24 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 				list = append(list, candidate{id: "c:" + part.ID, category: category, part: part, product: product})
 			}
 		}
-		list = closest(list, target)
+		out[category] = closest(list, targetTomans(needs, category))
+	}
+	platformFits := catalogPlatformFits(out, needs.NeedsGraphics)
+	for _, category := range builder.Categories {
+		need, ok := needs.Parts[category]
+		if !ok {
+			continue
+		}
+		target := targetTomans(needs, category)
+		brand := brandFor(needs, category)
+		list := out[category]
 		within := 0
 		for _, c := range list {
 			if c.price() <= 2*target {
 				within++
 			}
 		}
-		if within < 2 {
+		if within < 2 || (!platformFits && platformCategories[category]) {
 			found, err := s.o.Prices.Search(ctx, brandQuery(category, need.Query, brand))
 			if err != nil {
 				return nil, unavailable("digikala search", err)
@@ -146,6 +157,31 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs, calls *aiBudget
 		out[category] = list
 	}
 	return out, nil
+}
+
+// platformCategories must fit together: CPU socket, board socket and memory type.
+var platformCategories = map[builder.Category]bool{builder.CPU: true, builder.Motherboard: true, builder.Memory: true}
+
+// catalogPlatformFits reports whether the catalog candidates hold a CPU, a
+// motherboard and memory that fit together by their known specs. Without a
+// graphics card the CPU must have integrated graphics.
+func catalogPlatformFits(lists map[builder.Category][]candidate, needsGraphics bool) bool {
+	for _, cpu := range lists[builder.CPU] {
+		if cpu.part.Specs.Socket == "" || (!needsGraphics && (cpu.part.Specs.IntegratedGraphics == nil || !*cpu.part.Specs.IntegratedGraphics)) {
+			continue
+		}
+		for _, board := range lists[builder.Motherboard] {
+			if board.part.Specs.Socket != cpu.part.Specs.Socket || board.part.Specs.Memory == "" {
+				continue
+			}
+			for _, memory := range lists[builder.Memory] {
+				if memory.part.Specs.Memory == board.part.Specs.Memory {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // closest keeps the maxPerSource candidates priced nearest the target, cheapest first.
