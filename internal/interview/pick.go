@@ -13,6 +13,7 @@ import (
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 	"shop-assist/internal/specverify"
 )
@@ -23,7 +24,7 @@ const (
 )
 
 const pickPrompt = `Step: pick
-You choose parts for a desktop PC for a visitor in Iran, from candidate lists priced on Digikala.
+You choose parts for a desktop PC for a visitor in Iran, from candidate lists priced by Iranian online shops.
 Pick exactly one candidate id from each category's list, using only ids from that list. Prefer parts that fit the visitor's use, the category's "want" and the visitorNote if there is one; stay within the total budget.
 The parts must work together: the CPU socket matches the motherboard socket, the memory type matches the motherboard, the case supports the motherboard size, the cooler supports the CPU socket, and the power supply covers the CPU and graphics card power plus 80 W with about 30% headroom.
 Give a short reason per pick (at most 10 words), and up to two alternative ids per category from the same list.
@@ -113,15 +114,18 @@ type specRead struct {
 }
 
 type readKey struct {
-	id       int64
+	ref      shop.Ref
 	category builder.Category
 }
 
 // run carries one Suggest call's state. reads is shared by concurrent reads.
 type run struct {
-	s            *Suggester
-	needs        Needs
-	cands        map[builder.Category][]candidate
+	s     *Suggester
+	needs Needs
+	cands map[builder.Category][]candidate
+	// found is every candidate the searches gave, before the shortlist
+	// around each slot's price target; the budget check looks at all of them.
+	found        map[builder.Category][]candidate
 	calls        *aiBudget
 	mu           sync.Mutex
 	reads        map[readKey]specRead
@@ -130,6 +134,9 @@ type run struct {
 	locale       string
 	pairWarnings map[readKey]string
 	webReads     map[readKey]bool
+	// problem is the AI's own reason, in the visitor's language, when its
+	// answer held no usable build (a short budget, say).
+	problem string
 }
 
 // neededCategories lists the slots the needs ask for, in slotOrder.
@@ -302,7 +309,7 @@ func needsRead(category builder.Category) bool {
 func (r *run) known(c candidate) (specRead, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	read, ok := r.reads[readKey{c.product.ID, c.category}]
+	read, ok := r.reads[readKey{c.product.Ref, c.category}]
 	if !ok && !r.requiresRead(c) {
 		return specRead{result: specread.Result{MatchesCategory: true}, known: true}, true
 	}
@@ -316,10 +323,10 @@ func (r *run) requiresRead(c candidate) bool {
 func (r *run) remember(c candidate, read specRead) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.reads[readKey{c.product.ID, c.category}] = read
+	r.reads[readKey{c.product.Ref, c.category}] = read
 }
 
-// read reads a Digikala candidate's specs once per Suggest, within
+// read reads a shop candidate's specs once per Suggest, within
 // readTimeout. The caller's allow saying no gives ErrRateLimited; the AI call
 // cap or a read passing readTimeout leaves the read unknown, so evaluate fills
 // the category with another candidate; the request itself running out gives
@@ -329,15 +336,15 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 	if read, ok := r.known(c); ok && !read.provisional {
 		return read, nil
 	}
-	load := func(ctx context.Context) (pricing.ProductSpecs, error) {
-		if r.s.o.Tables == nil {
-			return pricing.ProductSpecs{}, errors.New("no spec source")
+	load := func(ctx context.Context) (shop.ProductSpecs, error) {
+		if r.s.o.Shops == nil {
+			return shop.ProductSpecs{}, errors.New("no spec source")
 		}
-		return r.s.o.Tables.Specs(ctx, c.product.ID)
+		return r.s.o.Shops.Specs(ctx, c.product.Ref)
 	}
 	readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	res, err := r.s.o.Reader.Read(readCtx, c.product.ID, c.category, load, r.calls.take)
+	res, err := r.s.o.Reader.Read(readCtx, c.product.Ref, c.category, load, r.calls.take)
 	switch {
 	case r.calls.wasDenied():
 		return specRead{}, ErrRateLimited
@@ -359,8 +366,8 @@ func (r *run) read(ctx context.Context, c candidate) (specRead, error) {
 	return specRead{}, unavailable("spec read", err)
 }
 
-// selection builds a builder selection with a signed Digikala quote, like one
-// chosen in the builder's Digikala picker.
+// selection builds a builder selection with a signed shop offer, like one
+// chosen in the builder's part picker.
 // Specs the read left out are taken from the title (a memory pack's sticks, a
 // drive's type and capacity), and memory gets the count of packs the chosen
 // layout takes.
@@ -380,9 +387,8 @@ func (r *run) selection(c candidate, read specread.Result) builder.Selection {
 	sel.PriceTomans = quote.PriceTomans
 	fetched := quote.FetchedAt
 	sel.PriceUpdatedAt = &fetched
-	sel.PriceSource = builder.PriceDigikala
-	sel.Digikala = &quote
-	sel.DigikalaToken = r.s.o.Signer.Sign(quote)
+	sel.Offer = &quote
+	sel.OfferToken = r.s.o.Signer.Sign(quote)
 	return sel
 }
 
@@ -397,6 +403,12 @@ func withTitleSpecs(specs, title builder.Specs) builder.Specs {
 	}
 	if specs.CapacityGB == 0 {
 		specs.CapacityGB = title.CapacityGB
+	}
+	if specs.Memory == "" {
+		specs.Memory = title.Memory
+	}
+	if specs.IntegratedGraphics == nil {
+		specs.IntegratedGraphics = title.IntegratedGraphics
 	}
 	return specs
 }
@@ -449,6 +461,48 @@ func (r *run) alternatives(a *attempt) map[builder.Category][]Alternative {
 		if len(kept) > 0 {
 			out[c] = kept
 		}
+	}
+	return out
+}
+
+// otherOffers lists, for every pick and alternative sold by more than one
+// shop, each other shop's cheapest offer, cheapest first.
+func (r *run) otherOffers(res Result) map[string][]builder.Offer {
+	out := map[string][]builder.Offer{}
+	add := func(slot builder.Category, sel builder.Selection) {
+		if sel.Offer == nil {
+			return
+		}
+		ref := shop.Ref{Shop: sel.Offer.Shop, ID: sel.Offer.ListingID}
+		i := slices.IndexFunc(r.cands[slot], func(c candidate) bool { return c.product.Ref == ref })
+		if i < 0 {
+			return
+		}
+		if others := otherShops(r.cands[slot][i], r.now); len(others) > 0 {
+			out[ref.String()] = others
+		}
+	}
+	for i, sel := range res.Selections {
+		add(res.Slots[i], sel)
+	}
+	for slot, alts := range res.Alternatives {
+		for _, alt := range alts {
+			add(slot, alt.Selection)
+		}
+	}
+	return out
+}
+
+// otherShops is the cheapest offer of each shop other than the picked one's.
+func otherShops(c candidate, now time.Time) []builder.Offer {
+	seen := map[string]bool{c.product.Ref.Shop: true}
+	var out []builder.Offer
+	for _, listing := range c.offers { // cheapest first
+		if seen[listing.Ref.Shop] {
+			continue
+		}
+		seen[listing.Ref.Shop] = true
+		out = append(out, pricing.Refresh(nil, listing, now))
 	}
 	return out
 }

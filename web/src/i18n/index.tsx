@@ -53,6 +53,8 @@ type I18n = {
   formatToman: (value: number) => string
   formatWatts: (value: number) => string
   formatDate: (value: string | Date) => string
+  /** A shop's display name from its registry code; an unknown code shows as itself. */
+  shopName: (code: string) => string
 }
 
 const I18nContext = createContext<I18n | null>(null)
@@ -82,6 +84,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       formatToman: value => t('common.toman', { amount: value }),
       formatWatts: value => t('common.watts', { value }),
       formatDate: value => formats.date.format(typeof value === 'string' ? new Date(value) : value),
+      shopName: code => {
+        const name = lookup(messages, 'shops.' + code)
+        return name === 'shops.' + code ? code : name
+      },
     }
   }, [locale])
 

@@ -14,7 +14,7 @@ import (
 // PartNeed describes one wanted part.
 type PartNeed struct {
 	Want  string  `json:"want"`  // at most 160 runes
-	Query string  `json:"query"` // Digikala search text, 1-80 runes
+	Query string  `json:"query"` // shop search text, 1-80 runes
 	Share float64 `json:"share"` // of the budget; normalized so all shares sum to 1
 }
 
@@ -30,11 +30,21 @@ type Needs struct {
 	Priorities    []string                      `json:"priorities"`     // a subset of priorityOrder
 	Note          string                        `json:"note,omitempty"` // the visitor's own words, at most 300 runes
 	// Brands for the parts whose makers the visitor picked from live
-	// Digikala results; "" is any brand. Ids are those of brandTable.
+	// shop results; "" is any brand. Ids are those of brandTable.
 	BoardBrand  string `json:"boardBrand,omitempty"`
 	MemoryBrand string `json:"memoryBrand,omitempty"`
 	SSDBrand    string `json:"ssdBrand,omitempty"`
 	HDDBrand    string `json:"hddBrand,omitempty"`
+	// GPUMaker is the graphics card's maker; GPUBrand is its chip.
+	GPUMaker    string `json:"gpuMaker,omitempty"`
+	PowerBrand  string `json:"powerBrand,omitempty"`
+	CaseBrand   string `json:"caseBrand,omitempty"`
+	CoolerBrand string `json:"coolerBrand,omitempty"`
+	// ExcludedBrands are makers the visitor does not want, by brand group
+	// ("all brands except these"). A group with a wanted brand has none.
+	ExcludedBrands map[string][]string `json:"excludedBrands,omitempty"`
+	// AcceptOver builds even when the cheapest parts cost more than the budget.
+	AcceptOver bool `json:"acceptOver,omitempty"`
 	// Storage is StorageSSD (one SSD) or StorageSplit (a small SSD for the
 	// system in slot Storage and a larger HDD in slot SlotHDD).
 	Storage string `json:"storage,omitempty"`
@@ -145,6 +155,37 @@ func normBrand(s string, allowed map[string]bool) string {
 	return id
 }
 
+// normExcluded keeps each group's known brand ids once, sorted, for the
+// groups the build has and for which no single brand is wanted.
+func normExcluded(in map[string][]string, n Needs) map[string][]string {
+	wanted := map[string]string{
+		groupBoard: n.BoardBrand, groupMemory: n.MemoryBrand, groupSSD: n.SSDBrand, groupHDD: n.HDDBrand,
+		groupGraphics: n.GPUMaker, groupPower: n.PowerBrand, groupCase: n.CaseBrand, groupCooler: n.CoolerBrand,
+	}
+	var out map[string][]string
+	for group, ids := range in {
+		if w, ok := wanted[group]; !ok || w != "" ||
+			group == groupHDD && n.Storage != StorageSplit || group == groupGraphics && !n.NeedsGraphics {
+			continue
+		}
+		var known []string
+		for _, id := range ids {
+			if normGroupBrand(group, id) != "" {
+				known = append(known, id)
+			}
+		}
+		if len(known) == 0 {
+			continue
+		}
+		slices.Sort(known)
+		if out == nil {
+			out = map[string][]string{}
+		}
+		out[group] = slices.Compact(known)
+	}
+	return out
+}
+
 func normTier(s string) string {
 	switch t := strings.ToLower(strings.TrimSpace(s)); t {
 	case TierEconomy, TierPremium:
@@ -215,16 +256,21 @@ func (n Needs) Normalize() (Needs, error) {
 		NeedsGraphics: n.NeedsGraphics,
 		Parts:         map[builder.Category]PartNeed{},
 		Tier:          normTier(n.Tier),
+		AcceptOver:    n.AcceptOver,
 		CPUBrand:      normBrand(n.CPUBrand, cpuBrands),
 		Priorities:    normPriorities(n.Priorities),
 		Note:          truncateRunes(strings.TrimSpace(n.Note), maxNoteRunes),
 		BoardBrand:    normGroupBrand(groupBoard, n.BoardBrand),
 		MemoryBrand:   normGroupBrand(groupMemory, n.MemoryBrand),
 		SSDBrand:      normGroupBrand(groupSSD, n.SSDBrand),
+		PowerBrand:    normGroupBrand(groupPower, n.PowerBrand),
+		CaseBrand:     normGroupBrand(groupCase, n.CaseBrand),
+		CoolerBrand:   normGroupBrand(groupCooler, n.CoolerBrand),
 		Storage:       StorageSSD,
 	}
 	if n.NeedsGraphics {
 		out.GPUBrand = normBrand(n.GPUBrand, gpuBrands)
+		out.GPUMaker = normGroupBrand(groupGraphics, n.GPUMaker)
 	}
 	if validMemory(n.MemoryGB, n.MemorySticks) {
 		out.MemoryGB, out.MemorySticks = n.MemoryGB, n.MemorySticks
@@ -239,6 +285,7 @@ func (n Needs) Normalize() (Needs, error) {
 			out.HDDGB = n.HDDGB
 		}
 	}
+	out.ExcludedBrands = normExcluded(n.ExcludedBrands, out)
 	var total float64
 	for _, c := range slotOrder {
 		if c == builder.Graphics && !n.NeedsGraphics || c == SlotHDD && out.Storage != StorageSplit {

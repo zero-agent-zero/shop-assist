@@ -25,8 +25,8 @@ func Open(t *testing.T) *postgres.Store {
 	return open(t, false)
 }
 
-// OpenWithLegacyParts installs the old catalog as retired records, as found
-// in a database upgraded from before the live Digikala catalog.
+// OpenWithLegacyParts installs the fixture catalog as hidden stored parts (model_key is the
+// fixture ID), as found in a database that still has retired parts.
 func OpenWithLegacyParts(t *testing.T) *postgres.Store {
 	t.Helper()
 	return open(t, true)
@@ -41,17 +41,36 @@ func legacyParts(t *testing.T) []catalog.Part {
 	return parts
 }
 
+// LegacyParts returns the fixture parts, which the catalog listing hides but
+// builds can still resolve by ID.
 func LegacyParts(t *testing.T, db *postgres.Store) []catalog.Part {
 	t.Helper()
-	var ids []string
-	for _, part := range legacyParts(t) {
-		ids = append(ids, part.ID)
+	ids := make([]string, 0, 300)
+	for n := int64(1); n <= 300; n++ {
+		ids = append(ids, catalog.ID(n))
 	}
-	parts, err := db.LegacyCatalogParts(context.Background(), ids)
+	parts, err := db.CatalogParts(context.Background(), ids)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return parts
+}
+
+// CatalogID returns the catalog ID of the fixture part with the given fixture ID.
+func CatalogID(t *testing.T, db *postgres.Store, fixtureID string) string {
+	t.Helper()
+	for _, part := range legacyParts(t) {
+		if part.ID != fixtureID {
+			continue
+		}
+		for _, stored := range LegacyParts(t, db) {
+			if stored.Category == part.Category && stored.Manufacturer == part.Manufacturer && stored.Model == part.Manufacturer+" "+part.Model {
+				return stored.ID
+			}
+		}
+	}
+	t.Fatalf("no fixture part %q", fixtureID)
+	return ""
 }
 
 func open(t *testing.T, legacy bool) *postgres.Store {
@@ -97,11 +116,11 @@ func open(t *testing.T, legacy bool) *postgres.Store {
 		t.Fatalf("migrate: %v", err)
 	}
 	if legacy {
-		table := pgx.Identifier{schema, "catalog_parts"}.Sanitize()
+		table := pgx.Identifier{schema, "parts"}.Sanitize()
 		for _, part := range legacyParts(t) {
 			if _, err := admin.Exec(ctx, "INSERT INTO "+table+
-				" (id,category,manufacturer,model,source_url,specs,origin) VALUES ($1,$2,$3,$4,$5,$6,'retired')",
-				part.ID, part.Category, part.Manufacturer, part.Model, part.SourceURL, part.Specs); err != nil {
+				" (category,brand,model_key,title,source_url,specs,matches_category) VALUES ($1,$2,$3,$4,$5,$6,false)",
+				part.Category, part.Manufacturer, part.ID, part.Manufacturer+" "+part.Model, part.SourceURL, part.Specs); err != nil {
 				t.Fatalf("legacy catalog fixture: %v", err)
 			}
 		}

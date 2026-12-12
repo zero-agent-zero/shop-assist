@@ -1,4 +1,4 @@
-import { categories, type Alternative, type Category, type FieldSources, type Part, type PriceSource, type Selection, type SignedQuote, type SpecField, type SpecRead, type Specs, type SuggestResult } from './api'
+import { categories, type Alternative, type Category, type FieldSources, type Part, type Selection, type SignedOffer, type SpecField, type SpecRead, type Specs, type SuggestResult } from './api'
 
 /** One part slot as the builder edits it. Prices stay strings while typing. */
 export type SpecNote = 'failed' | 'limited' | 'mismatch' | 'manual'
@@ -15,8 +15,8 @@ export type DraftPart = {
   price: string
   priceEdited?: boolean
   priceUpdatedAt?: string
-  priceSource?: PriceSource // missing means manual
-  digikala?: SignedQuote
+  signed?: SignedOffer // the shop offer that prices the part; missing means manual
+  partId?: number // the stored part the offer belongs to
   quantity?: number // memory only, 1–4; missing means 1
 }
 
@@ -137,9 +137,9 @@ export function toSelections(draft: Draft): Selection[] {
       ? { customName: part.name.trim(), specs: part.specs, fieldSources: part.fieldSources, sourceUrl: part.sourceUrl,
           ...(part.aiFields?.length ? { aiFields: part.aiFields } : {}) }
       : { catalogId: part.source, specs: {} }
-    if (part.priceSource === 'digikala' && part.digikala) {
-      // The server owns a Digikala price: send the signed token, never an amount.
-      return [{ category, ...source, ...quantity, priceSource: 'digikala' as const, digikalaToken: part.digikala.token, priceTomans: null }]
+    if (part.signed) {
+      // The server owns a shop price: send the signed token, never an amount.
+      return [{ category, ...source, ...quantity, ...(part.partId ? { partId: part.partId } : {}), offerToken: part.signed.token, priceTomans: null }]
     }
     return [{ category, ...source, ...quantity, priceTomans: price === null || Number.isNaN(price) ? null : price, priceEdited: part.priceEdited }]
   })
@@ -154,8 +154,8 @@ export function fromSelections(name: string, budget: number | null, selections: 
       if (drive >= driveSlots.length) continue
       slot = driveSlots[drive++]
     }
-    const signed = selection.priceSource === 'digikala' && selection.digikala && selection.digikalaToken
-      ? { quote: selection.digikala, token: selection.digikalaToken }
+    const signed: SignedOffer | undefined = selection.offer && selection.offerToken
+      ? { ref: `${selection.offer.shop}:${selection.offer.listingId}`, offer: selection.offer, token: selection.offerToken, partId: selection.partId }
       : undefined
     parts[slot] = {
       source: selection.catalogId ?? 'custom',
@@ -165,9 +165,10 @@ export function fromSelections(name: string, budget: number | null, selections: 
       ...(selection.sourceUrl ? { sourceUrl: selection.sourceUrl } : {}),
       ...(!selection.catalogId && selection.aiFields?.length ? { aiFields: selection.aiFields } : {}),
       price: signed || selection.priceTomans === null || selection.priceTomans === undefined ? '' : String(selection.priceTomans),
-      // A Digikala part shows its own fetched and checked times, never the manual "price saved" note.
+      // A shop part shows its own fetched and checked times, never the manual "price saved" note.
       priceUpdatedAt: signed ? undefined : selection.priceUpdatedAt,
-      ...(signed ? { priceSource: 'digikala' as const, digikala: signed } : {}),
+      ...(signed ? { signed } : {}),
+      ...(selection.partId ? { partId: selection.partId } : {}),
       ...(selection.category === 'memory' && selection.quantity && selection.quantity > 1 ? { quantity: Math.min(selection.quantity, maxMemoryCount) } : {}),
     }
   }
@@ -180,7 +181,7 @@ export function fromSuggestion(result: SuggestResult, current: Draft): Draft {
 }
 
 function selectionPrice(selection: Selection) {
-  const unit = (selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans) ?? 0
+  const unit = (selection.offer ? selection.offer.priceTomans : selection.priceTomans) ?? 0
   return unit * Math.max(selection.quantity ?? 1, 1)
 }
 
@@ -205,27 +206,27 @@ export function withAlternative(result: SuggestResult, slot: string, alt: Altern
   return { ...result, selections, totalTomans, shortTomans, failures: failures.length ? failures : undefined, passing: failures.length === 0 }
 }
 
-/** Uses a Digikala product as the part's price. The price field stays empty: the server reads it from the token. */
-export function withDigikalaPrice(part: DraftPart, signed: SignedQuote): DraftPart {
-  return { ...part, priceSource: 'digikala', digikala: signed, price: '', priceEdited: undefined, priceUpdatedAt: undefined }
+/** Uses a shop offer as the part's price. The price field stays empty: the server reads it from the token. */
+export function withShopPrice(part: DraftPart, signed: SignedOffer): DraftPart {
+  return { ...part, signed, partId: signed.partId ?? part.partId, price: '', priceEdited: undefined, priceUpdatedAt: undefined }
 }
 
-/** A custom part for a picked Digikala product, priced from it; specs come later from a read or the user. */
-export function fromDigikalaProduct(signed: SignedQuote, note?: SpecNote): DraftPart {
-  const part: DraftPart = { source: 'custom', name: signed.quote.title.trim().slice(0, 160), specs: {}, price: '', ...(note ? { specNote: note } : {}) }
-  return withDigikalaPrice(part, signed)
+/** A custom part for a picked shop listing, priced from it; specs come later from a read or the user. */
+export function fromShopProduct(signed: SignedOffer, note?: SpecNote): DraftPart {
+  const part: DraftPart = { source: 'custom', name: signed.offer.title.trim().slice(0, 160), specs: {}, price: '', ...(note ? { specNote: note } : {}) }
+  return withShopPrice(part, signed)
 }
 
 /**
- * Which part a finished read belongs to: a product ID (the part must still be a custom part priced from that
- * product), or a check of the caller's own, such as "this read is still the category's current read".
+ * Which part a finished read belongs to: a listing ref (the part must still be a custom part priced from that
+ * listing), or a check of the caller's own, such as "this read is still the category's current read".
  * A custom part is always required.
  */
-export type ReadTarget = number | ((part: DraftPart) => boolean)
+export type ReadTarget = string | ((part: DraftPart) => boolean)
 
 function isTarget(part: DraftPart, expected: ReadTarget) {
   if (part.source !== 'custom') return false
-  return typeof expected === 'number' ? part.digikala?.quote.productId === expected : expected(part)
+  return typeof expected === 'string' ? part.signed?.ref === expected : expected(part)
 }
 
 /** Applies a finished read only if the part is still a custom part that matches `expected`. */
@@ -267,14 +268,13 @@ export function withEditedSpecs(part: DraftPart, specs: Specs): DraftPart {
     sourceUrl: Object.values(fieldSources).includes('web') ? part.sourceUrl : undefined }
 }
 
-/** Switches to a typed price, starting from the last Digikala price if there was one. */
+/** Switches to a typed price, starting from the last shop price if there was one. */
 export function withManualPrice(part: DraftPart): DraftPart {
-  const last = part.digikala?.quote.priceTomans
-  const { digikala: _digikala, ...rest } = part
+  const last = part.signed?.offer.priceTomans
+  const { signed: _signed, ...rest } = part
   return {
     ...rest,
-    priceSource: 'manual',
-    price: last === null || last === undefined ? part.priceSource === 'digikala' ? '' : part.price : String(last),
+    price: last === null || last === undefined ? part.signed ? '' : part.price : String(last),
     priceEdited: true,
     priceUpdatedAt: undefined,
   }
@@ -287,7 +287,7 @@ export function resolvedParts(draft: Draft, catalog: Part[]) {
     const part = draft.parts[slot]
     if (!part || isCustomIncomplete(part)) return []
     const catalogPart = byId.get(part.source)
-    const price = part.priceSource === 'digikala' && part.digikala ? part.digikala.quote.priceTomans : amountValue(part.price)
+    const price = part.signed ? part.signed.offer.priceTomans : amountValue(part.price)
     const quantity = unitsOf(part)
     return [{
       slot,

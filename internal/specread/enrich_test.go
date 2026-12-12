@@ -9,7 +9,7 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 type fakeWeb func(context.Context, builder.Category, string, []string) (builder.Specs, string, error)
@@ -35,12 +35,12 @@ func TestWebFieldsPersistAndAreReused(t *testing.T) {
 	})
 	var loads counter
 	ctx := context.Background()
-	got, err := reader.ReadWithWeb(ctx, 22, builder.CPU, loads.load(ryzenSpecs, nil), func() bool { return true })
+	got, err := reader.ReadWithWeb(ctx, dk(22), builder.CPU, loads.load(ryzenSpecs, nil), func() bool { return true })
 	if err != nil || got.SourceURL != source || !reflect.DeepEqual(got.FieldSources,
 		map[string]string{"socket": "parsed", "powerWatts": "table", "integratedGraphics": "web"}) {
 		t.Fatalf("read = %+v, %v", got, err)
 	}
-	got, err = reader.ReadWithWeb(ctx, 22, builder.CPU, loads.load(pricing.ProductSpecs{}, nil), func() bool { return false })
+	got, err = reader.ReadWithWeb(ctx, dk(22), builder.CPU, loads.load(shop.ProductSpecs{}, nil), func() bool { return false })
 	if err != nil || got.SourceURL != source || calls != 1 || loads.n.Load() != 1 {
 		t.Fatalf("reuse = %+v, %v; %d lookups and %d loads", got, err, calls, loads.n.Load())
 	}
@@ -80,7 +80,7 @@ func TestShortDeadlineDefersWebRead(t *testing.T) {
 	worker, stop := context.WithCancel(context.Background())
 	defer stop()
 	go reader.RunWebQueue(worker, func() bool { return true })
-	got := reader.Enrich(ctx, 23, builder.Power, "Corsair power supply", Result{MatchesCategory: true}, func() bool {
+	got := reader.Enrich(ctx, dk(23), builder.Power, "Corsair power supply", Result{MatchesCategory: true}, func() bool {
 		t.Error("short request consumed the interactive quota")
 		return false
 	})

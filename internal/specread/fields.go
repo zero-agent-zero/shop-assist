@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specparse"
 )
 
@@ -59,9 +59,9 @@ func aiFieldsOf(res Result) []string {
 
 // Preview returns stored specs and any additional fields Go can read.
 // It uses no model quota. Persist only data read from a usable table.
-func (r *Reader) Preview(ctx context.Context, productID int64, category builder.Category,
-	load func(context.Context) (pricing.ProductSpecs, error)) (Result, error) {
-	res, title, ok := r.cached(ctx, productID, category)
+func (r *Reader) Preview(ctx context.Context, ref shop.Ref, category builder.Category,
+	load func(context.Context) (shop.ProductSpecs, error)) (Result, error) {
+	res, title, ok := r.cached(ctx, ref, category)
 	if ok {
 		res = r.fromChip(ctx, category, title, res)
 	}
@@ -83,13 +83,13 @@ func (r *Reader) Preview(ctx context.Context, productID int64, category builder.
 	}
 	res = r.fromChip(ctx, category, table.Title, res)
 	if len(have) > 0 {
-		if row := r.cacheRow(productID, category, res, "go", table); row != nil {
+		if row := r.cacheRow(ref, category, res, "go", table); row != nil {
 			r.save(ctx, *row)
 		}
 	}
 	if len(Missing(category, res.Specs)) > 0 && r.o.Web != nil {
 		// Look the gaps up in the background, so the next interview finds them.
-		r.deferWeb(webJob{productID, category, table.Title, res})
+		r.deferWeb(webJob{ref, category, table.Title, res})
 	}
 	return res, nil
 }

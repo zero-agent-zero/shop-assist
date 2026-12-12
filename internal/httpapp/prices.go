@@ -11,6 +11,7 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 const (
@@ -21,48 +22,119 @@ const (
 	quoteBudget = 15 * time.Second
 )
 
-type productRefresher interface {
-	RefreshKnownProducts(context.Context, []pricing.Product) error
+// Shops is the shop registry as the price endpoints use it.
+type Shops interface {
+	Search(ctx context.Context, query string) ([]shop.Listing, []string)
+	Listing(ctx context.Context, ref shop.Ref) (shop.Listing, error)
+	Specs(ctx context.Context, ref shop.Ref) (shop.ProductSpecs, error)
 }
+
+type productRefresher interface {
+	ObserveProducts(ctx context.Context, category builder.Category, brand string, listings []shop.Listing) error
+	RefreshKnownProducts(context.Context, []shop.Listing) error
+	PartIDs(context.Context, []shop.Ref) (map[shop.Ref]int64, error)
+}
+
+// cheaperFinder is implemented by a store that knows other offers of a part.
+type cheaperFinder interface {
+	CheapestOther(ctx context.Context, partID int64, ref shop.Ref) (shop.Ref, int64, bool, error)
+}
+
+// cheaper names a stored in-stock offer of the same part that costs less.
+type cheaper struct {
+	Ref         shop.Ref `json:"ref"`
+	Shop        string   `json:"shop"`
+	PriceTomans int64    `json:"priceTomans"`
+}
+
+// quoteResult is a refreshed offer and, when another shop now sells the same
+// part for less, the hint the UI turns into a switch button.
+type quoteResult struct {
+	signedOffer
+	Cheaper *cheaper `json:"cheaper,omitempty"`
+}
+
+// PartChecker splits search results into the slot's parts and those it
+// could not check; results that are not the slot's part are dropped.
+type PartChecker interface {
+	Filter(ctx context.Context, category builder.Category, listings []shop.Listing) (kept, unchecked []shop.Listing)
+}
+
+// PartMatcher joins the stored parts of listings from different shops that
+// are the same product (partmatch.Matcher).
+type PartMatcher interface {
+	Merge(ctx context.Context, category builder.Category, listings []shop.Listing)
+}
+
+// PartFiller finds the shown parts' listings in the shops that did not show
+// them (partfill.Filler).
+type PartFiller interface {
+	Fill(ctx context.Context, category builder.Category, shown []shop.Listing, limit int) []shop.Listing
+}
+
+// fillParts bounds the parts a search looks up in other shops while the user waits.
+const fillParts = 8
+
+// fillBudget bounds that lookup.
+const fillBudget = 7 * time.Second
 
 type prices struct {
 	parts productRefresher
+	check PartChecker // nil: no AI, so searches store no new parts
+	match PartMatcher // nil: parts join only by their title key
+	fill  PartFiller  // nil: a part shows only the shops whose search returned it
 	*accounts
-	source pricing.PriceSource
+	source Shops
 	signer pricing.Signer
 	search *limiter
+	offers *limiter // listing a part's stored offers is cheap and shown on every priced part
 	quote  *limiter
 	now    func() time.Time
 }
 
-// signedQuote is a quote plus the token that lets a build selection use it.
-type signedQuote struct {
-	Quote builder.DigikalaQuote `json:"quote"`
-	Token string                `json:"token"`
+// signedOffer is an offer plus the token that lets a build selection use it.
+// PartID is set when the listing is already stored under a part.
+type signedOffer struct {
+	Ref    shop.Ref      `json:"ref"`
+	Offer  builder.Offer `json:"offer"`
+	Token  string        `json:"token"`
+	PartID int64         `json:"partId,omitempty"`
 }
 
-// RegisterPrices serves Digikala search and quotes. source == nil means
-// Digikala is disabled: the endpoints answer 503.
-func RegisterPrices(mux *http.ServeMux, source pricing.PriceSource, signer pricing.Signer, origin string, stores ...productRefresher) {
+// RegisterPrices serves shop search and quotes. source == nil means no shop
+// is enabled: the endpoints answer 503.
+func RegisterPrices(mux *http.ServeMux, source Shops, signer pricing.Signer, origin string, stores ...productRefresher) {
+	var store productRefresher
+	if len(stores) > 0 {
+		store = stores[0]
+	}
+	RegisterCheckedPrices(mux, source, signer, origin, store, nil, nil, nil)
+}
+
+// RegisterCheckedPrices is RegisterPrices with a store and an AI check that
+// a slot's search results are that part before they are stored or shown.
+func RegisterCheckedPrices(mux *http.ServeMux, source Shops, signer pricing.Signer, origin string, store productRefresher, check PartChecker, match PartMatcher, fill PartFiller) {
 	p := &prices{
+		parts:    store,
+		check:    check,
 		accounts: &accounts{origin: origin, clientIP: directClient},
 		source:   source,
 		signer:   signer,
 		search:   newLimiter(30, time.Minute),
+		offers:   newLimiter(240, time.Minute),
 		quote:    newLimiter(20, time.Minute),
 		now:      time.Now,
 	}
-	if len(stores) > 0 {
-		p.parts = stores[0]
-	}
-	mux.HandleFunc("GET /api/prices/digikala/search", p.searchProducts)
-	mux.HandleFunc("POST /api/prices/digikala/quote", p.mutation(p.quoteProducts))
+	p.match, p.fill = match, fill
+	mux.HandleFunc("GET /api/prices/search", p.searchProducts)
+	mux.HandleFunc("GET /api/prices/offers", p.partOffers)
+	mux.HandleFunc("POST /api/prices/quote", p.mutation(p.quoteProducts))
 }
 
 // ready reports whether a price request may go on, answering it otherwise.
 func (p *prices) ready(w http.ResponseWriter, r *http.Request, l *limiter) bool {
 	if p.source == nil {
-		apiError(w, http.StatusServiceUnavailable, "digikala_disabled")
+		apiError(w, http.StatusServiceUnavailable, "shops_disabled")
 		return false
 	}
 	// WithTrustedProxies has already set RemoteAddr to the real client.
@@ -74,8 +146,21 @@ func (p *prices) ready(w http.ResponseWriter, r *http.Request, l *limiter) bool 
 	return true
 }
 
-func (p *prices) sign(q builder.DigikalaQuote) signedQuote {
-	return signedQuote{Quote: q, Token: p.signer.Sign(q)}
+func (p *prices) sign(ref shop.Ref, o builder.Offer, partIDs map[shop.Ref]int64) signedOffer {
+	return signedOffer{Ref: ref, Offer: o, Token: p.signer.Sign(o), PartID: partIDs[ref]}
+}
+
+func (p *prices) partIDs(ctx context.Context, refs []shop.Ref) map[shop.Ref]int64 {
+	if p.parts == nil || len(refs) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	ids, err := p.parts.PartIDs(ctx, refs)
+	if err != nil {
+		log.Print("prices: could not look up stored parts")
+	}
+	return ids
 }
 
 func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
@@ -87,18 +172,92 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
-	found, err := p.source.Search(r.Context(), query)
-	if err != nil {
-		apiError(w, http.StatusBadGateway, "digikala_unavailable")
+	found, failed := p.source.Search(r.Context(), query)
+	if len(found) == 0 && len(failed) > 0 {
+		apiError(w, http.StatusBadGateway, "shop_unavailable")
 		return
 	}
-	p.refreshKnown(r.Context(), found)
-	now := p.now().UTC()
-	products := make([]signedQuote, 0, len(found))
-	for _, product := range found {
-		products = append(products, p.sign(pricing.Refresh(nil, product, now)))
+	if category := builder.Category(r.URL.Query().Get("category")); category != "" && builder.ValidCategory(category) && p.check != nil {
+		// A search made for a part's slot drops what the AI says is not that
+		// part (phone screens under storage, laptops under CPU) and stores
+		// the rest, so the offers of other shops can be offered later.
+		// Results the AI could not check are shown but not stored.
+		kept, unchecked := p.check.Filter(r.Context(), category, found)
+		p.observe(r.Context(), category, kept)
+		var added []shop.Listing
+		if p.fill != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), fillBudget)
+			added = p.fill.Fill(ctx, category, kept, fillParts)
+			cancel()
+		}
+		kept = append(kept, added...)
+		if p.match != nil {
+			p.match.Merge(r.Context(), category, kept)
+		}
+		p.refreshKnown(r.Context(), unchecked)
+		found = append(keepOrder(found, kept, unchecked), added...)
+	} else {
+		p.refreshKnown(r.Context(), found)
 	}
-	sendJSON(w, http.StatusOK, map[string][]signedQuote{"products": products})
+	now := p.now().UTC()
+	refs := make([]shop.Ref, 0, len(found))
+	for _, listing := range found {
+		refs = append(refs, listing.Ref)
+	}
+	ids := p.partIDs(r.Context(), refs)
+	signed := make([]signedOffer, 0, len(found))
+	for _, listing := range found {
+		signed = append(signed, p.sign(listing.Ref, pricing.Refresh(nil, listing, now), ids))
+	}
+	if failed == nil {
+		failed = []string{}
+	}
+	sendJSON(w, http.StatusOK, struct {
+		Parts       []partResult `json:"parts"`
+		FailedShops []string     `json:"failedShops"`
+	}{groupParts(found, signed, ids, p.describe(r.Context(), ids)), failed})
+}
+
+// keepOrder returns the listings of all that are in kept or unchecked, in
+// the order of all.
+func keepOrder(all, kept, unchecked []shop.Listing) []shop.Listing {
+	in := make(map[shop.Ref]bool, len(kept)+len(unchecked))
+	for _, l := range kept {
+		in[l.Ref] = true
+	}
+	for _, l := range unchecked {
+		in[l.Ref] = true
+	}
+	out := make([]shop.Listing, 0, len(in))
+	for _, l := range all {
+		if in[l.Ref] {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// describe loads what the store knows of the parts the search matched.
+func (p *prices) describe(ctx context.Context, ids map[shop.Ref]int64) map[int64]builder.PartSummary {
+	d, ok := p.parts.(partDescriber)
+	if !ok || len(ids) == 0 {
+		return nil
+	}
+	seen := map[int64]bool{}
+	var list []int64
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			list = append(list, id)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	out, err := d.PartSummaries(ctx, list)
+	if err != nil {
+		log.Print("prices: could not describe stored parts")
+	}
+	return out
 }
 
 func (p *prices) quoteProducts(w http.ResponseWriter, r *http.Request) {
@@ -107,8 +266,8 @@ func (p *prices) quoteProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Items []struct {
-			ProductID int64  `json:"productId"`
-			Previous  string `json:"previous"`
+			Ref      shop.Ref `json:"ref"`
+			Previous string   `json:"previous"`
 		} `json:"items"`
 	}
 	if !readJSON(w, r, &input) {
@@ -118,56 +277,128 @@ func (p *prices) quoteProducts(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	previous := make([]*builder.DigikalaQuote, len(input.Items))
+	previous := make([]*builder.Offer, len(input.Items))
 	for i, item := range input.Items {
-		if item.ProductID <= 0 {
-			apiError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
 		if item.Previous == "" {
 			continue
 		}
-		quote, err := p.signer.Verify(item.Previous)
-		if err != nil || quote.ProductID != item.ProductID {
+		offer, err := p.signer.Verify(item.Previous)
+		if err != nil || offer.Shop != item.Ref.Shop || offer.ListingID != item.Ref.ID {
 			apiError(w, http.StatusBadRequest, "invalid_quote")
 			return
 		}
-		previous[i] = &quote
+		previous[i] = &offer
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), quoteBudget)
 	defer cancel()
-	quotes := make([]signedQuote, 0, len(input.Items))
-	failed := make([]int64, 0)
-	refreshed := make([]pricing.Product, 0, len(input.Items))
+	type result struct {
+		ref   shop.Ref
+		offer builder.Offer
+	}
+	var results []result
+	failed := make([]shop.Ref, 0)
+	refreshed := make([]shop.Listing, 0, len(input.Items))
 	for i, item := range input.Items {
-		product, err := p.source.Product(ctx, item.ProductID)
+		listing, err := p.source.Listing(ctx, item.Ref)
 		now := p.now().UTC()
 		switch {
 		case err == nil:
-			refreshed = append(refreshed, product)
-			quotes = append(quotes, p.sign(pricing.Refresh(previous[i], product, now)))
-		case errors.Is(err, pricing.ErrNotFound) && previous[i] != nil:
-			quotes = append(quotes, p.sign(pricing.Gone(*previous[i], now)))
+			refreshed = append(refreshed, listing)
+			results = append(results, result{item.Ref, pricing.Refresh(previous[i], listing, now)})
+		case errors.Is(err, shop.ErrNotFound) && previous[i] != nil:
+			results = append(results, result{item.Ref, pricing.Gone(*previous[i], now)})
 		default:
-			failed = append(failed, item.ProductID)
+			failed = append(failed, item.Ref)
 		}
 	}
 	p.refreshKnown(r.Context(), refreshed)
+	refs := make([]shop.Ref, 0, len(results))
+	for _, res := range results {
+		refs = append(refs, res.ref)
+	}
+	ids := p.partIDs(r.Context(), refs)
+	quotes := make([]quoteResult, 0, len(results))
+	for _, res := range results {
+		signed := p.sign(res.ref, res.offer, ids)
+		quotes = append(quotes, quoteResult{signed, p.cheaperOffer(ctx, signed)})
+	}
 	sendJSON(w, http.StatusOK, struct {
-		Quotes []signedQuote `json:"quotes"`
-		Failed []int64       `json:"failed"`
+		Quotes []quoteResult `json:"quotes"`
+		Failed []shop.Ref    `json:"failed"`
 	}{quotes, failed})
 }
 
-func (p *prices) refreshKnown(ctx context.Context, products []pricing.Product) {
-	if p.parts == nil || len(products) == 0 {
+// offerLister is implemented by a store that keeps every shop's offer of a part.
+type offerLister interface {
+	PartOffers(ctx context.Context, ref shop.Ref) ([]builder.Offer, error)
+}
+
+// partOffers lists the stored offers of the part a listing belongs to, as last seen: the other
+// shops' prices shown beside the one a build uses.
+func (p *prices) partOffers(w http.ResponseWriter, r *http.Request) {
+	if !p.ready(w, r, p.offers) {
+		return
+	}
+	lister, ok := p.parts.(offerLister)
+	ref, err := shop.ParseRef(r.URL.Query().Get("ref"))
+	if !ok || err != nil {
+		apiError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	offers, err := lister.PartOffers(ctx, ref)
+	if err != nil {
+		log.Print("prices: could not list a part's offers")
+		apiError(w, http.StatusInternalServerError, "internal_error")
+		return
+	}
+	sendJSON(w, http.StatusOK, struct {
+		Offers []builder.Offer `json:"offers"`
+	}{offers})
+}
+
+// cheaperOffer looks for a stored in-stock offer of the same part that costs
+// less than this one (or that sells when this one does not).
+func (p *prices) cheaperOffer(ctx context.Context, current signedOffer) *cheaper {
+	finder, ok := p.parts.(cheaperFinder)
+	if !ok || current.PartID == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	ref, price, found, err := finder.CheapestOther(ctx, current.PartID, current.Ref)
+	if err != nil {
+		log.Print("prices: could not look up other offers")
+		return nil
+	}
+	o := current.Offer
+	if !found || (o.InStock && o.PriceTomans != nil && price >= *o.PriceTomans) {
+		return nil
+	}
+	return &cheaper{Ref: ref, Shop: ref.Shop, PriceTomans: price}
+}
+
+func (p *prices) observe(ctx context.Context, category builder.Category, listings []shop.Listing) {
+	if p.parts == nil || len(listings) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := p.parts.ObserveProducts(ctx, category, "", listings); err != nil {
+		log.Print("prices: could not store searched offers")
+	}
+}
+
+func (p *prices) refreshKnown(ctx context.Context, listings []shop.Listing) {
+	if p.parts == nil || len(listings) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if err := p.parts.RefreshKnownProducts(ctx, products); err != nil {
-		log.Print("prices: could not refresh stored product titles")
+	if err := p.parts.RefreshKnownProducts(ctx, listings); err != nil {
+		log.Print("prices: could not refresh stored offers")
 	}
 }
 

@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 import fa from '../src/i18n/locales/fa.json' with { type: 'json' }
 
-// The "Help me choose" guided steps against cmd/fake-digikala. The steps make no AI calls: the brands,
+// The "Help me choose" guided steps against cmd/fake-shops. The steps make no AI calls: the brands,
 // memory and storage steps load brands and drive sizes from /api/interview/options (Digikala searches
 // only). The fake API exercises a final pick, a web-backed spec, and a motherboard replacement
 // found through interview tools. The server allows three real suggestions per IP per hour, so the
@@ -10,9 +10,10 @@ test.describe.configure({ mode: 'serial', timeout: 120_000 })
 
 const t = fa
 const steps = fa.interview.steps
-const fakeRelay = process.env.PLAYWRIGHT_FAKE_RELAY_URL ?? 'http://fake-digikala:8081'
+const fakeRelay = process.env.PLAYWRIGHT_FAKE_RELAY_URL ?? 'http://fake-shops:8081'
 const graphicsProductId = 40000071
-const graphicsSource = 'https://fake-digikala/pages/rtx4060.html'
+const graphicsSource = 'https://fake-shops/pages/rtx4060.html'
+const technolifeOfferUrl = 'https://www.technolife.com/product-1'
 const requiredCategories = ['case', 'motherboard', 'cpu', 'cooler', 'memory', 'storage', 'graphics', 'power'] as const
 
 async function fitsViewport(page: Page) {
@@ -36,7 +37,17 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/interview/suggest', async route => {
     const response = await route.fetch({ timeout: 100_000 })
     await new Promise(resolve => setTimeout(resolve, 1500))
-    await route.fulfill({ response })
+    if (!response.ok()) return route.fulfill({ response })
+    // The fake shops list no interview pick twice, so a second shop is added for the graphics card.
+    const json = await response.json()
+    const offer = (json.selections as { category: string; offer?: { shop: string; listingId: string; priceTomans: number } }[])
+      .find(selection => selection.category === 'graphics')?.offer
+    if (offer) {
+      json.otherOffers = { ...json.otherOffers, [`${offer.shop}:${offer.listingId}`]: [{
+        ...offer, shop: 'technolife', listingId: 'TLP-1', url: technolifeOfferUrl, priceTomans: offer.priceTomans + 2_000_000,
+      }] }
+    }
+    await route.fulfill({ response, json })
   })
 })
 
@@ -97,12 +108,16 @@ test('back keeps answers and changing use clears detail', async ({ page }) => {
   await next(page)
   await expect(page.getByText(steps.storage)).toBeVisible()
   await next(page)
+  // Office has no graphics card, so no maker for one is asked.
+  await expect(page.getByText(steps.makers)).toBeVisible()
+  await expect(page.getByTestId('step-maker-graphics')).toHaveCount(0)
+  await next(page)
   await expect(page.getByText(steps.priorities)).toBeVisible()
   await expect(page.getByTestId('step-build')).toBeEnabled()
-  await expect(page.getByTestId('step-progress')).toContainText('۷')
+  await expect(page.getByTestId('step-progress')).toContainText('۸')
 
   // Back to the start: the gaming detail was cleared when the use changed.
-  for (let i = 0; i < 6; i++) await page.getByTestId('step-back').click()
+  for (let i = 0; i < 7; i++) await page.getByTestId('step-back').click()
   await choose(page, steps.use.gaming)
   await next(page)
   await expect(page.getByTestId('step-option').filter({ hasText: steps.detail['1440p'] })).toHaveAttribute('aria-pressed', 'false')
@@ -130,6 +145,7 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   page.on('request', request => {
     if (request.url().endsWith('/api/interview/suggest')) sent = request.postDataJSON()
   })
+  await page.clock.install()
   await openInterview(page)
   await choose(page, steps.use.gaming)
   await next(page)
@@ -153,6 +169,23 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
     .toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('step-group-memory-layout').getByTestId('step-option')).toHaveCount(3)
   await expect(page.getByTestId('step-group-memory-brand').getByTestId('step-option')).toContainText(['Kingston', 'Corsair'])
+  // The shops' brand filters add more: a long list is short at first, searchable in Persian and unfoldable.
+  const memoryBrands = page.getByTestId('step-group-memory-brand')
+  await expect(memoryBrands.getByTestId('step-option')).toHaveCount(9)
+  await memoryBrands.getByTestId('step-brand-search').fill('کینگستون')
+  await expect(memoryBrands.getByTestId('step-option')).toHaveCount(2)
+  await memoryBrands.getByTestId('step-brand-search').fill('')
+  await memoryBrands.getByTestId('step-brand-more').click()
+  await expect(memoryBrands.getByTestId('step-option')).toHaveCount(14)
+  // "All except" has no "no preference" chip and marks several brands; back to "one brand" clears them.
+  await memoryBrands.getByTestId('step-brand-mode-except').click()
+  await expect(memoryBrands.getByTestId('step-option')).toHaveCount(13)
+  for (const name of ['Kingston', 'Corsair']) {
+    await memoryBrands.getByTestId('step-option').filter({ hasText: name }).click()
+    await expect(memoryBrands.getByTestId('step-option').filter({ hasText: name })).toHaveAttribute('aria-pressed', 'true')
+  }
+  await memoryBrands.getByTestId('step-brand-mode-one').click()
+  await expect(memoryBrands.getByTestId('step-option').filter({ hasText: steps.noPreference })).toHaveAttribute('aria-pressed', 'true')
   await fitsViewport(page)
   await next(page)
 
@@ -169,6 +202,18 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   await expect(hddSizes).toHaveCount(1)
   await expect(hddSizes.first()).toContainText(steps.tb.replace('{{n}}', '۲'))
   await expect(hddSizes.first()).toHaveAttribute('aria-pressed', 'true')
+  await fitsViewport(page)
+  await next(page)
+
+  // Makers of the other parts, each folded until opened.
+  await expect(page.getByText(steps.makers)).toBeVisible()
+  const cardMaker = page.getByTestId('step-maker-graphics')
+  await expect(cardMaker.getByTestId('step-option').first()).toBeHidden()
+  await cardMaker.locator('summary').click()
+  await cardMaker.getByTestId('step-option').filter({ hasText: 'ASUS' }).click()
+  await expect(cardMaker.locator('summary')).toContainText('ASUS')
+  // Back to any maker: later tests reuse the specs this build stores for its card.
+  await cardMaker.getByTestId('step-option').filter({ hasText: steps.noPreference }).click()
   await fitsViewport(page)
   await next(page)
 
@@ -197,13 +242,39 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
     use: 'gaming', detail: '1440p', budgetTomans: 100_000_000, tier: 'premium', cpuBrand: 'amd', gpuBrand: 'nvidia',
     priorities: ['upgrade'], note: 'برای بازی‌های آنلاین', boardBrand: 'asus', memoryGB: 32, memorySticks: 2,
     storage: 'ssd_hdd', ssdGB: 512, hddGB: 2000, hddBrand: 'seagate', ssdBrand: '',
+    gpuMaker: '', powerBrand: '', caseBrand: '', coolerBrand: '',
   })
   for (const category of requiredCategories) {
     const part = page.getByTestId(`interview-part-${category}`)
     await expect(part).toBeVisible()
     await expect(part.locator('.money')).toHaveCount(1)
     await expect(part).toContainText(t.interview.inStock)
+    await expect(part.getByTestId('interview-price-source')).toContainText(fa.shops.digikala)
+    await expect(part.getByTestId('interview-price-source').locator('[data-shop-mark="digikala"]')).toBeVisible()
   }
+  const otherShop = page.getByTestId('interview-part-graphics').getByTestId('interview-offers')
+  await expect(otherShop).toContainText(fa.shops.technolife)
+  await expect(otherShop.getByRole('link')).toHaveAttribute('href', technolifeOfferUrl)
+  await expect(page.getByTestId('interview-offers')).toHaveCount(1)
+
+  // A pick the background later joins with another shop shows that shop
+  // without reloading: the page asks again for picks with no other shop.
+  const boardLink = await page.getByTestId('interview-part-motherboard').getByTestId('interview-price-source').getAttribute('href')
+  const boardID = /dkp-(\d+)/.exec(boardLink ?? '')?.[1]
+  expect(boardID).toBeTruthy()
+  // Technolife lists it with no price now: shown as out of stock, still linked.
+  const later = { shop: 'technolife', listingId: '9001', title: 'مادربرد ایسوس TUF', url: 'https://www.technolife.com/product-9001',
+    priceTomans: null, fetchedAt: null, inStock: false, checkedAt: new Date().toISOString() }
+  const offersRoute = (route: Route) => route.request().url().includes(encodeURIComponent(`digikala:${boardID}`))
+    ? route.fulfill({ json: { offers: [later] } }) : route.continue()
+  await page.route('**/api/prices/offers*', offersRoute)
+  await page.clock.runFor(31_000)
+  const laterOffer = page.getByTestId('interview-part-motherboard').getByTestId('interview-offers')
+  await expect(laterOffer).toContainText(fa.shops.technolife)
+  await expect(laterOffer.getByRole('link')).toHaveAttribute('href', later.url)
+  await expect(laterOffer.getByTestId('interview-offer-out')).toHaveText(t.builder.price.outOfStock)
+  await expect(page.getByTestId('interview-part-motherboard').getByTestId('cheapest-offer')).toHaveCount(0)
+  await page.unroute('**/api/prices/offers*', offersRoute)
   await expect(page.getByTestId('interview-part-graphics')).toContainText('RTX 4060')
   await expect(page.getByTestId('interview-part-graphics').locator('.ai-mark')).toHaveCount(1)
   await expect(page.getByTestId('interview-part-graphics').getByTestId('spec-source-link')).toHaveAttribute('href', graphicsSource)
@@ -244,13 +315,53 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   await expect(page.getByTestId('part-specs').getByTestId('ai-mark')).toHaveCount(1)
 })
 
-test('learned part appears in the catalog', async ({ page }) => {
-  // Learning runs in the background after the suggestion above.
+test('the read graphics card is stored with its web-sourced power', async ({ page }) => {
+  // Part data we fetch is stored at once; the power came from the maker's page.
   await expect.poll(async () => {
     const response = await page.request.get('/api/catalog')
-    const parts: { id: string; origin?: string }[] = await response.json()
-    return parts.find(part => part.id === `dk-${graphicsProductId}`)?.origin
-  }, { timeout: 20_000 }).toBe('learned')
+    const parts: { ref?: string; fieldSources?: Record<string, string> }[] = await response.json()
+    return parts.find(part => part.ref === `digikala:${graphicsProductId}`)?.fieldSources?.powerWatts
+  }, { timeout: 20_000 }).toBe('web')
+})
+
+test('a build that fails its checks says which ones and why', async ({ page }) => {
+  const problem = 'ارزان‌ترین ترکیب سازگار ۱۴۳٬۳۳۰٬۱۰۰ تومان است.'
+  // A whole answer, not a real build: the app allows three real builds an hour.
+  const now = new Date().toISOString()
+  const pick = (category: string, title: string, priceTomans: number) => ({
+    category, customName: title, priceTomans,
+    offer: { shop: 'digikala', listingId: category, title, url: `https://www.digikala.com/product/dkp-${category}/`, priceTomans, inStock: true, fetchedAt: now, checkedAt: now },
+  })
+  await page.route('**/api/interview/suggest', route => route.fulfill({ json: {
+    selections: [pick('motherboard', 'PRIME H610M-A WIFI', 18_300_000), pick('memory', 'Kingston DDR4 8GB', 12_700_000), pick('cpu', 'Core i3 12100F', 26_690_000)],
+    slots: ['motherboard', 'memory', 'cpu'], why: {}, alternatives: {},
+    review: { totalTomans: 57_690_000, missingPrices: 0, prices: { manualTomans: 0, manualCount: 0, shops: {} },
+      checks: [{ rule: 'cpu_socket', status: 'match' }, { rule: 'memory_generation', status: 'mismatch', actual: 'DDR4', expected: 'DDR5' }] },
+    totalTomans: 57_690_000, budgetTomans: 50_000_000, shortTomans: 7_690_000, passing: false,
+    failures: ['memory_generation', 'display_output', 'budget'], problem, tips: [],
+  } }))
+  await openInterview(page)
+  await choose(page, steps.use.office)
+  await next(page)
+  await page.getByTestId('step-budget-input').fill('100')
+  await next(page)
+  await expect(page.getByText(steps.tier)).toBeVisible()
+  for (let i = 0; i < 5; i++) await next(page)
+  await page.getByTestId('step-build').click()
+  const failed = page.getByTestId('interview-failed')
+  await expect(failed).toBeVisible({ timeout: 95_000 })
+  await expect(failed).toContainText(t.interview.failed)
+  // Each failed check by name, with what was found and what it needs, and the budget's shortfall.
+  const failures = failed.getByTestId('interview-failure')
+  await expect(failures).toHaveCount(3)
+  await expect(failures.first()).toContainText(t.checks.memory_generation.name)
+  await expect(failures.first()).toContainText('DDR4')
+  await expect(failures.first()).toContainText('DDR5')
+  await expect(failures.nth(1)).toContainText(t.interview.failure.displayOutput)
+  await expect(failures.nth(2).getByTestId('interview-short')).toContainText(/[۰-۹]/)
+  await expect(page.getByTestId('interview-short')).toHaveCount(1)
+  await expect(failed.getByTestId('interview-problem')).toContainText(problem)
+  await fitsViewport(page)
 })
 
 test('an over-budget build reports the shortfall', async ({ page }) => {
@@ -260,9 +371,14 @@ test('an over-budget build reports the shortfall', async ({ page }) => {
   await page.getByTestId('step-budget-input').fill('10')
   await next(page)
   await expect(page.getByText(steps.tier)).toBeVisible()
-  for (let i = 0; i < 4; i++) await next(page) // brands, memory (16 GB as 2 × 8 GB), storage
+  for (let i = 0; i < 5; i++) await next(page) // brands, memory (16 GB as 2 × 8 GB), storage, makers
   await expect(page.getByText(steps.priorities)).toBeVisible()
   await page.getByTestId('step-build').click()
+  // 10 million cannot cover the cheapest parts: the visitor is told first.
+  await expect(page.getByTestId('interview-budget-short')).toContainText(/[0-9۰-۹]/, { timeout: 95_000 })
+  await expect(page.getByTestId('interview-result')).toHaveCount(0)
+  await fitsViewport(page)
+  await page.getByTestId('step-build-anyway').click()
   await expect(page.getByTestId('interview-result')).toBeVisible({ timeout: 95_000 })
   const short = page.getByTestId('interview-short')
   await expect(short).toBeVisible()
@@ -276,8 +392,27 @@ test('an over-budget build reports the shortfall', async ({ page }) => {
   await expect(page.locator('.review-dk')).toHaveCount(requiredCategories.length - 1)
 })
 
+test('excluded brands are sent with the answers', async ({ page }) => {
+  let sent: { excludedBrands?: unknown; boardBrand?: string } = {}
+  await page.route('**/api/interview/suggest', route => { sent = route.request().postDataJSON().answers; return route.abort() })
+  await openInterview(page)
+  await choose(page, steps.use.office)
+  await next(page)
+  await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
+  await next(page) // budget → tier
+  await next(page) // tier → brands
+  const board = page.getByTestId('step-group-motherboard-brand')
+  await board.getByTestId('step-brand-mode-except').click()
+  await board.getByTestId('step-option').filter({ hasText: 'MSI' }).click()
+  await fitsViewport(page)
+  for (let i = 0; i < 4; i++) await next(page) // brands, memory, storage, makers
+  await page.getByTestId('step-build').click()
+  await expect.poll(() => sent.excludedBrands).toEqual({ motherboard: ['msi'] })
+  expect(sent.boardBrand).toBe('')
+})
+
 test('interview is hidden when AI is off', async ({ page }) => {
-  await page.route('**/api/features', route => route.fulfill({ json: { digikala: true, aiSpecs: true, interview: false } }))
+  await page.route('**/api/features', route => route.fulfill({ json: { shops: ['digikala'], aiSpecs: true, interview: false } }))
   await page.goto('/builder')
   await expect(page.getByRole('heading', { name: t.builder.startTitle })).toBeVisible()
   await expect(page.getByRole('button', { name: t.builder.startEmpty })).toBeVisible()
@@ -295,7 +430,7 @@ async function walkToBuild(page: Page, options: { note?: string; motherboard?: s
   if (options.motherboard) {
     await page.getByTestId('step-group-motherboard-brand').getByTestId('step-option').filter({ hasText: options.motherboard }).click()
   }
-  for (let i = 0; i < 3; i++) await next(page) // brands, memory, storage
+  for (let i = 0; i < 4; i++) await next(page) // brands, memory, storage, makers
   if (options.note) await page.getByTestId('step-note').fill(options.note)
   await page.getByTestId('step-build').click()
 }
@@ -368,6 +503,7 @@ test('the steps still work when Digikala choices fail to load', async ({ page })
   await next(page)
   await choose(page, steps.storageLayout.ssd_hdd)
   await expect(page.getByTestId('step-no-sizes')).toHaveCount(2)
+  await next(page)
   await next(page)
   await expect(page.getByTestId('step-build')).toBeEnabled()
 })

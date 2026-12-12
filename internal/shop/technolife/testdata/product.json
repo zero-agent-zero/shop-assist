@@ -1,0 +1,191 @@
+{
+ "props": {
+  "pageProps": {
+   "TLPCode": "TLP-43395",
+   "isUnavailable": false,
+   "dehydratedState": {
+    "queries": [
+     {
+      "queryKey": [
+       "content",
+       {
+        "query": {
+         "__name": "get_product_page"
+        }
+       },
+       {
+        "code": "TLP-43395",
+        "adItemId": null
+       }
+      ],
+      "state": {
+       "data": {
+        "product_info": {
+         "code": "TLP-43395",
+         "title": "لپ‌ تاپ ایسوس 16 اینچی مدل ROG Strix G16 G614JVR i9 14900HX 32GB 1TB RTX4060 WUXGA",
+         "model": "Asus ROG Strix G16 G614JVR i9 14900HX 32GB RAM 1TB SSD RTX4060 WUXGA",
+         "is_available": true,
+         "sub_images": [
+          {
+           "image": "/image/gallery-0-TLP-43395_66b05b30-e314-4249-8a4e-061039d0e83f.png"
+          }
+         ]
+        },
+        "seller_items_component": [
+         {
+          "color": {
+           "value": "خاکستری"
+          },
+          "seller_items": [
+           {
+            "seller": "فروشنده ناموجود",
+            "price": 500000000,
+            "discounted_price": 500000000,
+            "available": 0
+           },
+           {
+            "seller": "ائلمان سیستم",
+            "price": 625999000,
+            "discounted_price": 625999000,
+            "available": 1
+           },
+           {
+            "seller": "فروشنده گران",
+            "price": 700000000,
+            "discounted_price": 0,
+            "available": 2
+           }
+          ]
+         }
+        ],
+        "configurations_component": [
+         {
+          "title": "مشخصات کلی",
+          "info": [
+           {
+            "item": "سری لپ تاپ",
+            "value": "ROG"
+           },
+           {
+            "item": "نوع کاربری",
+            "value": "گیمینگ"
+           },
+           {
+            "item": "کاستوم شده",
+            "value": "است"
+           }
+          ]
+         },
+         {
+          "title": "مشخصات فیزیکی",
+          "info": [
+           {
+            "item": "ابعاد",
+            "value": "354x264x30.4 میلی متر\n"
+           },
+           {
+            "item": "وزن",
+            "value": "2.5 کیلوگرم\n"
+           }
+          ]
+         },
+         {
+          "title": "مشخصات صفحه نمایش",
+          "info": [
+           {
+            "item": "ابعاد نمایشگر",
+            "value": "16 اینچ"
+           },
+           {
+            "item": "وضوح تصویر",
+            "value": "1920x1200 پیکسل - WUXGA"
+           },
+           {
+            "item": "نوع پنل",
+            "value": "IPS"
+           },
+           {
+            "item": "نرخ نوسازی",
+            "value": "165 هرتز "
+           },
+           {
+            "item": "صفحه نمایش لمسی",
+            "value": "ندارد"
+           },
+           {
+            "item": "پوشش نمایشگر ",
+            "value": "مات"
+           },
+           {
+            "item": "زمان پاسخگویی",
+            "value": "3 میلی ثانیه"
+           }
+          ]
+         },
+         {
+          "title": "پردازنده مرکزی",
+          "info": [
+           {
+            "item": "سری پردازنده مرکزی",
+            "value": "Core i9"
+           },
+           {
+            "item": "مدل پردازنده مرکزی",
+            "value": "14900HX"
+           },
+           {
+            "item": "حافظه کش پردازنده",
+            "value": "36 مگابایت\n"
+           },
+           {
+            "item": "تعداد هسته",
+            "value": "24"
+           },
+           {
+            "item": "تعداد رشته (Thread)",
+            "value": "32"
+           },
+           {
+            "item": "نسل پردازنده مرکزی",
+            "value": "14"
+           },
+           {
+            "item": "محدوده سرعت پردازنده",
+            "value": "1.6 تا 5.8 گیگاهرتز"
+           },
+           {
+            "item": "مصرف برق پردازنده",
+            "value": "55 وات"
+           }
+          ]
+         },
+         {
+          "title": "حافظه RAM",
+          "info": [
+           {
+            "item": "ظرفیت حافظه RAM",
+            "value": "32 گیگابایت"
+           },
+           {
+            "item": "نوع حافظه RAM",
+            "value": "DDR5\n"
+           },
+           {
+            "item": "قابلیت ارتقای رم",
+            "value": "دارد "
+           },
+           {
+            "item": "باس رم",
+            "value": "5600 مگاهرتز"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}

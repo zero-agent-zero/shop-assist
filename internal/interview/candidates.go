@@ -3,27 +3,32 @@ package interview
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/partkey"
+	"shop-assist/internal/shop"
 )
 
 const (
-	maxPerSource  = 6 // Digikala candidates per category
+	maxPerSource  = 6 // candidates per category
 	maxTitleRunes = 100
 )
 
-// candidate is one part the AI may pick: a Digikala search result for a slot.
+// candidate is one part the AI may pick for a slot: every shop's sellable
+// offer of it, with product the cheapest in-stock one (the offer Go picks).
 type candidate struct {
-	id       string // "d:<productId>"
+	id       string // "p:<partId>", or "p:<shop:listing>" for a part not stored yet
 	slot     builder.Category
 	category builder.Category
-	product  pricing.Product
-	units    int           // packs the build takes (memory sticks), 0 means 1
-	specs    builder.Specs // read from the title: a drive's type and capacity
+	product  shop.Listing
+	offers   []shop.Listing // cheapest first; offers[0] == product
+	units    int            // packs the build takes (memory sticks), 0 means 1
+	specs    builder.Specs  // read from the title: a drive's type and capacity
 }
 
 func (c candidate) title() string { return strings.TrimSpace(c.product.Title) }
@@ -43,8 +48,8 @@ func findCandidate(list []candidate, id string) (candidate, bool) {
 	return list[i], true
 }
 
-func sellable(p pricing.Product) bool {
-	return p.ID > 0 && p.InStock && p.PriceTomans != nil && *p.PriceTomans > 0 && *p.PriceTomans <= builder.MaxPriceTomans &&
+func sellable(p shop.Listing) bool {
+	return !p.Ref.IsZero() && p.InStock && p.PriceTomans != nil && *p.PriceTomans > 0 && *p.PriceTomans <= builder.MaxPriceTomans &&
 		strings.TrimSpace(p.Title) != ""
 }
 
@@ -56,9 +61,9 @@ func unavailable(what string, err error) error {
 	return fmt.Errorf("%w: %s: %v", ErrUnavailable, what, err)
 }
 
-// candidates searches Digikala live for every needed slot, keeps the
-// sellable results of the chosen brand that fit the chosen size, and offers
-// the maxPerSource priced nearest the slot's target. When the first search
+// candidates searches every shop live for every needed slot, keeps the
+// sellable results of the chosen brand that fit the chosen size (priceTargets
+// then keeps a few of each). When the first search
 // leaves nothing of the chosen size, a second one names the size. Stored
 // catalog parts are never candidates. Candidates are not pre-filtered by
 // specs: compatibility is checked after the pick. Every needed slot gets at
@@ -71,46 +76,60 @@ func (s *Suggester) candidates(ctx context.Context, needs Needs) (map[builder.Ca
 			continue
 		}
 		brand := brandFor(needs, slot)
-		queries := []string{brandQuery(slot, need.Query, brand)}
+		queries := []string{slotQuery(needs, slot, need.Query)}
 		if word := sizeWord(needs, slot); word != "" {
-			queries = append(queries, brandQuery(slot, need.Query+" "+word, brand))
+			queries = append(queries, slotQuery(needs, slot, need.Query+" "+word))
 		}
+		queries = append(queries, allowedQueries(needs, slot, need.Query)...)
 		var list []candidate
+		unchecked := false
 		for _, query := range queries {
 			if len(list) > 0 {
 				break
 			}
-			found, err := s.o.Prices.Search(ctx, query)
+			found, err := s.search(ctx, query)
 			if err != nil {
-				return nil, unavailable("digikala search", err)
+				return nil, unavailable("shop search", err)
 			}
-			var observed []pricing.Product
+			var observed []shop.Listing
 			for _, product := range found {
-				id := "d:" + strconv.FormatInt(product.ID, 10)
 				text := titleText(product)
-				if !sellable(product) || !matchesBrand(slot, brand, product.Title+" "+product.TitleEn) || !fitsSlot(slot, text) {
+				if sellable(product) && matchesSlot(needs, slot, product.Title+" "+product.TitleEn) && fitsSlot(slot, text) {
+					observed = append(observed, product)
+				}
+			}
+			var missed bool
+			observed, missed = s.checked(ctx, slot, observed)
+			unchecked = unchecked || missed
+			s.observe(ctx, needs, slot, observed)
+			for _, group := range s.groupParts(ctx, slot, observed) {
+				if _, dup := findCandidate(list, group.id); dup {
 					continue
 				}
-				observed = append(observed, product)
-				if _, dup := findCandidate(list, id); dup {
-					continue
-				}
-				cand, ok := fitNeed(needs, candidate{id: id, slot: slot, category: categoryOf(slot), product: product}, text)
+				cand, ok := fitNeed(needs, group.candidate(slot), titleText(group.offers[0]))
 				if ok {
 					list = append(list, cand)
 				}
 			}
-			s.observe(ctx, needs, slot, observed)
+		}
+		if m, ok := slotMaker(needs, slot); ok {
+			brand = strings.TrimSpace(brand + " " + m.id) // for the error below
 		}
 		switch {
+		case len(list) == 0 && unchecked:
+			// Not the shops' lack: say so, rather than blame the choice.
+			return nil, fmt.Errorf("%w: %s results not checked", ErrAISlow, slot)
 		case len(list) == 0 && sized(needs, slot):
 			return nil, fmt.Errorf("%w: no %s %s of the chosen size", ErrChoiceUnavailable, brand, slot)
-		case len(list) == 0 && brand != "":
+		case len(list) == 0 && (brand != "" || len(excludedFor(needs, slot)) > 0):
 			return nil, fmt.Errorf("%w: no %s %s candidates", ErrBrandUnavailable, brand, slot)
 		case len(list) == 0:
 			return nil, fmt.Errorf("%w: no %s candidates", ErrUnavailable, slot)
 		}
-		out[slot] = closest(list, targetTomans(needs, slot))
+		if slot == builder.Graphics {
+			list = withoutDisplayOnly(list)
+		}
+		out[slot] = list
 	}
 	return out, nil
 }
@@ -128,7 +147,7 @@ func sized(needs Needs, slot builder.Category) bool {
 	return false
 }
 
-// sizeWord is the chosen size as Digikala titles write it, or "".
+// sizeWord is the chosen size as shop titles write it, or "".
 func sizeWord(needs Needs, slot builder.Category) string {
 	gb := 0
 	switch slot {
@@ -150,6 +169,43 @@ func sizeWord(needs Needs, slot builder.Category) string {
 	return strconv.Itoa(gb) + " گیگابایت"
 }
 
+var (
+	ddrType  = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])ddr ?([45])(?:[^0-9]|$)`)
+	boardDDR = regexp.MustCompile(`(?i)(?:^|[\s\-_/(])d([45])(?:$|[\s\-_/)])`)
+)
+
+var intelF = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])\d{4,5}k?f(?:$|[^a-z0-9])`)
+
+// intelWithoutGraphics reports an Intel desktop CPU whose model ends in F or
+// KF (12100F, 14600KF): Intel's mark for no built-in graphics.
+func intelWithoutGraphics(text string) bool {
+	lower := strings.ToLower(text)
+	intel := strings.Contains(lower, "intel") || strings.Contains(text, "اینتل") || strings.Contains(lower, "core")
+	return intel && intelF.MatchString(text)
+}
+
+// memoryTypeOf reads the memory type a title names: "DDR4" or "DDR5", and on
+// a motherboard also the makers' short "D4" (PRIME H610M-K D4). "" when it
+// names none or both.
+func memoryTypeOf(text string, board bool) string {
+	found := map[string]bool{}
+	for _, m := range ddrType.FindAllStringSubmatch(text, -1) {
+		found["DDR"+m[1]] = true
+	}
+	if board {
+		for _, m := range boardDDR.FindAllStringSubmatch(text, -1) {
+			found["DDR"+m[1]] = true
+		}
+	}
+	if len(found) != 1 {
+		return ""
+	}
+	for t := range found {
+		return t
+	}
+	return ""
+}
+
 // fitNeed fills in what the title says a candidate is and reports whether it
 // fits the chosen size: a memory pack whose sticks are the chosen size and
 // add up to the chosen layout (units is then the packs needed), or a drive of
@@ -165,8 +221,15 @@ func fitNeed(needs Needs, c candidate, text string) (candidate, bool) {
 			return c, false
 		}
 		c.units = needs.MemorySticks / sticks
-		c.specs = builder.Specs{StickGB: stickGB, Sticks: sticks}
+		c.specs = builder.Specs{StickGB: stickGB, Sticks: sticks, Memory: memoryTypeOf(text, false)}
 		return c, c.units <= builder.MaxMemoryCount
+	case builder.Motherboard:
+		c.specs.Memory = memoryTypeOf(text, true)
+	case builder.CPU:
+		if intelWithoutGraphics(text) {
+			no := false
+			c.specs.IntegratedGraphics = &no
+		}
 	case builder.Storage:
 		c.specs.DriveType = driveTypeOf(c.slot, text)
 		if gb := capacityGB(text); gb >= minDriveGB && gb <= maxDriveGB {
@@ -181,23 +244,6 @@ func fitNeed(needs Needs, c candidate, text string) (candidate, bool) {
 	return c, true
 }
 
-// closest keeps the maxPerSource candidates priced nearest the target, cheapest first.
-func closest(list []candidate, target int64) []candidate {
-	distance := func(c candidate) int64 {
-		d := c.line() - target
-		if d < 0 {
-			return -d
-		}
-		return d
-	}
-	slices.SortStableFunc(list, func(a, b candidate) int { return int(sign(distance(a) - distance(b))) })
-	if len(list) > maxPerSource {
-		list = list[:maxPerSource]
-	}
-	slices.SortStableFunc(list, func(a, b candidate) int { return int(sign(a.line() - b.line())) })
-	return list
-}
-
 func sign(v int64) int64 {
 	switch {
 	case v < 0:
@@ -206,4 +252,77 @@ func sign(v int64) int64 {
 		return 1
 	}
 	return 0
+}
+
+// partGroup is one part's sellable offers from the shops, cheapest first.
+type partGroup struct {
+	id     string
+	offers []shop.Listing
+}
+
+func (g partGroup) candidate(slot builder.Category) candidate {
+	return candidate{id: g.id, slot: slot, category: categoryOf(slot), product: g.offers[0], offers: g.offers}
+}
+
+// PartIDer is implemented by a part store that can say which stored part
+// holds a listing.
+type PartIDer interface {
+	PartIDs(context.Context, []shop.Ref) (map[shop.Ref]int64, error)
+}
+
+// groupParts folds listings (already stored by observe) into parts: those
+// stored under one part share it, the rest join a group when their model key
+// matches, else stand alone. Offers are sorted cheapest first, and so are the
+// groups. Go picks the cheapest in-stock offer, offers[0].
+func (s *Suggester) groupParts(ctx context.Context, slot builder.Category, listings []shop.Listing) []partGroup {
+	if len(listings) == 0 {
+		return nil
+	}
+	var ids map[shop.Ref]int64
+	if p, ok := s.o.Parts.(PartIDer); ok {
+		refs := make([]shop.Ref, len(listings))
+		for i, l := range listings {
+			refs[i] = l.Ref
+		}
+		lookup, cancel := context.WithTimeout(ctx, time.Second)
+		ids, _ = p.PartIDs(lookup, refs)
+		cancel()
+	}
+	var groups []*partGroup
+	byID := map[int64]*partGroup{}
+	byKey := map[string]*partGroup{}
+	for _, l := range listings {
+		key := partkey.Key(string(categoryOf(slot)), "", l.TitleEn, l.Title)
+		var g *partGroup
+		if id := ids[l.Ref]; id != 0 {
+			g = byID[id]
+		}
+		if g == nil && key != "" {
+			g = byKey[key]
+		}
+		if g == nil {
+			g = &partGroup{}
+			groups = append(groups, g)
+		}
+		if id := ids[l.Ref]; id != 0 {
+			byID[id] = g
+			g.id = "p:" + strconv.FormatInt(id, 10)
+		}
+		if key != "" {
+			byKey[key] = g
+		}
+		if !slices.ContainsFunc(g.offers, func(o shop.Listing) bool { return o.Ref == l.Ref }) {
+			g.offers = append(g.offers, l)
+		}
+	}
+	out := make([]partGroup, 0, len(groups))
+	for _, g := range groups {
+		slices.SortStableFunc(g.offers, func(a, b shop.Listing) int { return int(sign(*a.PriceTomans - *b.PriceTomans)) })
+		if g.id == "" {
+			g.id = "p:" + g.offers[0].Ref.String()
+		}
+		out = append(out, *g)
+	}
+	slices.SortStableFunc(out, func(a, b partGroup) int { return int(sign(*a.offers[0].PriceTomans - *b.offers[0].PriceTomans)) })
+	return out
 }

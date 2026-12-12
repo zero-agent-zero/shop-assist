@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/specparse"
@@ -75,7 +76,11 @@ func Parse(category builder.Category, reply string) (Result, error) {
 		specs.IntegratedGraphics = readBool(obj["integratedGraphics"])
 	}
 	specs = builder.KnownSpecs(category, specs)
-	return Result{Specs: specs, AIFields: builder.PresentFields(specs), MatchesCategory: true}, nil
+	maker := strings.TrimSpace(readString(obj["makerModel"]))
+	if utf8.RuneCountInString(maker) > 120 {
+		maker = ""
+	}
+	return Result{Specs: specs, AIFields: builder.PresentFields(specs), MatchesCategory: true, MakerModel: maker}, nil
 }
 
 // Floors for AI-read watts: smaller values are misreads (a thousands

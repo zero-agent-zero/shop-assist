@@ -9,12 +9,12 @@ import (
 	"testing"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 )
 
 func TestTitleParsing(t *testing.T) {
-	text := func(fa, en string) string { return titleText(pricing.Product{Title: fa, TitleEn: en}) }
+	text := func(fa, en string) string { return titleText(shop.Listing{Title: fa, TitleEn: en}) }
 	cases := []struct {
 		text           string
 		capacity       int
@@ -112,7 +112,7 @@ func sizedRig(t *testing.T) (*rig, map[string]int64) {
 	r := newRig(parts)
 	ids := map[string]int64{}
 	add := func(key string, slot builder.Category, id int64, fa, en string, price int64, specs builder.Specs) {
-		product := pricing.Product{ID: id, Title: fa, TitleEn: en, PriceTomans: &price, InStock: true}
+		product := shop.Listing{Ref: dkRef(id), Title: fa, TitleEn: en, PriceTomans: &price, InStock: true}
 		r.prices.products[id] = product
 		q := defaultQueries[slot]
 		r.prices.searches[q] = append(r.prices.searches[q], product)
@@ -132,7 +132,7 @@ func sizedRig(t *testing.T) (*rig, map[string]int64) {
 
 func TestSuggestSplitDrivesAndMemoryCount(t *testing.T) {
 	r, ids := sizedRig(t)
-	id := func(key string) string { return "d:" + strconv.FormatInt(ids[key], 10) }
+	id := func(key string) string { return "p:" + dkRef(ids[key]).String() }
 	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks,
 		string(builder.Memory), id("stick8"), string(builder.Storage), id("ssd512"), string(SlotHDD), id("hdd2t")),
 		nil)}
@@ -188,7 +188,7 @@ func TestSuggestRepairsMemorySlots(t *testing.T) {
 	r.reader.results[dkID("mb-b650")] = specread.Result{Specs: builder.Specs{Socket: "AM5", Memory: "DDR5", FormFactor: "ATX", MemorySlots: 2}, MatchesCategory: true}
 	r.reader.results[dkID("mb-a620")] = specread.Result{Specs: builder.Specs{Socket: "AM5", Memory: "DDR5", FormFactor: "MATX", MemorySlots: 4}, MatchesCategory: true}
 	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks,
-		string(builder.Memory), "d:"+strconv.FormatInt(ids["stick8"], 10), string(builder.Storage), "d:"+strconv.FormatInt(ids["ssd1t"], 10)), nil)}
+		string(builder.Memory), "p:"+dkRef(ids["stick8"]).String(), string(builder.Storage), "p:"+dkRef(ids["ssd1t"]).String()), nil)}
 	n, err := NeedsFrom(Answers{Use: "gaming", Detail: "1080p", BudgetTomans: 80_000_000, MemoryGB: 32, MemorySticks: 4, SSDGB: 1000})
 	if err != nil {
 		t.Fatal(err)

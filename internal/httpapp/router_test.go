@@ -15,7 +15,7 @@ func TestRouterSeparatesApplicationRoutesFromMissingResources(t *testing.T) {
 		"index.html":    {Data: []byte("<html>Shop Assist</html>")},
 		"assets/app.js": {Data: []byte("console.log('Shop Assist')")},
 	}
-	handler := NewRouter(assets, http.NewServeMux(), func(context.Context) error { return errors.New("db down") })
+	handler := NewRouter(assets, http.NewServeMux(), func(context.Context) error { return errors.New("db down") }, nil)
 	for _, tc := range []struct {
 		path     string
 		accept   string
@@ -45,8 +45,8 @@ func TestRouterSeparatesApplicationRoutesFromMissingResources(t *testing.T) {
 	}
 }
 
-func TestRouterAllowsDigikalaImages(t *testing.T) {
-	handler := NewRouter(fstest.MapFS{"index.html": {Data: []byte("x")}}, http.NewServeMux(), func(context.Context) error { return nil })
+func TestRouterAllowsShopImageHosts(t *testing.T) {
+	handler := NewRouter(fstest.MapFS{"index.html": {Data: []byte("x")}}, http.NewServeMux(), func(context.Context) error { return nil }, []string{"https://dkstatics-public.digikala.com"})
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/", nil))
 	csp := response.Header().Get("Content-Security-Policy")

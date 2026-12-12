@@ -1,32 +1,40 @@
 package catalog
 
 import (
-	"time"
+	"strconv"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/shop"
 )
 
+// Part is a stored part offered as a catalog entry. Its ID is "p-<PartID>".
 type Part struct {
 	ID           string           `json:"id"`
+	PartID       int64            `json:"partId"`
 	Category     builder.Category `json:"category"`
 	Manufacturer string           `json:"manufacturer"`
 	Model        string           `json:"model"`
-	// ModelEn is the English title of an observed Digikala part, when it has one.
-	ModelEn           string            `json:"modelEn,omitempty"`
-	SourceURL         string            `json:"sourceUrl"`
-	Specs             builder.Specs     `json:"specs"`
-	Origin            string            `json:"origin,omitempty"`
-	DigikalaProductID int64             `json:"digikalaProductId,omitempty"`
-	LearnedAt         *time.Time        `json:"learnedAt,omitempty"`
-	AIFields          []string          `json:"aiFields,omitempty"`
-	FieldSources      map[string]string `json:"fieldSources,omitempty"`
+	// ModelEn is the English title of the part, when it has one.
+	ModelEn   string        `json:"modelEn,omitempty"`
+	SourceURL string        `json:"sourceUrl"`
+	Specs     builder.Specs `json:"specs"`
+	// Ref is the part's best listing: in stock and cheapest first.
+	Ref *shop.Ref `json:"ref,omitempty"`
+	// Offers is every shop's last known offer of the part, cheapest in-stock first.
+	Offers       []PartOffer       `json:"offers,omitempty"`
+	AIFields     []string          `json:"aiFields,omitempty"`
+	FieldSources map[string]string `json:"fieldSources,omitempty"`
 }
 
-const (
-	OriginSeed    = "seed"
-	OriginRetired = "retired"
-	OriginLearned = "learned"
-)
+// PartOffer is one shop's last known price of a part, for comparing shops in a list.
+type PartOffer struct {
+	Shop        string `json:"shop"`
+	PriceTomans *int64 `json:"priceTomans"`
+	InStock     bool   `json:"inStock"`
+}
+
+// ID returns the catalog ID of a stored part.
+func ID(partID int64) string { return "p-" + strconv.FormatInt(partID, 10) }
 
 // Suggestion rates one catalog part against the rest of a build.
 type Suggestion struct {

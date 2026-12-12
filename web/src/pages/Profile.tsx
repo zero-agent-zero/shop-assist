@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { ShopMark } from '../components/Shop'
 import { useI18n } from '../i18n'
-import { api, categories, errorCode, isUnauthenticated, type Account, type BuildSummary } from '../lib/api'
+import { api, categories, errorCode, isUnauthenticated, shopSubtotal, type Account, type BuildSummary } from '../lib/api'
 import { Link, navigate } from '../lib/router'
 
 export function Profile() {
@@ -55,8 +56,8 @@ export function Profile() {
     const copy = await api.save('', {
       name: t('profile.duplicateName', { name: full.name }).slice(0, 100),
       budgetTomans: full.budgetTomans,
-      // A Digikala price is the server's, not the owner's: only manual prices count as edited.
-      selections: full.selections.map(selection => selection.priceSource === 'digikala' ? selection : { ...selection, priceEdited: true }),
+      // A shop price is the server's, not the owner's: only manual prices count as edited.
+      selections: full.selections.map(selection => selection.offer ? selection : { ...selection, priceEdited: true }),
     })
     setBuilds(current => [copy, ...current])
     setStatus(t('profile.duplicated'))
@@ -109,8 +110,10 @@ export function Profile() {
             {build.shared && <span className="pill info"><Icon name="link" size="sm" />{t('profile.shared')}</span>}
           </div>
           <p className="money">{formatToman(build.totalTomans)}</p>
-          {build.prices?.digikalaCount > 0 && <p className="build-meta" data-testid="profile-price-split">
-            {t('profile.priceSplit', { digikala: formatToman(build.prices.digikalaTomans), manual: formatToman(build.prices.manualTomans) })}
+          {build.prices && shopSubtotal(build.prices).count > 0 && <p className="build-meta" data-testid="profile-price-split">
+            {Object.entries(build.prices.shops).filter(([, total]) => total.count > 0).sort(([a], [b]) => a.localeCompare(b))
+              .map(([code]) => <ShopMark key={code} code={code} labelled />)}
+            {t('profile.priceSplit', { shops: formatToman(shopSubtotal(build.prices).tomans), manual: formatToman(build.prices.manualTomans) })}
           </p>}
           <div className="build-progress" role="img" aria-label={t('profile.parts', { count: build.partCount, total: categories.length })}>
             {categories.map((category, index) => <i key={category} className={index < build.partCount ? 'on' : undefined} />)}

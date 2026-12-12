@@ -6,7 +6,7 @@ import (
 	"regexp"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 // Needed returns the fields a complete table read must provide.
@@ -20,12 +20,12 @@ func Needed(category builder.Category) []string {
 
 // Parse reads the first usable row for each field. It returns field names in
 // builder.PresentFields order, with integratedGraphics last when present.
-func Parse(category builder.Category, rows []pricing.SpecRow) (builder.Specs, []string) {
-	normalized := make([]pricing.SpecRow, 0, len(rows))
+func Parse(category builder.Category, rows []shop.SpecRow) (builder.Specs, []string) {
+	normalized := make([]shop.SpecRow, 0, len(rows))
 	spinning := false
 	for _, row := range rows {
 		title, value := normalizeLabel(row.Title), normalizeLabel(row.Value)
-		normalized = append(normalized, pricing.SpecRow{Title: title, Value: value})
+		normalized = append(normalized, shop.SpecRow{Title: title, Value: value})
 		if category == builder.Storage && (title == "سرعت چرخش" || title == "rotational speed" || title == "spindle speed") {
 			spinning = spinning || rotationSpeed.MatchString(latinDigits(value))
 		}
@@ -65,7 +65,7 @@ var (
 	bareWattage   = regexp.MustCompile(`^` + quantity + `$`)
 )
 
-func readField(out *builder.Specs, field string, row pricing.SpecRow, raw string, spinning bool) bool {
+func readField(out *builder.Specs, field string, row shop.SpecRow, raw string, spinning bool) bool {
 	value := row.Value
 	switch field {
 	case "socket":

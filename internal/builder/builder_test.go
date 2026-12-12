@@ -142,38 +142,39 @@ func TestBreakdownSplitsBySource(t *testing.T) {
 	older := at.Add(-time.Hour)
 	p := func(v int64) *int64 { return &v }
 	got := Breakdown([]Selection{
-		{Category: CPU, PriceTomans: p(9_800_000), PriceSource: PriceDigikala, Digikala: &DigikalaQuote{FetchedAt: at}},
-		{Category: Graphics, PriceTomans: p(30_000_000), PriceSource: PriceDigikala, Digikala: &DigikalaQuote{FetchedAt: older}},
+		{Category: CPU, PriceTomans: p(9_800_000), Offer: &Offer{Shop: "digikala", FetchedAt: at}},
+		{Category: Graphics, PriceTomans: p(30_000_000), Offer: &Offer{Shop: "digikala", FetchedAt: older}},
 		{Category: Case, PriceTomans: p(4_200_000)},
-		{Category: Memory, PriceTomans: p(0), PriceSource: PriceManual},
+		{Category: Memory, PriceTomans: p(0)},
 		{Category: Power},
-		{Category: Storage, PriceSource: PriceDigikala, Digikala: &DigikalaQuote{FetchedAt: older.Add(-time.Hour)}},
+		{Category: Storage, Offer: &Offer{Shop: "digikala", FetchedAt: older.Add(-time.Hour)}},
+		{Category: Cooler, PriceTomans: p(1_000_000), Offer: &Offer{Shop: "technolife", FetchedAt: at}},
 	})
-	if got.ManualTomans != 4_200_000 || got.ManualCount != 2 || got.DigikalaTomans != 39_800_000 || got.DigikalaCount != 2 {
+	if got.ManualTomans != 4_200_000 || got.ManualCount != 2 {
 		t.Fatalf("unexpected breakdown %+v", got)
 	}
-	if got.OldestDigikalaAt == nil || !got.OldestDigikalaAt.Equal(older) {
-		t.Fatalf("oldest = %v, want %v", got.OldestDigikalaAt, older)
+	dk := got.Shops["digikala"]
+	if dk.Tomans != 39_800_000 || dk.Count != 2 || dk.OldestAt == nil || !dk.OldestAt.Equal(older) {
+		t.Fatalf("digikala = %+v, want oldest %v", dk, older)
 	}
-	if empty := Breakdown(nil); empty.OldestDigikalaAt != nil {
-		t.Fatalf("empty breakdown should have no oldest time: %+v", empty)
+	if tl := got.Shops["technolife"]; tl.Tomans != 1_000_000 || tl.Count != 1 {
+		t.Fatalf("technolife = %+v", tl)
+	}
+	if empty := Breakdown(nil); len(empty.Shops) != 0 {
+		t.Fatalf("empty breakdown should have no shops: %+v", empty)
 	}
 }
 
-func TestValidateSelectionsPriceSource(t *testing.T) {
-	if err := ValidateSelections([]Selection{{Category: Case, CustomName: "x", PriceSource: "torob"}}); err == nil {
-		t.Fatal("unknown price source accepted")
-	}
-	if err := ValidateSelections([]Selection{{Category: Case, CustomName: "x", PriceSource: PriceDigikala}}); err == nil {
-		t.Fatal("digikala source without snapshot accepted")
+func TestValidateSelectionsPartID(t *testing.T) {
+	if err := ValidateSelections([]Selection{{Category: Case, CustomName: "x", PartID: -1}}); err == nil {
+		t.Fatal("negative part accepted")
 	}
 	for _, sel := range []Selection{
 		{Category: Case, CustomName: "x"},
-		{Category: Case, CustomName: "x", PriceSource: PriceManual},
-		{Category: Case, CustomName: "x", PriceSource: PriceDigikala, Digikala: &DigikalaQuote{}},
+		{Category: Case, CustomName: "x", PartID: 4, Offer: &Offer{Shop: "digikala"}},
 	} {
 		if err := ValidateSelections([]Selection{sel}); err != nil {
-			t.Fatalf("%q rejected: %v", sel.PriceSource, err)
+			t.Fatalf("rejected: %v", err)
 		}
 	}
 }
@@ -294,8 +295,7 @@ func priced(s Selection, tomans int64) Selection { s.PriceTomans = &tomans; retu
 
 func digikalaPriced(s Selection, tomans int64) Selection {
 	s = priced(s, tomans)
-	s.PriceSource = PriceDigikala
-	s.Digikala = &DigikalaQuote{ProductID: 1, PriceTomans: &tomans, FetchedAt: time.Now()}
+	s.Offer = &Offer{Shop: "digikala", ListingID: "1", PriceTomans: &tomans, FetchedAt: time.Now()}
 	return s
 }
 
@@ -329,7 +329,7 @@ func TestTotalsMultiplyByQuantity(t *testing.T) {
 func TestBreakdownUsesLineTotals(t *testing.T) {
 	// memory × 2 from Digikala at 8M, one manual drive at 5M
 	b := Breakdown([]Selection{digikalaPriced(withQty(custom(Memory), 2), 8_000_000), priced(custom(Storage), 5_000_000)})
-	if b.DigikalaTomans != 16_000_000 || b.DigikalaCount != 1 || b.ManualTomans != 5_000_000 || b.ManualCount != 1 {
+	if b.Shops["digikala"].Tomans != 16_000_000 || b.Shops["digikala"].Count != 1 || b.ManualTomans != 5_000_000 || b.ManualCount != 1 {
 		t.Fatalf("%+v", b)
 	}
 }

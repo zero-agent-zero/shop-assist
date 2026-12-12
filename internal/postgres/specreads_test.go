@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 	"shop-assist/internal/testdb"
 )
@@ -14,10 +14,10 @@ import (
 func TestConcurrentSpecReadsMergeAndLiveIdentityRefreshes(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Open(t)
-	const id = 241
+	ref := shop.Ref{Shop: "digikala", ID: "241"}
 	rows := []specread.Cached{
-		{ProductID: id, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5"}, FieldSources: map[string]string{"socket": "parsed"}},
-		{ProductID: id, Category: builder.CPU, Specs: builder.Specs{PowerWatts: 88}, AIFields: []string{"powerWatts"},
+		{Ref: ref, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5"}, FieldSources: map[string]string{"socket": "parsed"}},
+		{Ref: ref, Category: builder.CPU, Specs: builder.Specs{PowerWatts: 88}, AIFields: []string{"powerWatts"},
 			FieldSources: map[string]string{"powerWatts": "web"}, SourceURL: "https://www.amd.com/example"},
 	}
 	errs := make(chan error, len(rows))
@@ -31,10 +31,10 @@ func TestConcurrentSpecReadsMergeAndLiveIdentityRefreshes(t *testing.T) {
 		}
 	}
 	amount := int64(900)
-	if err := db.RefreshKnownProducts(ctx, []pricing.Product{{ID: id, Title: "AMD Ryzen", PriceTomans: &amount}}); err != nil {
+	if err := db.RefreshKnownProducts(ctx, []shop.Listing{{Ref: ref, Title: "AMD Ryzen", PriceTomans: &amount}}); err != nil {
 		t.Fatal(err)
 	}
-	got, ok, err := db.CachedSpecRead(ctx, id, builder.CPU)
+	got, ok, err := db.CachedSpecRead(ctx, ref, builder.CPU)
 	if err != nil || !ok || got.Title != "AMD Ryzen" || got.Specs.Socket != "AM5" || got.Specs.PowerWatts != 88 ||
 		got.FieldSources["socket"] != "parsed" || got.FieldSources["powerWatts"] != "web" || got.SourceURL == "" {
 		t.Fatalf("cached row = %+v, %t, %v", got, ok, err)
@@ -45,8 +45,8 @@ func TestCatalogListsBothTitles(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	amount := int64(10_500_000)
-	product := pricing.Product{ID: 242, Title: "پردازنده ای ام دی مدل Ryzen 5 7600", TitleEn: "AMD Ryzen 5 7600 Processor", PriceTomans: &amount, InStock: true}
-	if err := db.ObserveProducts(ctx, builder.CPU, "AMD", []pricing.Product{product}); err != nil {
+	product := shop.Listing{Ref: shop.Ref{Shop: "digikala", ID: "242"}, Title: "پردازنده ای ام دی مدل Ryzen 5 7600", TitleEn: "AMD Ryzen 5 7600 Processor", PriceTomans: &amount, InStock: true}
+	if err := db.ObserveProducts(ctx, builder.CPU, "AMD", []shop.Listing{product}); err != nil {
 		t.Fatal(err)
 	}
 	parts, err := db.Catalog(ctx)
@@ -54,7 +54,7 @@ func TestCatalogListsBothTitles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, part := range parts {
-		if part.ID == "dk-242" {
+		if part.Ref != nil && *part.Ref == product.Ref {
 			if part.Model != product.Title || part.ModelEn != product.TitleEn {
 				t.Fatalf("titles = %q / %q", part.Model, part.ModelEn)
 			}
@@ -89,7 +89,7 @@ func TestWebMissAndTableReadAreKeptAcrossSaves(t *testing.T) {
 	ctx := context.Background()
 	db := testdb.Open(t)
 	missAt := time.Date(2026, 12, 11, 1, 0, 0, 0, time.UTC)
-	read := specread.Cached{ProductID: 9, Category: builder.Power, Title: "Data Plus PSU", Specs: builder.Specs{Wattage: 500},
+	read := specread.Cached{Ref: shop.Ref{Shop: "digikala", ID: "9"}, Category: builder.Power, Title: "Data Plus PSU", Specs: builder.Specs{Wattage: 500},
 		FieldSources: map[string]string{"wattage": "table"}, MatchesCategory: true, Model: "m", ParserVersion: specread.ParserVersion,
 		ReadAt: missAt, WebMissAt: &missAt, WebMissKey: "sites-a", TableReadAt: &missAt}
 	if err := db.SaveSpecRead(ctx, read); err != nil {
@@ -101,7 +101,7 @@ func TestWebMissAndTableReadAreKeptAcrossSaves(t *testing.T) {
 	if err := db.SaveSpecRead(ctx, later); err != nil {
 		t.Fatal(err)
 	}
-	got, ok, err := db.CachedSpecRead(ctx, 9, builder.Power)
+	got, ok, err := db.CachedSpecRead(ctx, read.Ref, builder.Power)
 	if err != nil || !ok || got.WebMissAt == nil || !got.WebMissAt.Equal(missAt) || got.WebMissKey != "sites-a" ||
 		got.TableReadAt == nil || !got.TableReadAt.Equal(missAt) {
 		t.Fatalf("%+v ok=%v err=%v", got, ok, err)
@@ -112,7 +112,7 @@ func TestWebMissAndTableReadAreKeptAcrossSaves(t *testing.T) {
 	if err := db.SaveSpecRead(ctx, later); err != nil {
 		t.Fatal(err)
 	}
-	got, _, _ = db.CachedSpecRead(ctx, 9, builder.Power)
+	got, _, _ = db.CachedSpecRead(ctx, read.Ref, builder.Power)
 	if got.WebMissAt == nil || !got.WebMissAt.Equal(newer) || got.WebMissKey != "sites-b" {
 		t.Fatalf("newer miss: %+v", got)
 	}

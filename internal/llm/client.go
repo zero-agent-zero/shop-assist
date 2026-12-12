@@ -6,6 +6,7 @@ package llm
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -131,7 +132,14 @@ func New(o Options) (*Client, error) {
 	if o.Logf == nil {
 		o.Logf = log.Printf
 	}
-	tr := &http.Transport{}
+	tr := &http.Transport{
+		// HTTP/1.1 only: over HTTP/2 the relay leaves calls that share one
+		// connection unanswered (2026-12-11: 0 of 9 parallel calls answered in
+		// 20 s, while the same calls over HTTP/1.1 all answered in 3-5 s).
+		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
+		MaxIdleConnsPerHost: maxInFlight + 1,
+		IdleConnTimeout:     90 * time.Second,
+	}
 	if o.ProxyURL != "" {
 		pu, err := url.Parse(o.ProxyURL)
 		if err != nil || pu.Host == "" {

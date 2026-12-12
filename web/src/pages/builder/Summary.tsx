@@ -1,7 +1,7 @@
 import { CheckList } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
-import type { Review } from '../../lib/api'
+import { shopSubtotal, type Review } from '../../lib/api'
 import { amountValue } from '../../lib/draft'
 import { AmountField } from './fields'
 
@@ -28,7 +28,7 @@ export function Summary({ idPrefix, review, reviewError, budget, onBudget, partC
   const power = review?.power
   const powerScale = Math.max(psuWattage ?? 0, power?.recommendedWatts ?? 0, 1)
   // Split the total by source only when both kinds of price are in it.
-  const split = review?.prices && review.prices.digikalaCount > 0 && review.prices.manualCount > 0 ? review.prices : undefined
+  const split = review?.prices && shopSubtotal(review.prices).count > 0 && review.prices.manualCount > 0 ? review.prices : undefined
 
   return <div className="summary card">
     <div className="summary-total" aria-live="polite">
@@ -39,7 +39,7 @@ export function Summary({ idPrefix, review, reviewError, budget, onBudget, partC
         {review && review.missingPrices > 0 && <> · {tp('summary.missingPrices', review.missingPrices)}</>}
       </span>
       {split && <span className="summary-split" data-testid="summary-split">
-        <span>{t('summary.digikalaSubtotal')}: <strong className="num">{formatToman(split.digikalaTomans)}</strong></span>
+        <span>{t('summary.shopsSubtotal')}: <strong className="num">{formatToman(shopSubtotal(split).tomans)}</strong></span>
         <span>{t('summary.manualSubtotal')}: <strong className="num">{formatToman(split.manualTomans)}</strong></span>
       </span>}
     </div>

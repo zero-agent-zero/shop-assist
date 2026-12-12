@@ -4,16 +4,16 @@ import { Icon } from '../components/Icon'
 import { useI18n } from '../i18n'
 import {
   api, categories, categoryFields, errorCode, isUnauthenticated, quoteFailed, ruleCategories,
-  type Account, type Category, type Part, type Review, type SignedQuote, type Specs, type Suggestion, type SuggestResult,
+  type Account, type Category, type Cheaper, type Part, type QuotedOffer, type Review, type SignedOffer, type Specs, type Suggestion, type SuggestResult,
 } from '../lib/api'
 import {
   amountValue, categoryOf, driveSlots, emptyDraft, fromSelections, isCustomIncomplete, nextDriveSlot, readDraft, rememberDraft, slotOrder,
-  fromDigikalaProduct, fromSuggestion, resolvedParts, toSelections, withDigikalaPrice, withEditedSpecs, withManualPrice, withoutSlot, withSpecNote, withSpecRead,
+  fromShopProduct, fromSuggestion, resolvedParts, toSelections, withShopPrice, withEditedSpecs, withManualPrice, withoutSlot, withSpecNote, withSpecRead,
   type Draft, type DraftPart, type Slot,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
 import { DriveList } from './builder/DriveList'
-import { PartStep, type AiActions, type DigikalaActions } from './builder/PartStep'
+import { PartStep, type AiActions, type ShopActions } from './builder/PartStep'
 import { ReviewStep } from './builder/ReviewStep'
 import { Interview } from './builder/Interview'
 import { StartScreen } from './builder/StartScreen'
@@ -40,7 +40,9 @@ export function Builder() {
   const [shareToken, setShareToken] = useState<string>()
   const [shareBusy, setShareBusy] = useState(false)
   const [catalog, setCatalog] = useState<Part[]>()
-  const [digikalaEnabled, setDigikalaEnabled] = useState(false)
+  const [shopsEnabled, setShopsEnabled] = useState(false)
+  /** The last refresh's "cheaper elsewhere" hints; applied only when the user switches. */
+  const [cheaper, setCheaper] = useState<Partial<Record<Slot, Cheaper>>>({})
   const [aiSpecs, setAiSpecs] = useState(false)
   const [interviewEnabled, setInterviewEnabled] = useState(false)
   const [interviewing, setInterviewing] = useState(false)
@@ -95,10 +97,10 @@ export function Builder() {
         return ids.length ? api.legacyCatalog(ids, controller.signal) : Promise.resolve([])
       })(),
       // Without the feature flag the builder still works: manual prices only.
-      api.features(controller.signal).catch(() => ({ digikala: false, aiSpecs: false, interview: false })),
+      api.features(controller.signal).catch(() => ({ shops: [] as string[], aiSpecs: false, interview: false })),
     ]).then(([parts, current, saved, legacy, features]) => {
-      setDigikalaEnabled(features.digikala)
-      setAiSpecs(features.digikala && features.aiSpecs)
+      setShopsEnabled(features.shops.length > 0)
+      setAiSpecs(features.shops.length > 0 && features.aiSpecs)
       setInterviewEnabled(features.interview)
       setCatalog(parts)
       setAccount(current)
@@ -291,7 +293,7 @@ export function Builder() {
   }
 
   function choose(target: Slot, part: Part) {
-    if (part.digikalaProductId && draft.parts[target]?.digikala?.quote.productId === part.digikalaProductId) return
+    if (part.ref && draft.parts[target]?.signed?.ref === part.ref) return
     stopRead(target)
     const fallback: DraftPart = {
       source: 'custom',
@@ -305,12 +307,12 @@ export function Builder() {
     }
     const selected = keepCount(target, fallback)
     setPart(target, selected)
-    if (!digikalaEnabled || !part.digikalaProductId) return
-    void api.digikalaQuote([{ productId: part.digikalaProductId }]).then(result => {
+    if (!shopsEnabled || !part.ref) return
+    void api.shopQuote([{ ref: part.ref }]).then(result => {
       const signed = result.quotes[0]
       if (!signed) return
       edit(current => current.parts[target] === selected
-        ? { ...current, parts: { ...current.parts, [target]: withDigikalaPrice(selected, signed) } }
+        ? { ...current, parts: { ...current.parts, [target]: withShopPrice(selected, signed) } }
         : current)
     }).catch(() => { /* The stored specs remain available with a manual price. */ })
   }
@@ -319,7 +321,7 @@ export function Builder() {
     const current = draft.parts[target]
     const custom = current?.source === 'custom' ? current : undefined
     if (custom && custom.name.trim() === name) {
-      // Editing specs under the same name keeps the whole price, Digikala source included, and the marks of unchanged fields.
+      // Editing specs under the same name keeps the whole price, shop source included, and the marks of unchanged fields.
       setPart(target, { ...withEditedSpecs(custom, specs), name })
       return
     }
@@ -330,11 +332,11 @@ export function Builder() {
       fieldSources: edited?.fieldSources, sourceUrl: edited?.sourceUrl }))
   }
 
-  /** Uses a Digikala product as a custom part and, when AI reading is on, reads its specs for the user to check. */
-  function findOnDigikala(target: Slot, signed: SignedQuote) {
+  /** Uses a shop product as a custom part and, when AI reading is on, reads its specs for the user to check. */
+  function findInShops(target: Slot, signed: SignedOffer) {
     stopRead(target)
     const needsSpecs = categoryFields[categoryOf(target)].length > 0
-    setPart(target, keepCount(target, fromDigikalaProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual')))
+    setPart(target, keepCount(target, fromShopProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual')))
     if (!aiSpecs || !needsSpecs) return
     const controller = new AbortController()
     // A result applies while this is still the category's read: everything that replaces the part aborts it first.
@@ -360,65 +362,108 @@ export function Builder() {
     if (current) setPart(target, { ...withManualPrice(current), price })
   }
 
-  function pickDigikala(target: Slot, signed: SignedQuote) {
+  function pickShop(target: Slot, signed: SignedOffer) {
     const current = draft.parts[target]
-    if (current) setPart(target, withDigikalaPrice(current, signed))
+    if (!current) return
+    clearCheaper(target)
+    setPart(target, withShopPrice(current, signed))
+  }
+
+  function clearCheaper(target: Slot) {
+    setCheaper(hints => {
+      if (!hints[target]) return hints
+      const { [target]: _removed, ...rest } = hints
+      return rest
+    })
+  }
+
+  /** Moves a part to the cheaper shop's offer of the same part, after fetching its signed quote. */
+  async function switchShop(target: Slot): Promise<string> {
+    const hint = cheaper[target]
+    if (!hint) return ''
+    try {
+      const result = await api.shopQuote([{ ref: hint.ref }])
+      const signed = result.quotes[0]
+      if (!signed) return t('errors.shop_unavailable')
+      pickShop(target, signed)
+      return ''
+    } catch (failure) {
+      return t(`errors.${errorCode(failure)}`)
+    }
   }
 
   function switchToManual(target: Slot) {
     const current = draft.parts[target]
     if (current) setPart(target, withManualPrice(current))
+    clearCheaper(target)
   }
 
-  /** Refreshes Digikala quotes in batches. A failed item keeps its current price. */
-  async function updateDigikala(targets: Slot[]): Promise<string> {
-    const previous = new Map<number, string>()
+  /** Refreshes shop offers in batches. A failed item keeps its current price. */
+  async function updateShops(targets: Slot[]): Promise<string> {
+    const previous = new Map<string, string>()
     for (const target of targets) {
       const part = draft.parts[target]
-      if (part?.priceSource === 'digikala' && part.digikala) previous.set(part.digikala.quote.productId, part.digikala.token)
+      if (part?.signed) previous.set(part.signed.ref, part.signed.token)
     }
-    const items = [...previous].map(([productId, token]) => ({ productId, previous: token }))
-    const quotes: SignedQuote[] = []
-    const failed: number[] = []
+    const items = [...previous].map(([ref, token]) => ({ ref, previous: token }))
+    const quotes: SignedOffer[] = []
+    const failed: string[] = []
     try {
       for (let start = 0; start < items.length; start += quoteBatch) {
-        const result = await api.digikalaQuote(items.slice(start, start + quoteBatch))
+        const result = await api.shopQuote(items.slice(start, start + quoteBatch))
         quotes.push(...result.quotes)
         failed.push(...result.failed)
         applyQuotes(result.quotes)
+        applyCheaper(result.quotes)
       }
     } catch (failure) {
       const code = errorCode(failure)
-      if (code === 'digikala_disabled') setDigikalaEnabled(false)
+      if (code === 'shops_disabled') setShopsEnabled(false)
       return t(`errors.${code}`)
     }
-    if (quoteFailed({ quotes, failed })) return t('errors.digikala_unavailable')
+    if (quoteFailed({ quotes, failed })) return t('errors.shop_unavailable')
     const failedParts = targets.filter(target => {
-      const id = draft.parts[target]?.digikala?.quote.productId
+      const id = draft.parts[target]?.signed?.ref
       return id !== undefined && failed.includes(id)
     }).length
     return failedParts > 0 ? tp('builder.price.updateFailed', failedParts) : ''
   }
 
-  function applyQuotes(quotes: SignedQuote[]) {
+  /** Remembers which refreshed parts have a cheaper in-stock offer elsewhere; a refreshed part without one drops its hint. */
+  function applyCheaper(quotes: QuotedOffer[]) {
+    const byRef = new Map(quotes.map(quote => [quote.ref, quote.cheaper]))
+    setCheaper(hints => {
+      const next = { ...hints }
+      for (const target of slotOrder) {
+        const ref = draft.parts[target]?.signed?.ref
+        if (ref === undefined || !byRef.has(ref)) continue
+        const hint = byRef.get(ref)
+        if (hint) next[target] = hint
+        else delete next[target]
+      }
+      return next
+    })
+  }
+
+  function applyQuotes(quotes: SignedOffer[]) {
     if (!quotes.length) return
-    const byId = new Map(quotes.map(signed => [signed.quote.productId, signed]))
+    const byId = new Map(quotes.map(signed => [signed.ref, signed]))
     edit(current => {
       const parts = { ...current.parts }
       for (const target of slotOrder) {
         const part = parts[target]
         // Only parts still priced from the same product take the new quote.
-        const signed = part?.priceSource === 'digikala' && part.digikala ? byId.get(part.digikala.quote.productId) : undefined
-        if (part && signed) parts[target] = withDigikalaPrice(part, signed)
+        const signed = part?.signed ? byId.get(part.signed.ref) : undefined
+        if (part && signed) parts[target] = withShopPrice(part, signed)
       }
       return { ...current, parts }
     })
   }
 
   const ai = (target: Slot): AiActions => ({
-    enabled: digikalaEnabled, reading: reading.includes(target), onFind: signed => findOnDigikala(target, signed),
+    enabled: shopsEnabled, reading: reading.includes(target), onFind: signed => findInShops(target, signed),
   })
-  const digikala: DigikalaActions = { enabled: digikalaEnabled, onPick: pickDigikala, onManual: switchToManual, onUpdate: updateDigikala }
+  const shopActions: ShopActions = { enabled: shopsEnabled, onPick: pickShop, onManual: switchToManual, onUpdate: updateShops, cheaper, onSwitch: switchShop }
 
   /** Opens the step for a slot; a drive opens on the storage step as the drive being edited. */
   function editSlot(target: Slot) {
@@ -686,7 +731,7 @@ export function Builder() {
         {category && slot
           ? <PartStep key={slot} category={category} slot={slot} parts={catalog.filter(part => part.category === category)}
             selected={selected} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
-            nextLabel={primaryLabel} digikala={digikala} ai={ai(slot)}
+            nextLabel={primaryLabel} shopActions={shopActions} ai={ai(slot)}
             onChoose={part => choose(slot, part)} onCustom={(name, specs) => addCustom(slot, name, specs)}
             onRemove={() => removePart(slot)} onPrice={price => setPrice(slot, price)}
             onQuantity={category === 'memory' ? quantity => setQuantity(slot, quantity) : undefined}
@@ -694,7 +739,7 @@ export function Builder() {
             {category === 'storage' && <DriveList draft={draft} catalog={catalog} active={activeDrive} onSelect={setActiveDrive} onRemove={removePart}
               onAdd={() => { const next = nextDriveSlot(draft); if (next) setActiveDrive(next) }} />}
           </PartStep>
-          : <ReviewStep draft={draft} catalog={catalog} review={review} digikala={digikala} stepLabel={stepLabel} nameInput={nameInput}
+          : <ReviewStep draft={draft} catalog={catalog} review={review} shopActions={shopActions} stepLabel={stepLabel} nameInput={nameInput}
             signedIn={Boolean(account)} signInOpen={signInOpen} saving={saving} reading={reading.length > 0} savedId={buildId} dirty={dirty}
             share={{ token: shareToken, busy: shareBusy }} notice={saveNotice} error={saveError}
             onName={name => edit(current => ({ ...current, name }))} onPrice={setPrice}

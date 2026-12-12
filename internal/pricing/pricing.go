@@ -1,51 +1,27 @@
-// Package pricing defines where live prices come from and how a fetched
-// product becomes a quote stored on a build selection.
+// Package pricing turns a fetched shop listing into the offer stored on a
+// build selection, and signs offers so a client cannot forge a price.
 package pricing
 
 import (
-	"context"
-	"errors"
 	"time"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/shop"
 )
 
-// Product is a product as reported by a price source.
-type Product struct {
-	ID          int64
-	Title       string
-	TitleEn     string // the English title, when the source has one
-	URL         string
-	Image       string
-	PriceTomans *int64 // nil when not sellable
-	InStock     bool
-}
-
-// PriceSource looks products up in an external catalog.
-type PriceSource interface {
-	Search(ctx context.Context, query string) ([]Product, error)
-	Product(ctx context.Context, id int64) (Product, error)
-}
-
-var (
-	// ErrUnavailable means the source could not be reached or answered badly.
-	ErrUnavailable = errors.New("price source unavailable")
-	// ErrNotFound means the source has no such product.
-	ErrNotFound = errors.New("product not found")
-)
-
-// Refresh builds a new quote from a fetched product, keeping the previous
-// price and its time when the product has no sellable price now.
-func Refresh(previous *builder.DigikalaQuote, product Product, now time.Time) builder.DigikalaQuote {
-	q := builder.DigikalaQuote{
-		ProductID: product.ID,
+// Refresh builds a new offer from a fetched listing, keeping the previous
+// price and its time when the listing has no sellable price now.
+func Refresh(previous *builder.Offer, product shop.Listing, now time.Time) builder.Offer {
+	q := builder.Offer{
+		Shop:      product.Ref.Shop,
+		ListingID: product.Ref.ID,
 		Title:     product.Title,
 		URL:       product.URL,
 		Image:     product.Image,
 		InStock:   product.InStock,
 		CheckedAt: now,
 	}
-	same := previous != nil && previous.ProductID == product.ID
+	same := previous != nil && previous.Shop == product.Ref.Shop && previous.ListingID == product.Ref.ID
 	if same {
 		if q.Title == "" {
 			q.Title = previous.Title
@@ -70,8 +46,8 @@ func Refresh(previous *builder.DigikalaQuote, product Product, now time.Time) bu
 	return q
 }
 
-// Gone marks a previously quoted product that Digikala no longer has.
-func Gone(previous builder.DigikalaQuote, now time.Time) builder.DigikalaQuote {
+// Gone marks a previously quoted listing that its shop no longer has.
+func Gone(previous builder.Offer, now time.Time) builder.Offer {
 	q := previous
 	if previous.PriceTomans != nil {
 		price := *previous.PriceTomans
@@ -80,18 +56,4 @@ func Gone(previous builder.DigikalaQuote, now time.Time) builder.DigikalaQuote {
 	q.InStock = false
 	q.CheckedAt = now
 	return q
-}
-
-// SpecRow is one line of a product's specification table.
-type SpecRow struct{ Group, Title, Value string }
-
-// ProductSpecs is a product's title and its specification table.
-type ProductSpecs struct {
-	Title string    // title_fa, plus " / "+title_en when both exist and differ
-	Rows  []SpecRow // empty when the table is missing or unreadable
-}
-
-// SpecSource is optional: handlers type-assert a PriceSource for it.
-type SpecSource interface {
-	Specs(ctx context.Context, id int64) (ProductSpecs, error)
 }

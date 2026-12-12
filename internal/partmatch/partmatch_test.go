@@ -1,0 +1,227 @@
+package partmatch
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"shop-assist/internal/builder"
+	"shop-assist/internal/llm"
+	"shop-assist/internal/postgres"
+	"shop-assist/internal/shop"
+)
+
+type fakeChat struct {
+	reply string
+	err   error
+	calls int
+	last  []llm.Message
+}
+
+func (f *fakeChat) Chat(_ context.Context, msgs []llm.Message) (string, error) {
+	f.calls++
+	f.last = msgs
+	return f.reply, f.err
+}
+
+type fakeStore struct {
+	ids     map[shop.Ref]int64
+	matches map[postgres.MatchPair]bool
+	merged  []postgres.MatchPair
+}
+
+func (s *fakeStore) PartIDs(_ context.Context, refs []shop.Ref) (map[shop.Ref]int64, error) {
+	out := map[shop.Ref]int64{}
+	for _, r := range refs {
+		if id, ok := s.ids[r]; ok {
+			out[r] = id
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) ListingMatches(_ context.Context, pairs []postgres.MatchPair) (map[postgres.MatchPair]bool, error) {
+	out := map[postgres.MatchPair]bool{}
+	for _, p := range pairs {
+		if v, ok := s.matches[p]; ok {
+			out[p] = v
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) SaveListingMatches(_ context.Context, v map[postgres.MatchPair]bool) error {
+	for p, same := range v {
+		s.matches[p] = same
+	}
+	return nil
+}
+
+func (s *fakeStore) MergeListingParts(_ context.Context, a, b shop.Ref) (bool, error) {
+	s.merged = append(s.merged, postgres.OrderedPair(a, b))
+	return true, nil
+}
+
+func ref(shopCode, id string) shop.Ref { return shop.Ref{Shop: shopCode, ID: id} }
+
+func listing(shopCode, id, title string) shop.Listing {
+	return shop.Listing{Ref: ref(shopCode, id), Title: title}
+}
+
+func newStore(refs ...shop.Ref) *fakeStore {
+	s := &fakeStore{ids: map[shop.Ref]int64{}, matches: map[postgres.MatchPair]bool{}}
+	for i, r := range refs {
+		s.ids[r] = int64(i + 1)
+	}
+	return s
+}
+
+func TestMergeJoinsTheGroupedPairsAndStoresEveryAnswer(t *testing.T) {
+	dk1, dk2, tl1, tl2 := ref("digikala", "1"), ref("digikala", "2"), ref("technolife", "1"), ref("technolife", "2")
+	store := newStore(dk1, dk2, tl1, tl2)
+	chat := &fakeChat{reply: `Sure: {"groups":[[1,3]]}`}
+	m := New(Options{Chat: chat, Store: store})
+	m.Merge(context.Background(), builder.Graphics, []shop.Listing{
+		listing("digikala", "1", "کارت گرافیک ایسوس Dual RTX 4060 OC 8GB"), listing("digikala", "2", "RTX 4060 Ti"),
+		listing("technolife", "1", "ایسوس Dual GeForce RTX 4060 OC Edition 8GB GDDR6"), listing("technolife", "2", "RTX 3060"),
+	})
+	if chat.calls != 1 {
+		t.Fatalf("calls = %d", chat.calls)
+	}
+	if len(store.merged) != 1 || store.merged[0] != postgres.OrderedPair(dk1, tl1) {
+		t.Fatalf("merged = %+v", store.merged)
+	}
+	// All four cross-shop pairs got a verdict; only one is "same".
+	if len(store.matches) != 4 || !store.matches[postgres.OrderedPair(dk1, tl1)] || store.matches[postgres.OrderedPair(dk2, tl2)] {
+		t.Fatalf("matches = %+v", store.matches)
+	}
+	if !strings.Contains(chat.last[1].Content, "[technolife]") || !strings.HasPrefix(chat.last[0].Content, Step) {
+		t.Fatalf("prompt = %+v", chat.last)
+	}
+}
+
+func TestMergeAsksOncePerPair(t *testing.T) {
+	dk, tl := ref("digikala", "1"), ref("technolife", "1")
+	store := newStore(dk, tl)
+	chat := &fakeChat{reply: `{"groups":[]}`}
+	m := New(Options{Chat: chat, Store: store})
+	list := []shop.Listing{listing("digikala", "1", "a b 100"), listing("technolife", "1", "a b 100 x")}
+	m.Merge(context.Background(), builder.CPU, list)
+	m.Merge(context.Background(), builder.CPU, list)
+	if chat.calls != 1 || len(store.merged) != 0 {
+		t.Fatalf("calls = %d, merged = %+v", chat.calls, store.merged)
+	}
+	// A stored "same" is joined again without asking.
+	store.matches[postgres.OrderedPair(dk, tl)] = true
+	m.Merge(context.Background(), builder.CPU, list)
+	if chat.calls != 1 || len(store.merged) != 1 {
+		t.Fatalf("calls = %d, merged = %+v", chat.calls, store.merged)
+	}
+}
+
+func TestMergeSkipsWhatNeedsNoVerdict(t *testing.T) {
+	chat := &fakeChat{reply: `{"groups":[[1,2]]}`}
+	// Same shop only, one part, or an unstored listing: no call.
+	cases := map[string]struct {
+		store *fakeStore
+		list  []shop.Listing
+	}{
+		"one shop":  {newStore(ref("digikala", "1"), ref("digikala", "2")), []shop.Listing{listing("digikala", "1", "x"), listing("digikala", "2", "y")}},
+		"unstored":  {newStore(ref("digikala", "1")), []shop.Listing{listing("digikala", "1", "x"), listing("technolife", "1", "y")}},
+		"same part": {&fakeStore{ids: map[shop.Ref]int64{ref("digikala", "1"): 7, ref("technolife", "1"): 7}, matches: map[postgres.MatchPair]bool{}}, []shop.Listing{listing("digikala", "1", "x"), listing("technolife", "1", "y")}},
+	}
+	for name, c := range cases {
+		New(Options{Chat: chat, Store: c.store}).Merge(context.Background(), builder.Memory, c.list)
+		if chat.calls != 0 {
+			t.Fatalf("%s: asked the model", name)
+		}
+	}
+}
+
+func TestMergeLeavesPartsApartWhenTheModelFailsOrBudgetIsUsed(t *testing.T) {
+	dk, tl := ref("digikala", "1"), ref("technolife", "1")
+	list := []shop.Listing{listing("digikala", "1", "x"), listing("technolife", "1", "y")}
+	for name, o := range map[string]Options{
+		"error":  {Chat: &fakeChat{err: errors.New("down")}},
+		"junk":   {Chat: &fakeChat{reply: "no idea"}},
+		"budget": {Chat: &fakeChat{reply: `{"groups":[[1,2]]}`}, Allow: func() bool { return false }},
+	} {
+		store := newStore(dk, tl)
+		o.Store = store
+		New(o).Merge(context.Background(), builder.Power, list)
+		if len(store.merged) != 0 || len(store.matches) != 0 {
+			t.Fatalf("%s: merged %+v, stored %+v", name, store.merged, store.matches)
+		}
+	}
+}
+
+func TestParseIgnoresBadNumbersAndRepeats(t *testing.T) {
+	got, err := Parse(`{"groups":[[1,9,2],[2,3],[4]]}`, 3)
+	if err != nil || len(got) != 1 || len(got[0]) != 2 || got[0][0] != 0 || got[0][1] != 1 {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if _, err := Parse("none", 3); err == nil {
+		t.Fatal("no JSON accepted")
+	}
+}
+
+func TestMergeBacksOffAfterAFailedCall(t *testing.T) {
+	dk, tl := ref("digikala", "1"), ref("technolife", "1")
+	store := newStore(dk, tl)
+	chat := &fakeChat{err: errors.New("slow")}
+	now := time.Unix(1000, 0)
+	m := New(Options{Chat: chat, Store: store, Now: func() time.Time { return now }})
+	list := []shop.Listing{listing("digikala", "1", "x"), listing("technolife", "1", "y")}
+	m.Merge(context.Background(), builder.CPU, list)
+	now = now.Add(30 * time.Second)
+	m.Merge(context.Background(), builder.CPU, list)
+	if chat.calls != 1 {
+		t.Fatalf("calls = %d during backoff", chat.calls)
+	}
+	now = now.Add(time.Minute)
+	m.Merge(context.Background(), builder.CPU, list)
+	if chat.calls != 2 {
+		t.Fatalf("calls = %d after backoff", chat.calls)
+	}
+}
+
+func TestStoredOnlyJoinsKnownPairsWithoutAsking(t *testing.T) {
+	dk, tl, tl2 := ref("digikala", "1"), ref("technolife", "1"), ref("technolife", "2")
+	store := newStore(dk, tl, tl2)
+	store.matches[postgres.OrderedPair(dk, tl)] = true
+	chat := &fakeChat{reply: `{"groups":[[1,3]]}`}
+	New(Options{Chat: chat, Store: store, StoredOnly: true}).Merge(context.Background(), builder.Graphics, []shop.Listing{
+		listing("digikala", "1", "x"), listing("technolife", "1", "y"), listing("technolife", "2", "z")})
+	if chat.calls != 0 || len(store.merged) != 1 || store.merged[0] != postgres.OrderedPair(dk, tl) || len(store.matches) != 1 {
+		t.Fatalf("calls %d, merged %+v, stored %+v", chat.calls, store.merged, store.matches)
+	}
+}
+
+func TestDecideReportsPairsLeftWithoutAVerdict(t *testing.T) {
+	dk, tl := ref("digikala", "9489619"), ref("technolife", "38231")
+	store := newStore(dk, tl)
+	chat := &fakeChat{err: errors.New("slow")}
+	now := time.Unix(1000, 0)
+	m := New(Options{Chat: chat, Store: store, Now: func() time.Time { return now }})
+	list := []shop.Listing{listing("digikala", "9489619", "منبع تغذیه کامپیوتر گرین مدل POWER 400 ECO GREEN"),
+		listing("technolife", "38231", "پاور کامپیوتر گرین مدل GP400A-ECO Rev3.1")}
+	if m.Decide(context.Background(), builder.Power, list) {
+		t.Fatal("decided although the call failed")
+	}
+	// During the pause after a failure the model is not asked: still undecided.
+	chat.err, chat.reply = nil, `{"groups":[]}`
+	now = now.Add(20 * time.Second)
+	if m.Decide(context.Background(), builder.Power, list) || chat.calls != 1 {
+		t.Fatalf("decided during the pause (calls %d)", chat.calls)
+	}
+	now = now.Add(time.Minute)
+	if !m.Decide(context.Background(), builder.Power, list) || chat.calls != 2 {
+		t.Fatalf("not decided after the pause (calls %d)", chat.calls)
+	}
+	// A stored verdict, "not the same" included, decides it without a call.
+	if !m.Decide(context.Background(), builder.Power, list) || chat.calls != 2 {
+		t.Fatalf("asked again (calls %d)", chat.calls)
+	}
+}

@@ -10,7 +10,7 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 )
 
@@ -35,7 +35,7 @@ func setupAgent(t *testing.T, parts []fixturePart, prefs func(*Needs)) (*run, *r
 	r := &run{s: s, needs: needs, cands: cands, calls: &aiBudget{allow: f.allow}, reads: map[readKey]specRead{}, now: s.o.Now(), locale: "en"}
 	for _, list := range cands {
 		for _, c := range list {
-			r.remember(c, specRead{result: f.reader.results[c.product.ID], known: true})
+			r.remember(c, specRead{result: f.reader.results[refID(c.product.Ref)], known: true})
 		}
 	}
 	return r, f
@@ -68,7 +68,7 @@ func TestAgentChecksAndSearchesWithinUserPreferences(t *testing.T) {
 	match.part.Model = "Ryzen 5 9600"
 	f.add(match)
 	newID := dkID(match.part.ID)
-	f.prices.searches[defaultQueries[builder.CPU]+" Ryzen upgrade"] = []pricing.Product{f.prices.products[dkID("cpu-14400")], f.prices.products[newID]}
+	f.prices.searches[defaultQueries[builder.CPU]+" Ryzen upgrade"] = []shop.Listing{f.prices.products[dkID("cpu-14400")], f.prices.products[newID]}
 	// Simulate completed parsing for the new CPU, so the subsequent check
 	// tests the Go socket rules rather than the fake lookup transport.
 	r.remember(candidate{product: f.prices.products[newID], category: builder.CPU},
@@ -90,7 +90,7 @@ func TestAgentChecksAndSearchesWithinUserPreferences(t *testing.T) {
 			if last.Role != "tool" || last.ToolCallID != "check" || !strings.Contains(last.Content, "CPU socket AM4, motherboard socket AM5") {
 				t.Fatalf("check response: %+v", last)
 			}
-			return llm.Reply{ToolCalls: []llm.ToolCall{{ID: "search", Name: "search_digikala", Arguments: `{"slot":"cpu","query":"Ryzen upgrade"}`}}}, nil
+			return llm.Reply{ToolCalls: []llm.ToolCall{{ID: "search", Name: "search_parts", Arguments: `{"slot":"cpu","query":"Ryzen upgrade"}`}}}, nil
 		case 3:
 			if last.Role != "tool" || last.ToolCallID != "search" || !strings.Contains(last.Content, dk(match.part.ID)) || strings.Contains(last.Content, dk("cpu-14400")) {
 				t.Fatalf("search response: %+v", last)
@@ -104,7 +104,7 @@ func TestAgentChecksAndSearchesWithinUserPreferences(t *testing.T) {
 		}
 	})
 	a, err := r.agent(context.Background(), chat)
-	if err != nil || len(a.failures) != 0 || a.picks[builder.CPU].product.ID != newID || turns != 3 {
+	if err != nil || len(a.failures) != 0 || a.picks[builder.CPU].product.Ref != dkRef(newID) || turns != 3 {
 		t.Fatalf("attempt=%+v turns=%d err=%v", a, turns, err)
 	}
 }
@@ -154,7 +154,7 @@ func TestAgentToolLimits(t *testing.T) {
 	b := agentBudget{}
 	batch := make([]llm.ToolCall, 13)
 	for i := range batch {
-		batch[i] = llm.ToolCall{Name: "search_digikala", Arguments: `{"slot":"cpu","query":"more"}`}
+		batch[i] = llm.ToolCall{Name: "search_parts", Arguments: `{"slot":"cpu","query":"more"}`}
 	}
 	for i, call := range batch {
 		output, _ := r.agentTool(context.Background(), &b, call)
@@ -170,7 +170,7 @@ func TestAgentToolLimits(t *testing.T) {
 func TestAgentGetSpecsRejectsUnknownIDs(t *testing.T) {
 	r, _ := setupAgent(t, baseParts(), nil)
 	b := agentBudget{}
-	reply, _ := r.agentTool(context.Background(), &b, llm.ToolCall{Name: "get_specs", Arguments: `{"ids":["d:1234567890"]}`})
+	reply, _ := r.agentTool(context.Background(), &b, llm.ToolCall{Name: "get_specs", Arguments: `{"ids":["p:1234567890"]}`})
 	if !strings.Contains(reply, "unknown candidate") {
 		t.Fatal(reply)
 	}
@@ -179,7 +179,7 @@ func TestAgentGetSpecsRejectsUnknownIDs(t *testing.T) {
 func TestAgentGetSpecsReturnsFieldSources(t *testing.T) {
 	r, _ := setupAgent(t, baseParts(), nil)
 	id := dkID("cpu-7600")
-	c := candidate{category: builder.CPU, product: pricing.Product{ID: id}}
+	c := candidate{category: builder.CPU, product: shop.Listing{Ref: dkRef(id)}}
 	r.remember(c, specRead{known: true, result: specread.Result{
 		Specs:        builder.Specs{Socket: "AM5", PowerWatts: 85, IntegratedGraphics: yes()},
 		FieldSources: map[string]string{"socket": "web"}, SourceURL: "https://amd.com/example", MatchesCategory: true,
@@ -219,14 +219,14 @@ func TestAgentGivesOneRoundOfFinalCheckFeedback(t *testing.T) {
 func TestAgentNeverUsesInventedProductID(t *testing.T) {
 	r, f := setupAgent(t, baseParts(), nil)
 	chat := agentChatFunc(func(_ context.Context, _ []llm.Message, _ []llm.Tool) (llm.Reply, error) {
-		return llm.Reply{Content: pickReply(with(goodPicks, "cpu", "d:1234567890"), nil)}, nil
+		return llm.Reply{Content: pickReply(with(goodPicks, "cpu", "p:1234567890"), nil)}, nil
 	})
 	a, err := r.agent(context.Background(), chat)
 	if err != nil || a == nil {
 		t.Fatalf("attempt=%+v err=%v", a, err)
 	}
 	for _, c := range a.picks {
-		if _, ok := f.prices.products[c.product.ID]; !ok {
+		if _, ok := f.prices.products[refID(c.product.Ref)]; !ok {
 			t.Fatalf("invented product became a pick: %+v", c)
 		}
 	}
@@ -249,7 +249,7 @@ type agentPreviewReader struct {
 	result specread.Result
 }
 
-func (r agentPreviewReader) Preview(context.Context, int64, builder.Category, func(context.Context) (pricing.ProductSpecs, error)) (specread.Result, error) {
+func (r agentPreviewReader) Preview(context.Context, shop.Ref, builder.Category, func(context.Context) (shop.ProductSpecs, error)) (specread.Result, error) {
 	return r.result, nil
 }
 
@@ -257,11 +257,11 @@ func TestAgentChecksPartialSpecsFromSearch(t *testing.T) {
 	r, f := setupAgent(t, baseParts(), nil)
 	cpu := fp("cpu-partial", builder.CPU, builder.Specs{Socket: "AM4"}, 7_000_000)
 	f.add(cpu)
-	f.prices.searches[defaultQueries[builder.CPU]+" older"] = []pricing.Product{f.prices.products[dkID(cpu.part.ID)]}
+	f.prices.searches[defaultQueries[builder.CPU]+" older"] = []shop.Listing{f.prices.products[dkID(cpu.part.ID)]}
 	r.s.o.Reader = agentPreviewReader{f.reader, specread.Result{Specs: cpu.part.Specs, MatchesCategory: true}}
 
 	b := agentBudget{}
-	output, _ := r.agentTool(context.Background(), &b, llm.ToolCall{Name: "search_digikala", Arguments: `{"slot":"cpu","query":"older"}`})
+	output, _ := r.agentTool(context.Background(), &b, llm.ToolCall{Name: "search_parts", Arguments: `{"slot":"cpu","query":"older"}`})
 	if !strings.Contains(output, `"socket":"AM4"`) {
 		t.Fatal(output)
 	}
@@ -307,5 +307,67 @@ func TestSuggestReturnsAgentErrorWithoutTimeForPick(t *testing.T) {
 	}
 	if n := len(r.chat.calls["Step: pick"]); n != 0 {
 		t.Fatalf("pick ran %d times", n)
+	}
+}
+
+// fakeFill records what the interview hands to the background filler.
+type fakeFill struct {
+	held, released int
+	hunted         map[builder.Category]int
+}
+
+func (f *fakeFill) Enqueue(builder.Category, []shop.Listing) {}
+func (f *fakeFill) Hold() func() {
+	f.held++
+	return func() { f.released++ }
+}
+func (f *fakeFill) Hunt(category builder.Category, listings []shop.Listing) {
+	if f.hunted == nil {
+		f.hunted = map[builder.Category]int{}
+	}
+	f.hunted[category] += len(listings)
+}
+
+func TestSuggestHandsTheAgentsPicksToTheFiller(t *testing.T) {
+	r := newRig(baseParts())
+	s := r.suggester()
+	fill := &fakeFill{}
+	s.o.Fill = fill
+	s.o.Agent = agentChatFunc(func(context.Context, []llm.Message, []llm.Tool) (llm.Reply, error) {
+		return llm.Reply{Content: pickReply(goodPicks, nil)}, nil
+	})
+	res, err := s.Suggest(context.Background(), needsFor(t, 60_000_000, true), "en", r.allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fill.held != 1 || fill.released != 1 {
+		t.Fatalf("held %d released %d", fill.held, fill.released)
+	}
+	total := 0
+	for _, n := range fill.hunted {
+		total += n
+	}
+	if total < len(res.Selections) {
+		t.Fatalf("hunted %v for %d selections", fill.hunted, len(res.Selections))
+	}
+}
+
+func TestAgentKeepsItsReasonWhenItGivesNoBuild(t *testing.T) {
+	r, _ := setupAgent(t, baseParts(), nil)
+	reply := `{"picks":{},"why":{"memory":"بردها DDR5 هستند.","budget":"ارزان‌ترین ترکیب سازگار ۱۴۳ میلیون است."},"alternatives":{}}`
+	if _, err := r.agentFinalAttempt(reply); err == nil {
+		t.Fatal("an answer with no picks was accepted")
+	}
+	if want := "ارزان‌ترین ترکیب سازگار ۱۴۳ میلیون است. بردها DDR5 هستند."; r.problem != want {
+		t.Fatalf("problem %q, want %q", r.problem, want)
+	}
+	// Shown only with a failing build.
+	a := &attempt{picks: map[builder.Category]candidate{}, why: map[builder.Category]string{}, failures: []string{"memory_type"}}
+	if got := r.result(a).Problem; got != r.problem {
+		t.Fatalf("failing result problem %q", got)
+	}
+	a.failures = nil
+	if got := r.result(a).Problem; got != "" {
+		t.Fatalf("passing result problem %q", got)
 	}
 }

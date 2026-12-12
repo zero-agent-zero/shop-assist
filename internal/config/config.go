@@ -4,8 +4,10 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -18,9 +20,8 @@ type Config struct {
 	SecureCookies  bool
 	MCPHTTP        bool
 
-	DigikalaEnabled  bool
-	DigikalaBaseURL  string
-	DigikalaProxyURL string
+	// Shops are the enabled shops, in SHOPS order.
+	Shops []Shop
 
 	OpenAIBaseURL string
 	OpenAIAPIKey  string // secret: never logged or included in errors
@@ -29,9 +30,14 @@ type Config struct {
 	OpenAIFallbackModels []string
 	OpenAIProxyURL       string
 	AIDailyLimit         int
-	InterviewAgent       bool
-	WebSpecLookup        bool
-	WebSpecMakerDomains  []string
+	// InterviewBuildsPerHour caps build suggestions per visitor IP.
+	InterviewBuildsPerHour int
+	InterviewAgent         bool
+	WebSpecLookup          bool
+	WebSpecMakerDomains    []string
+	// ChoicesRefresh is how often the interview's stored brand and drive-size
+	// choices are read again from the shops (CHOICES_REFRESH, default 12h).
+	ChoicesRefresh time.Duration
 
 	SpecSourcesProxyURL string
 	WikipediaBaseURL    string
@@ -40,11 +46,18 @@ type Config struct {
 	WikipediaHTTP       bool // WIKIPEDIA_BASE_URL uses plain http (staging only)
 }
 
+// Shop is one enabled shop. Empty BaseURL means the client's own default.
+type Shop struct {
+	Code     string
+	BaseURL  string
+	ProxyURL string // secret: may carry credentials, never logged
+}
+
 // InterviewEnabled reports whether the AI needs interview is on.
 func (c Config) InterviewEnabled() bool { return c.AISpecsEnabled() }
 
 // AISpecsEnabled reports whether AI spec reading is on.
-func (c Config) AISpecsEnabled() bool { return c.DigikalaEnabled && c.OpenAIAPIKey != "" }
+func (c Config) AISpecsEnabled() bool { return len(c.Shops) > 0 && c.OpenAIAPIKey != "" }
 
 func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	cfg := Config{
@@ -101,27 +114,11 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 			cfg.TrustedProxies = append(cfg.TrustedProxies, network.Masked())
 		}
 	}
-	cfg.DigikalaEnabled = true
-	if value := get("DIGIKALA_ENABLED"); value != "" {
-		var err error
-		cfg.DigikalaEnabled, err = strconv.ParseBool(value)
-		if err != nil {
-			return Config{}, errors.New("DIGIKALA_ENABLED must be a boolean")
-		}
+	shops, err := readShops(get)
+	if err != nil {
+		return Config{}, err
 	}
-	cfg.DigikalaBaseURL = strings.TrimSuffix(get("DIGIKALA_BASE_URL"), "/")
-	if cfg.DigikalaBaseURL == "" {
-		cfg.DigikalaBaseURL = "https://api.digikala.com"
-	}
-	base, err := url.Parse(cfg.DigikalaBaseURL)
-	if err != nil || base.Hostname() == "" || base.User != nil || base.Path != "" || base.ForceQuery || base.RawQuery != "" || strings.Contains(cfg.DigikalaBaseURL, "#") || (base.Scheme != "https" && base.Scheme != "http") {
-		return Config{}, errors.New("DIGIKALA_BASE_URL must be an HTTP(S) origin")
-	}
-	// Proxy URLs may carry credentials (user:pass@host), so they are never
-	// logged or included in errors.
-	if cfg.DigikalaProxyURL = get("DIGIKALA_PROXY_URL"); cfg.DigikalaProxyURL != "" && !validProxyURL(cfg.DigikalaProxyURL) {
-		return Config{}, errors.New("DIGIKALA_PROXY_URL must be an HTTP(S) proxy address")
-	}
+	cfg.Shops = shops
 	cfg.OpenAIAPIKey = get("OPENAI_API_KEY")
 	cfg.OpenAIModel = get("OPENAI_MODEL")
 	if cfg.OpenAIModel == "" {
@@ -160,6 +157,14 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 			cfg.WebSpecMakerDomains = append(cfg.WebSpecMakerDomains, domain)
 		}
 	}
+	cfg.ChoicesRefresh = 12 * time.Hour
+	if value := get("CHOICES_REFRESH"); value != "" {
+		every, err := time.ParseDuration(value)
+		if err != nil || every < 10*time.Minute {
+			return Config{}, errors.New("CHOICES_REFRESH must be a duration of at least 10m, such as 12h")
+		}
+		cfg.ChoicesRefresh = every
+	}
 	cfg.AIDailyLimit = 500
 	if value := get("AI_DAILY_LIMIT"); value != "" {
 		limit, err := strconv.Atoi(value)
@@ -167,6 +172,14 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 			return Config{}, errors.New("AI_DAILY_LIMIT must be a positive integer")
 		}
 		cfg.AIDailyLimit = limit
+	}
+	cfg.InterviewBuildsPerHour = 3
+	if value := get("INTERVIEW_BUILDS_PER_HOUR"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit < 1 {
+			return Config{}, errors.New("INTERVIEW_BUILDS_PER_HOUR must be a positive integer")
+		}
+		cfg.InterviewBuildsPerHour = limit
 	}
 	if cfg.SpecSourcesProxyURL = get("SPEC_SOURCES_PROXY_URL"); cfg.SpecSourcesProxyURL != "" && !validProxyURL(cfg.SpecSourcesProxyURL) {
 		return Config{}, errors.New("SPEC_SOURCES_PROXY_URL must be an HTTP(S) proxy address")
@@ -204,6 +217,46 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	cfg.WikipediaHTTP = wiki.Scheme == "http"
 	cfg.SecureCookies = origin.Scheme == "https"
 	return cfg, nil
+}
+
+var shopCode = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)
+
+// readShops reads SHOPS (default digikala) and, for each code,
+// SHOP_<CODE>_BASE_URL and SHOP_<CODE>_PROXY_URL (code upper-cased, - as _).
+func readShops(get func(string) string) ([]Shop, error) {
+	raw := get("SHOPS")
+	if strings.TrimSpace(raw) == "" {
+		raw = "digikala"
+	}
+	var shops []Shop
+	seen := map[string]bool{}
+	for _, code := range strings.Split(raw, ",") {
+		if code = strings.TrimSpace(code); code == "" {
+			continue
+		}
+		if !shopCode.MatchString(code) || seen[code] {
+			return nil, errors.New("SHOPS must list distinct lower-case shop codes")
+		}
+		seen[code] = true
+		prefix := "SHOP_" + strings.ToUpper(strings.ReplaceAll(code, "-", "_"))
+		sh := Shop{Code: code, BaseURL: strings.TrimSuffix(get(prefix+"_BASE_URL"), "/")}
+		if sh.BaseURL != "" {
+			base, err := url.Parse(sh.BaseURL)
+			if err != nil || base.Hostname() == "" || base.User != nil || base.Path != "" || base.ForceQuery || base.RawQuery != "" || strings.Contains(sh.BaseURL, "#") || (base.Scheme != "https" && base.Scheme != "http") {
+				return nil, errors.New(prefix + "_BASE_URL must be an HTTP(S) origin")
+			}
+		}
+		// Proxy URLs may carry credentials (user:pass@host), so they are never
+		// logged or included in errors.
+		if sh.ProxyURL = get(prefix + "_PROXY_URL"); sh.ProxyURL != "" && !validProxyURL(sh.ProxyURL) {
+			return nil, errors.New(prefix + "_PROXY_URL must be an HTTP(S) proxy address")
+		}
+		shops = append(shops, sh)
+	}
+	if len(shops) == 0 {
+		return nil, errors.New("SHOPS must list at least one shop")
+	}
+	return shops, nil
 }
 
 // validProxyURL accepts an HTTP(S) proxy address, optionally with credentials.

@@ -27,7 +27,7 @@ func TestProductionRejectsOTPExposureOrMissingDelivery(t *testing.T) {
 	}
 }
 
-func TestDigikalaSettings(t *testing.T) {
+func TestShopSettings(t *testing.T) {
 	read := func(extra map[string]string) (Config, error) {
 		env := map[string]string{
 			"APP_ENV":       "staging",
@@ -42,28 +42,25 @@ func TestDigikalaSettings(t *testing.T) {
 		return Read(func(key string) string { return env[key] }, true)
 	}
 	cfg, err := read(nil)
-	if err != nil || !cfg.DigikalaEnabled || cfg.DigikalaBaseURL != "https://api.digikala.com" || cfg.DigikalaProxyURL != "" {
+	if err != nil || len(cfg.Shops) != 1 || cfg.Shops[0] != (Shop{Code: "digikala"}) {
 		t.Fatalf("defaults: %+v, %v", cfg, err)
 	}
-	cfg, err = read(map[string]string{"DIGIKALA_ENABLED": "false"})
-	if err != nil || cfg.DigikalaEnabled {
-		t.Fatalf("disabled: %+v, %v", cfg, err)
-	}
-	cfg, err = read(map[string]string{"DIGIKALA_BASE_URL": "http://127.0.0.1:9000/", "DIGIKALA_PROXY_URL": "http://10.0.0.1:3128"})
-	if err != nil || cfg.DigikalaBaseURL != "http://127.0.0.1:9000" || cfg.DigikalaProxyURL != "http://10.0.0.1:3128" {
+	cfg, err = read(map[string]string{"SHOPS": "digikala, technolife", "SHOP_DIGIKALA_BASE_URL": "http://127.0.0.1:9000/", "SHOP_DIGIKALA_PROXY_URL": "http://10.0.0.1:3128"})
+	if err != nil || len(cfg.Shops) != 2 || cfg.Shops[0] != (Shop{Code: "digikala", BaseURL: "http://127.0.0.1:9000", ProxyURL: "http://10.0.0.1:3128"}) || cfg.Shops[1].Code != "technolife" {
 		t.Fatalf("custom: %+v, %v", cfg, err)
 	}
-	cfg, err = read(map[string]string{"DIGIKALA_PROXY_URL": "http://user:pa%40ss@10.0.0.1:3128"})
-	if err != nil || cfg.DigikalaProxyURL != "http://user:pa%40ss@10.0.0.1:3128" {
+	cfg, err = read(map[string]string{"SHOP_DIGIKALA_PROXY_URL": "http://user:pa%40ss@10.0.0.1:3128"})
+	if err != nil || cfg.Shops[0].ProxyURL != "http://user:pa%40ss@10.0.0.1:3128" {
 		t.Fatalf("authenticated proxy rejected: %v", err)
 	}
 	for name, env := range map[string]map[string]string{
-		"bad boolean":  {"DIGIKALA_ENABLED": "maybe"},
-		"not a url":    {"DIGIKALA_BASE_URL": "not-a-url"},
-		"base path":    {"DIGIKALA_BASE_URL": "https://api.digikala.com/v1"},
-		"base query":   {"DIGIKALA_BASE_URL": "https://api.digikala.com?x=1"},
-		"proxy scheme": {"DIGIKALA_PROXY_URL": "ftp://x"},
-		"proxy bad":    {"DIGIKALA_PROXY_URL": "10.0.0.1:3128"},
+		"bad code":     {"SHOPS": "Digikala"},
+		"duplicate":    {"SHOPS": "digikala,digikala"},
+		"not a url":    {"SHOP_DIGIKALA_BASE_URL": "not-a-url"},
+		"base path":    {"SHOP_DIGIKALA_BASE_URL": "https://api.digikala.com/v1"},
+		"base query":   {"SHOP_DIGIKALA_BASE_URL": "https://api.digikala.com?x=1"},
+		"proxy scheme": {"SHOP_DIGIKALA_PROXY_URL": "ftp://x"},
+		"proxy bad":    {"SHOP_DIGIKALA_PROXY_URL": "10.0.0.1:3128"},
 	} {
 		if _, err := read(env); err == nil {
 			t.Errorf("%s: accepted %v", name, env)
@@ -87,7 +84,7 @@ func TestAISettings(t *testing.T) {
 	}
 	cfg, err := read(nil)
 	if err != nil || cfg.OpenAIBaseURL != "https://api.openai.com/v1" || cfg.OpenAIModel != "cx/gpt-5.6-luna" ||
-		cfg.AIDailyLimit != 500 || cfg.OpenAIAPIKey != "" || cfg.OpenAIProxyURL != "" || cfg.AISpecsEnabled() {
+		cfg.AIDailyLimit != 500 || cfg.InterviewBuildsPerHour != 3 || cfg.OpenAIAPIKey != "" || cfg.OpenAIProxyURL != "" || cfg.AISpecsEnabled() {
 		t.Fatalf("defaults: %+v, %v", cfg, err)
 	}
 	if len(cfg.OpenAIFallbackModels) != 0 {
@@ -101,12 +98,12 @@ func TestAISettings(t *testing.T) {
 	if err != nil || !cfg.AISpecsEnabled() {
 		t.Fatalf("enabled: %+v, %v", cfg, err)
 	}
-	cfg, err = read(map[string]string{"OPENAI_API_KEY": "test-only-key", "DIGIKALA_ENABLED": "false"})
-	if err != nil || cfg.AISpecsEnabled() {
-		t.Fatalf("digikala off: %+v, %v", cfg, err)
+	cfg, err = read(map[string]string{"OPENAI_API_KEY": "test-only-key", "SHOPS": " "})
+	if err != nil || !cfg.AISpecsEnabled() {
+		t.Fatalf("default shop: %+v, %v", cfg, err)
 	}
-	cfg, err = read(map[string]string{"OPENAI_BASE_URL": "https://dev.xaviro.ir/v1/", "OPENAI_PROXY_URL": "http://10.0.0.1:3128", "AI_DAILY_LIMIT": "20", "OPENAI_MODEL": "m"})
-	if err != nil || cfg.OpenAIBaseURL != "https://dev.xaviro.ir/v1" || cfg.OpenAIProxyURL != "http://10.0.0.1:3128" || cfg.AIDailyLimit != 20 || cfg.OpenAIModel != "m" {
+	cfg, err = read(map[string]string{"OPENAI_BASE_URL": "https://dev.xaviro.ir/v1/", "OPENAI_PROXY_URL": "http://10.0.0.1:3128", "AI_DAILY_LIMIT": "20", "INTERVIEW_BUILDS_PER_HOUR": "10", "OPENAI_MODEL": "m"})
+	if err != nil || cfg.OpenAIBaseURL != "https://dev.xaviro.ir/v1" || cfg.OpenAIProxyURL != "http://10.0.0.1:3128" || cfg.AIDailyLimit != 20 || cfg.InterviewBuildsPerHour != 10 || cfg.OpenAIModel != "m" {
 		t.Fatalf("custom: %+v, %v", cfg, err)
 	}
 	for name, env := range map[string]map[string]string{
@@ -117,6 +114,8 @@ func TestAISettings(t *testing.T) {
 		"limit zero":   {"AI_DAILY_LIMIT": "0"},
 		"limit neg":    {"AI_DAILY_LIMIT": "-1"},
 		"limit text":   {"AI_DAILY_LIMIT": "abc"},
+		"builds zero":  {"INTERVIEW_BUILDS_PER_HOUR": "0"},
+		"builds text":  {"INTERVIEW_BUILDS_PER_HOUR": "abc"},
 	} {
 		env["OPENAI_API_KEY"] = "test-only-key"
 		_, err := read(env)

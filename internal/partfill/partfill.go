@@ -1,0 +1,578 @@
+// Package partfill finds a part's listings in the shops that did not show
+// it. Each shop ranks a search its own way, and a shop may not return a
+// product for a general query that it returns for the product's own title;
+// so a part seen in one shop is searched by its title in the others. Only a
+// listing whose title holds all of the part's model words is taken (no AI
+// call, nothing unrelated stored); the matcher then decides, with the model,
+// which of them are the same product, and the store joins their parts.
+//
+// Fill does this at once for a search the user waits on. Enqueue leaves it
+// to Run, a background worker that starts when no work has come in for a
+// while, so it never competes with an interview for relay calls.
+package partfill
+
+import (
+	"context"
+	"log"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"shop-assist/internal/builder"
+	"shop-assist/internal/partkey"
+	"shop-assist/internal/shop"
+)
+
+// Shops asks one shop alone (shop.Registry).
+type Shops interface {
+	Codes() []string
+	SearchShop(ctx context.Context, code, query string) ([]shop.Listing, error)
+}
+
+// Store keeps what the searches find.
+type Store interface {
+	ObserveProducts(ctx context.Context, category builder.Category, brand string, listings []shop.Listing) error
+	// PartShops lists, per listing, the shops that already sell its part.
+	PartShops(ctx context.Context, refs []shop.Ref) (map[shop.Ref][]string, error)
+}
+
+// Matcher joins the parts of listings that are the same product
+// (partmatch.Matcher). Decide is false when some pair got no verdict.
+type Matcher interface {
+	Decide(ctx context.Context, category builder.Category, listings []shop.Listing) bool
+}
+
+// Options configures a Filler.
+type Options struct {
+	Shops Shops
+	Store Store
+	Match Matcher // optional: without it the found listings are only stored
+	// Chat, when set, lets the background worker ask the model to search a
+	// shop with its own queries for a part its title found nothing for.
+	Chat        Conversant
+	Allow       func() bool   // optional: the daily AI budget
+	HuntTimeout time.Duration // per model call, default 20s
+	// HuntsPerHour caps the model's searches for products, default 30
+	// (each is up to 5 model calls).
+	HuntsPerHour int
+	Trace        func(format string, args ...any) // optional: the hunts' searches and answers
+	Quiet        time.Duration                    // background: idle time before queued work starts, default 15s
+	Now          func() time.Time
+}
+
+// Filler finds parts in the shops missing from them.
+type Filler struct {
+	o Options
+
+	mu     sync.Mutex
+	asked  map[string]time.Time // "shop|model words" -> when the shop was searched for it
+	missed map[string]bool      // "shop|model words" the title search found nothing for
+	hunted map[string]time.Time // "shop|model words" -> when the model searched for it
+	failed time.Time            // last failed model call; hunts pause a minute after it
+	hourAt time.Time            // start of the current hunt hour
+	hours  int                  // hunts in it
+
+	qmu     sync.Mutex
+	holds   int // flows running that need the relay to themselves
+	queue   map[builder.Category][]shop.Listing
+	queued  map[shop.Ref]bool
+	hunts   map[builder.Category][]shop.Listing // picks the model may search for
+	huntRef map[shop.Ref]bool
+	retries []comparison // comparisons the matcher could not decide yet
+	lastAdd time.Time
+	wake    chan struct{}
+}
+
+// comparison is a part and the other shops' listings found for it, for the
+// matcher.
+type comparison struct {
+	category builder.Category
+	listings []shop.Listing
+	tries    int
+	due      time.Time
+}
+
+const (
+	// compareRetry is how long after an undecided comparison (the relay
+	// failed, or the matcher paused after a failure) it is tried again, at
+	// most compareTries times in all.
+	compareRetry = 3 * time.Minute
+	compareTries = 5
+	maxRetries   = 200
+)
+
+const (
+	maxQueryRunes = 100
+	retryAfter    = 30 * time.Minute // before a shop is searched again for a part
+	huntRetry     = 24 * time.Hour   // before the model searches a shop again for a part
+	maxAsked      = 5000
+	maxQueued     = 400
+)
+
+// New builds a Filler.
+func New(o Options) *Filler {
+	if o.Quiet <= 0 {
+		o.Quiet = 15 * time.Second
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Allow == nil {
+		o.Allow = func() bool { return true }
+	}
+	if o.HuntTimeout <= 0 {
+		o.HuntTimeout = 20 * time.Second
+	}
+	if o.HuntsPerHour <= 0 {
+		o.HuntsPerHour = 30
+	}
+	return &Filler{o: o, asked: map[string]time.Time{}, missed: map[string]bool{}, hunted: map[string]time.Time{},
+		queue: map[builder.Category][]shop.Listing{}, queued: map[shop.Ref]bool{},
+		hunts: map[builder.Category][]shop.Listing{}, huntRef: map[shop.Ref]bool{}, wake: make(chan struct{}, 1)}
+}
+
+// Fill searches the shops missing from the shown parts (at most limit
+// parts, within ctx), stores what it finds and returns it. The caller then
+// matches shown and found listings together.
+func (f *Filler) Fill(ctx context.Context, category builder.Category, shown []shop.Listing, limit int) []shop.Listing {
+	var out []shop.Listing
+	for _, t := range f.lookup(ctx, category, shown, limit, 3) {
+		out = append(out, t.found...)
+	}
+	return out
+}
+
+// Enqueue leaves the listings to the background worker.
+func (f *Filler) Enqueue(category builder.Category, listings []shop.Listing) {
+	if f == nil || len(listings) == 0 {
+		return
+	}
+	f.qmu.Lock()
+	for _, l := range listings {
+		if l.Ref.IsZero() || f.queued[l.Ref] || len(f.queued) >= maxQueued {
+			continue
+		}
+		f.queued[l.Ref] = true
+		f.queue[category] = append(f.queue[category], l)
+	}
+	f.lastAdd = f.o.Now()
+	f.qmu.Unlock()
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Hunt queues a build's parts like Enqueue, and lets the model search the
+// shops their titles found nothing in for them with its own queries.
+func (f *Filler) Hunt(category builder.Category, listings []shop.Listing) {
+	if f == nil || len(listings) == 0 {
+		return
+	}
+	f.qmu.Lock()
+	for _, l := range listings {
+		if l.Ref.IsZero() || f.huntRef[l.Ref] || len(f.huntRef) >= maxQueued {
+			continue
+		}
+		f.huntRef[l.Ref] = true
+		f.hunts[category] = append(f.hunts[category], l)
+	}
+	f.qmu.Unlock()
+	f.Enqueue(category, listings)
+}
+
+// Hold keeps the background worker from starting while a flow that must
+// answer within a deadline runs; call the returned func when it ends. Work
+// already started finishes its current part first.
+func (f *Filler) Hold() (release func()) {
+	if f == nil {
+		return func() {}
+	}
+	f.qmu.Lock()
+	f.holds++
+	f.qmu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			f.qmu.Lock()
+			f.holds--
+			f.lastAdd = f.o.Now()
+			f.qmu.Unlock()
+			select {
+			case f.wake <- struct{}{}:
+			default:
+			}
+		})
+	}
+}
+
+func (f *Filler) held() bool {
+	f.qmu.Lock()
+	defer f.qmu.Unlock()
+	return f.holds > 0
+}
+
+// Run works the queue until ctx ends: once nothing has been queued for the
+// quiet time and no flow holds it, each queued part is searched in the shops missing from it and
+// compared with what is found, one part at a time.
+func (f *Filler) Run(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-f.wake:
+		}
+		for {
+			f.qmu.Lock()
+			wait := f.o.Quiet - f.o.Now().Sub(f.lastAdd)
+			if f.holds > 0 {
+				wait = f.o.Quiet
+			}
+			f.qmu.Unlock()
+			if wait <= 0 {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+		}
+		f.qmu.Lock()
+		work, hunts := f.queue, f.hunts
+		f.queue, f.hunts = map[builder.Category][]shop.Listing{}, map[builder.Category][]shop.Listing{}
+		f.queued, f.huntRef = map[shop.Ref]bool{}, map[shop.Ref]bool{}
+		f.qmu.Unlock()
+		for category, listings := range work {
+			f.work(ctx, category, listings)
+		}
+		for category, listings := range hunts {
+			f.huntAll(ctx, category, listings)
+		}
+		f.retryComparisons(ctx)
+	}
+}
+
+func (f *Filler) work(ctx context.Context, category builder.Category, listings []shop.Listing) {
+	f.compare(ctx, category, f.lookup(ctx, category, listings, len(listings), 2))
+}
+
+// compare has the matcher compare each part with what its title search found.
+func (f *Filler) compare(ctx context.Context, category builder.Category, targets []*target) {
+	// A part at a time, so each comparison the model reads is small.
+	for _, t := range targets {
+		if ctx.Err() != nil {
+			return
+		}
+		if !f.waitUnheld(ctx) {
+			return
+		}
+		if len(t.found) > 0 && f.o.Match != nil {
+			f.decide(ctx, category, append([]shop.Listing{t.from}, t.found...), 0)
+		}
+	}
+}
+
+type target struct {
+	words []string
+	from  shop.Listing
+	have  map[string]bool
+	found []shop.Listing
+}
+
+// huntAll lets the model search, for each pick, the shops that still do not
+// sell it and whose title search found nothing, then has the matcher compare.
+func (f *Filler) huntAll(ctx context.Context, category builder.Category, listings []shop.Listing) {
+	// The picks' own title search first: it records, with these listings'
+	// words, the shops it found nothing in.
+	f.compare(ctx, category, f.lookup(ctx, category, listings, len(listings), 2))
+	if f.o.Chat == nil || ctx.Err() != nil {
+		return
+	}
+	refs := make([]shop.Ref, len(listings))
+	for i, l := range listings {
+		refs[i] = l.Ref
+	}
+	selling, err := f.o.Store.PartShops(ctx, refs)
+	if err != nil {
+		return
+	}
+	for _, l := range listings {
+		words := partkey.ModelWords(l.TitleEn, l.Title)
+		if len(words) == 0 {
+			continue
+		}
+		have := map[string]bool{l.Ref.Shop: true}
+		for _, code := range selling[l.Ref] {
+			have[code] = true
+		}
+		var found []shop.Listing
+		for _, code := range f.o.Shops.Codes() {
+			if have[code] || !f.huntDue(code, words) {
+				continue
+			}
+			if !f.waitUnheld(ctx) {
+				return
+			}
+			got := f.hunt(ctx, category, l, code)
+			log.Printf("partfill: model searched %s for a %s pick: %d found", code, category, len(got))
+			found = append(found, got...)
+		}
+		if len(found) > 0 {
+			f.store(ctx, category, found)
+			if f.o.Match != nil {
+				f.decide(ctx, category, append([]shop.Listing{l}, found...), 0)
+			}
+		}
+	}
+}
+
+// huntDue reports whether the model may search shop code for the words now:
+// the title search found nothing there, the model has not searched for them
+// in a day, and the hour's hunts are not used up. It counts the hunt.
+func (f *Filler) huntDue(code string, words []string) bool {
+	key := code + "|" + strings.Join(words, " ")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := f.o.Now()
+	if !f.missed[key] {
+		return false
+	}
+	if at, ok := f.hunted[key]; ok && now.Sub(at) < huntRetry {
+		return false
+	}
+	if now.Sub(f.hourAt) >= time.Hour {
+		f.hourAt, f.hours = now, 0
+	}
+	if f.hours >= f.o.HuntsPerHour {
+		return false
+	}
+	f.hours++
+	if len(f.hunted) >= maxAsked {
+		f.hunted = map[string]time.Time{}
+	}
+	f.hunted[key] = now
+	return true
+}
+
+// decide has the matcher compare the listings; when it cannot decide them
+// now, they are queued to be compared again in a few minutes.
+func (f *Filler) decide(ctx context.Context, category builder.Category, listings []shop.Listing, tries int) {
+	if f.o.Match == nil || f.o.Match.Decide(ctx, category, listings) || ctx.Err() != nil {
+		return
+	}
+	if tries+1 >= compareTries {
+		log.Printf("partfill: gave up comparing a %s after %d tries", category, tries+1)
+		return
+	}
+	f.qmu.Lock()
+	if len(f.retries) < maxRetries {
+		f.retries = append(f.retries, comparison{category, listings, tries + 1, f.o.Now().Add(compareRetry)})
+	}
+	f.qmu.Unlock()
+	time.AfterFunc(compareRetry, func() {
+		select {
+		case f.wake <- struct{}{}:
+		default:
+		}
+	})
+}
+
+// retryComparisons compares again what the matcher could not decide.
+func (f *Filler) retryComparisons(ctx context.Context) {
+	now := f.o.Now()
+	var due []comparison
+	f.qmu.Lock()
+	kept := f.retries[:0]
+	for _, c := range f.retries {
+		if c.due.After(now) {
+			kept = append(kept, c)
+		} else {
+			due = append(due, c)
+		}
+	}
+	f.retries = kept
+	f.qmu.Unlock()
+	for _, c := range due {
+		if !f.waitUnheld(ctx) {
+			return
+		}
+		f.decide(ctx, c.category, c.listings, c.tries)
+	}
+}
+
+// waitUnheld waits while an interview holds the filler; false when ctx ended.
+func (f *Filler) waitUnheld(ctx context.Context) bool {
+	for f.held() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(f.o.Quiet):
+		}
+	}
+	return ctx.Err() == nil
+}
+
+func (f *Filler) store(ctx context.Context, category builder.Category, listings []shop.Listing) {
+	store, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := f.o.Store.ObserveProducts(store, category, "", listings); err != nil {
+		log.Print("partfill: could not store found listings")
+	}
+}
+
+// lookup searches, for up to limit parts of the listings, each shop that
+// does not sell the part yet, by the part's title, and stores the listings
+// whose titles hold all of its model words.
+func (f *Filler) lookup(ctx context.Context, category builder.Category, listings []shop.Listing, limit, workers int) []*target {
+	if f == nil || f.o.Shops == nil || f.o.Store == nil || len(listings) == 0 {
+		return nil
+	}
+	codes := f.o.Shops.Codes()
+	if len(codes) < 2 {
+		return nil
+	}
+	refs := make([]shop.Ref, len(listings))
+	for i, l := range listings {
+		refs[i] = l.Ref
+	}
+	selling, err := f.o.Store.PartShops(ctx, refs)
+	if err != nil {
+		log.Print("partfill: could not look up parts' shops")
+	}
+	var targets []*target
+	byWords := map[string]*target{}
+	seen := map[shop.Ref]bool{}
+	for _, l := range listings {
+		seen[l.Ref] = true
+		words := partkey.ModelWords(l.TitleEn, l.Title)
+		if len(words) == 0 || (len(words) == 1 && len(words[0]) < 3) {
+			continue
+		}
+		key := strings.Join(words, " ")
+		t := byWords[key]
+		if t == nil {
+			t = &target{words: words, from: l, have: map[string]bool{}}
+			byWords[key] = t
+			targets = append(targets, t)
+		}
+		t.have[l.Ref.Shop] = true
+		for _, code := range selling[l.Ref] {
+			t.have[code] = true
+		}
+	}
+	type job struct {
+		t    *target
+		code string
+	}
+	var jobs []job
+	var used []*target
+	for _, t := range targets {
+		if len(used) >= limit {
+			break
+		}
+		var mine []job
+		for _, code := range codes {
+			if !t.have[code] && f.due(code, t.words) {
+				mine = append(mine, job{t, code})
+			}
+		}
+		if len(mine) > 0 {
+			jobs = append(jobs, mine...)
+			used = append(used, t)
+		}
+	}
+	if len(jobs) == 0 {
+		return nil
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers)
+	for _, j := range jobs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			title := j.t.from.Title
+			if utf8.RuneCountInString(title) > maxQueryRunes {
+				title = string([]rune(title)[:maxQueryRunes])
+			}
+			found, err := f.o.Shops.SearchShop(ctx, j.code, title)
+			if err != nil {
+				return
+			}
+			f.done(j.code, j.t.words)
+			kept := false
+			defer func() { f.miss(j.code, j.t.words, !kept) }()
+			for _, l := range found {
+				if l.Ref.Shop != j.code || !containsAll(partkey.ModelWords(l.TitleEn, l.Title), j.t.words) {
+					continue
+				}
+				kept = true
+				mu.Lock()
+				if !seen[l.Ref] {
+					seen[l.Ref] = true
+					j.t.found = append(j.t.found, l)
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	var all []shop.Listing
+	for _, t := range used {
+		all = append(all, t.found...)
+	}
+	if len(all) > 0 {
+		f.store(ctx, category, all)
+	}
+	return used
+}
+
+// containsAll reports whether every word of want is in words (both sorted).
+func containsAll(words, want []string) bool {
+	for _, w := range want {
+		if _, found := slices.BinarySearch(words, w); !found {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *Filler) due(code string, words []string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	at, asked := f.asked[code+"|"+strings.Join(words, " ")]
+	return !asked || f.o.Now().Sub(at) > retryAfter
+}
+
+// miss records whether the title search for the words found nothing in shop code.
+func (f *Filler) miss(code string, words []string, missed bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := code + "|" + strings.Join(words, " ")
+	if !missed {
+		delete(f.missed, key)
+		return
+	}
+	if len(f.missed) >= maxAsked {
+		f.missed = map[string]bool{}
+	}
+	f.missed[key] = true
+}
+
+func (f *Filler) done(code string, words []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.asked) >= maxAsked {
+		f.asked = map[string]time.Time{}
+	}
+	f.asked[code+"|"+strings.Join(words, " ")] = f.o.Now()
+}

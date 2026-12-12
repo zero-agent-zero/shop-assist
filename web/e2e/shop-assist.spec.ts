@@ -167,7 +167,7 @@ test('editing a saved build survives an expired session', async ({ context, page
   expect((await page.request.get('/api/builds/' + id)).status()).toBe(404)
 })
 
-// Digikala answers from cmd/fake-digikala, which serves the client's fixtures: every search returns
+// Digikala answers from cmd/fake-shops, which serves the client's fixtures: every search returns
 // the Ryzen 5 7600 (105,000,000 rials, in stock) and an unpriced, out-of-stock 7600X; product 999 fails.
 test('price a part from Digikala, update it and see the split total', async ({ page, baseURL }) => {
   const dk = en.builder.price
@@ -217,7 +217,7 @@ test('price a part from Digikala, update it and see the split total', async ({ p
 
   // Updating every Digikala price keeps the same amounts and shows no error.
   const updateAll = page.getByTestId('digikala-update-all')
-  const updated = page.waitForResponse(response => response.url().includes('/api/prices/digikala/quote'))
+  const updated = page.waitForResponse(response => response.url().includes('/api/prices/quote'))
   await updateAll.click()
   expect((await updated).status()).toBe(200)
   await expect(updateAll).toHaveText(dk.updateAll)
@@ -227,12 +227,12 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   await expect(total).toHaveText(toman(fixturePrice + 3_000_000))
 
   // A product Digikala fails on is reported as failed, not priced.
-  const failing = await page.request.post('/api/prices/digikala/quote', {
+  const failing = await page.request.post('/api/prices/quote', {
     headers: { Origin: new URL(baseURL!).origin },
-    data: { items: [{ productId: 999 }] },
+    data: { items: [{ ref: 'digikala:999' }] },
   })
   expect(failing.status()).toBe(200)
-  expect(await failing.json()).toMatchObject({ quotes: [], failed: [999] })
+  expect(await failing.json()).toMatchObject({ quotes: [], failed: ['digikala:999'] })
 
   // Switching to a typed price starts from the Digikala price.
   await rail.nth(2).click()
@@ -268,7 +268,7 @@ test('price a part from Digikala, update it and see the split total', async ({ p
     if (reload) await page.reload()
     await expect(line).toHaveCount(1)
     await expect(line).toContainText(toman(fixturePrice))
-    await expect(line).toContainText(dk.digikala)
+    await expect(line).toContainText('Digikala')
     await expect(line.locator('.field-hint')).toHaveText(fetchedAt)
     await expect(digikalaSubtotal).toContainText(toman(fixturePrice))
     await expect(manualSubtotal).toContainText(toman(3_000_000))
@@ -283,7 +283,118 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   await page.getByRole('button', { name: en.builder.custom.update }).click()
   await expect(page.getByLabel(en.specs.powerWatts)).toHaveValue('250')
   await expect(page.getByTestId('digikala-card')).toContainText(toman(fixturePrice))
-  await expect(page.getByRole('radio', { name: dk.digikala })).toBeChecked()
+  await expect(page.getByRole('radio', { name: dk.shop })).toBeChecked()
+})
+
+// cmd/fake-shops also serves a Technolife: the ASUS Dual RTX 4060 for 23,000,000 tomans, which Digikala
+// sells for 25,000,000, and an NZXT H7 Flow case only Technolife has. Technolife answers 500 to a
+// search containing "technolife-down".
+test.describe('several shops', () => {
+  const dk = en.builder.price
+  const toman = (amount: number) => en.common.toman.replace('{{amount}}', new Intl.NumberFormat('en-US').format(amount))
+  const rail = (page: Page) => page.locator('.rail-step')
+  const card = (page: Page) => page.getByTestId('digikala-card')
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('shop-assist:locale', 'en'))
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.goto('/builder?start=1')
+    await closeFinder(page, en)
+  })
+
+  async function openPicker(page: Page, slot: number, name: string) {
+    await rail(page).nth(slot).click()
+    await addCustom(page, name, en)
+    await page.getByTestId('price-source-digikala').click()
+    const picker = page.getByTestId('digikala-picker')
+    await expect(picker.getByRole('searchbox')).toHaveValue(name)
+    return picker
+  }
+
+  test('a part shows both shops\' offers and marks the cheaper one', async ({ page }) => {
+    const picker = await openPicker(page, 6, 'Dual GeForce RTX 4060')
+    const part = picker.getByTestId('digikala-result').filter({ hasText: 'Dual GeForce RTX 4060 OC' })
+    await expect(part).toHaveCount(1)
+    const offers = part.getByTestId('shop-offer')
+    await expect(offers).toHaveCount(2)
+    await expect(offers.nth(0)).toHaveAttribute('data-shop', 'technolife')
+    await expect(offers.nth(0)).toContainText(toman(23_000_000))
+    await expect(offers.nth(1)).toHaveAttribute('data-shop', 'digikala')
+    await expect(offers.nth(1)).toContainText(toman(25_000_000))
+    await expect(offers.nth(0).locator('[data-shop-mark="technolife"]')).toBeVisible()
+    await expect(offers.nth(1).locator('[data-shop-mark="digikala"]')).toBeVisible()
+    await expect(part.getByTestId('cheapest-offer')).toHaveCount(1)
+    await expect(offers.nth(0).getByTestId('cheapest-offer')).toBeVisible()
+
+    // A part only one shop sells has one offer.
+    await picker.getByRole('searchbox').fill('NZXT H7 Flow')
+    const caseOffers = picker.getByTestId('digikala-result').filter({ hasText: 'H7 Flow' }).getByTestId('shop-offer')
+    await expect(caseOffers).toHaveCount(1)
+    await expect(caseOffers).toHaveAttribute('data-shop', 'technolife')
+
+    await picker.getByRole('searchbox').fill('Dual GeForce RTX 4060')
+    await part.getByTestId('shop-offer').nth(0).getByRole('button', { name: dk.pick }).click()
+    await expect(picker).toHaveCount(0)
+    await expect(card(page)).toContainText(toman(23_000_000))
+    await expect(page.getByTestId('shop-tag')).toContainText('Technolife')
+  })
+
+  test('Digikala results still show when Technolife is down', async ({ page }) => {
+    const picker = await openPicker(page, 2, 'AMD Ryzen 5 7600 technolife-down')
+    await expect(picker.getByTestId('digikala-result')).toHaveCount(2)
+    await expect(picker.locator('[data-shop="technolife"]')).toHaveCount(0)
+    await expect(picker.getByText(dk.failedShops.replace('{{shops}}', 'Technolife'))).toBeVisible()
+    await picker.getByTestId('digikala-result').first().getByRole('button', { name: dk.pick }).click()
+    await expect(card(page)).toContainText(toman(10_500_000))
+  })
+
+  test('the total splits by shop, and a refresh offers the cheaper shop', async ({ page }) => {
+    const picker = await openPicker(page, 2, 'AMD Ryzen 5 7600')
+    await picker.getByTestId('digikala-result').first().getByRole('button', { name: dk.pick }).click()
+    await expect(card(page)).toContainText(toman(10_500_000))
+
+    // Technolife's offer is stored once picked; then the card moves to Digikala's, which costs 25,000,000.
+    const gpu = await openPicker(page, 6, 'Dual GeForce RTX 4060')
+    const gpuPart = gpu.getByTestId('digikala-result').filter({ hasText: 'Dual GeForce RTX 4060 OC' })
+    await gpuPart.locator('[data-shop="technolife"]').getByRole('button', { name: dk.pick }).click()
+    await expect(card(page)).toContainText(toman(23_000_000))
+    // The builder shows the part's other shop and how its price differs.
+    const other = page.getByTestId('other-offer')
+    await expect(other).toHaveCount(1)
+    await expect(other).toHaveAttribute('data-shop', 'digikala')
+    await expect(other).toContainText(toman(25_000_000))
+    await expect(other).toContainText(toman(2_000_000))
+    await page.getByRole('button', { name: dk.changeProduct }).click()
+    await gpuPart.locator('[data-shop="digikala"]').getByRole('button', { name: dk.pick }).click()
+    await expect(card(page)).toContainText(toman(25_000_000))
+    await expect(page.getByTestId('cheaper-hint')).toHaveCount(0)
+
+    await page.getByTestId('digikala-update').click()
+    const hint = page.getByTestId('cheaper-hint')
+    await expect(hint).toContainText(dk.cheaperAt.replace('{{shop}}', 'Technolife').replace('{{price}}', toman(23_000_000)))
+    await page.getByTestId('cheaper-switch').click()
+    await expect(card(page)).toContainText(toman(23_000_000))
+    await expect(page.getByTestId('shop-tag')).toContainText('Technolife')
+    await expect(hint).toHaveCount(0)
+
+    await page.locator('.rail-step.is-review').click()
+    // Review lists the shop that is not in use, beside the one that is.
+    await expect(page.locator('.review-dk').getByTestId('other-offer')).toHaveAttribute('data-shop', 'digikala')
+    await expect(page.getByTestId('subtotal-digikala')).toContainText(toman(10_500_000))
+    await expect(page.getByTestId('subtotal-technolife')).toContainText(toman(23_000_000))
+    await expect(page.locator('.review-dk [data-shop-mark="technolife"]')).toBeVisible()
+    await expect(page.locator('.builder-side .summary-total .money')).toHaveText(toman(33_500_000))
+
+    // The part list shows every shop's price and marks the cheapest.
+    await page.reload()
+    await rail(page).nth(6).click()
+    const shops = page.getByTestId('part-shops').first()
+    await expect(shops.getByTestId('part-shop')).toHaveCount(2)
+    await expect(shops.getByTestId('part-shop').nth(0)).toHaveAttribute('data-shop', 'technolife')
+    await expect(shops).toContainText(toman(25_000_000))
+    await expect(shops.getByTestId('part-cheapest')).toHaveCount(1)
+    await expect(shops.getByTestId('part-shop').nth(0).getByTestId('part-cheapest')).toBeVisible()
+  })
 })
 
 // The CPU table supplies AM5, and the fake relay supplies the missing 88 W peak power.
@@ -359,7 +470,7 @@ test.describe('AI spec reading', () => {
     await expect(specs).toContainText('95')
 
     const parts = await (await page.request.get('/api/catalog')).json()
-    expect(parts.some((part: { id: string }) => part.id === 'dk-12345678')).toBeTruthy()
+    expect(parts.some((part: { ref?: string }) => part.ref === 'digikala:12345678')).toBeTruthy()
     expect(parts.some((part: { id: string }) => part.id === 'amd-ryzen-5-7600')).toBeFalsy()
     expect((await page.request.get('/api/presets')).status()).toBe(404)
 

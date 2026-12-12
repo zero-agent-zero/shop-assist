@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 func TestGPUChipFromDigikalaTitles(t *testing.T) {
@@ -68,8 +68,8 @@ func (s *chipMemStore) SaveChipPower(_ context.Context, chip string, watts int, 
 	return nil
 }
 
-func gpuTable(title string) pricing.ProductSpecs {
-	return pricing.ProductSpecs{Title: title, Rows: []pricing.SpecRow{{Title: "حافظه", Value: "8 گیگابایت"}}}
+func gpuTable(title string) shop.ProductSpecs {
+	return shop.ProductSpecs{Title: title, Rows: []shop.SpecRow{{Title: "حافظه", Value: "8 گیگابایت"}}}
 }
 
 func TestGraphicsPowerComesFromWebThenChipNeverTheTable(t *testing.T) {
@@ -85,7 +85,7 @@ func TestGraphicsPowerComesFromWebThenChipNeverTheTable(t *testing.T) {
 	ctx := context.Background()
 	var loads counter
 
-	got, err := reader.ReadWithWeb(ctx, 1, builder.Graphics, loads.load(gpuTable("ASUS Dual RTX 3050 V2 OC 8GB"), nil), allow)
+	got, err := reader.ReadWithWeb(ctx, dk(1), builder.Graphics, loads.load(gpuTable("ASUS Dual RTX 3050 V2 OC 8GB"), nil), allow)
 	if err != nil || got.Specs.PowerWatts != 130 || got.FieldSources["powerWatts"] != "web" {
 		t.Fatalf("first card: %+v %v", got, err)
 	}
@@ -93,12 +93,12 @@ func TestGraphicsPowerComesFromWebThenChipNeverTheTable(t *testing.T) {
 		t.Fatalf("chip not saved: %v", store.chips)
 	}
 	// Another listing of the same chip needs no lookup and no model call.
-	got, err = reader.Read(ctx, 2, builder.Graphics, loads.load(gpuTable("MSI GeForce RTX 3050 VENTUS 2X 8G OC"), nil), allow)
+	got, err = reader.Read(ctx, dk(2), builder.Graphics, loads.load(gpuTable("MSI GeForce RTX 3050 VENTUS 2X 8G OC"), nil), allow)
 	if err != nil || got.Specs.PowerWatts != 130 || lookups.Load() != 1 || chat.calls.Load() != 0 {
 		t.Fatalf("second card: %+v %v; %d lookups, %d model calls", got, err, lookups.Load(), chat.calls.Load())
 	}
 	// A different version of the chip is not mixed up with it.
-	got, _ = reader.Preview(ctx, 3, builder.Graphics, loads.load(gpuTable("Gigabyte RTX 3050 WINDFORCE OC 6G"), nil))
+	got, _ = reader.Preview(ctx, dk(3), builder.Graphics, loads.load(gpuTable("Gigabyte RTX 3050 WINDFORCE OC 6G"), nil))
 	if got.Specs.PowerWatts != 0 || chat.calls.Load() != 0 {
 		t.Fatalf("6GB card took the 8GB figure: %+v", got.Specs)
 	}
@@ -111,7 +111,7 @@ func TestCardMakerFigureIsNotSavedForTheChip(t *testing.T) {
 			return builder.Specs{PowerWatts: 150}, "https://www.asus.com/rtx3050-oc/techspec/", nil
 		})})
 	var loads counter
-	got, err := reader.ReadWithWeb(context.Background(), 1, builder.Graphics, loads.load(gpuTable("ASUS TUF RTX 3050 OC 8GB"), nil), func() bool { return true })
+	got, err := reader.ReadWithWeb(context.Background(), dk(1), builder.Graphics, loads.load(gpuTable("ASUS TUF RTX 3050 OC 8GB"), nil), func() bool { return true })
 	if err != nil || got.Specs.PowerWatts != 150 || len(store.chips) != 0 {
 		t.Fatalf("%+v %v chips %v", got, err, store.chips)
 	}
@@ -126,7 +126,7 @@ func TestLookupThatFoundNothingIsNotRepeated(t *testing.T) {
 		})})
 	var loads counter
 	for range 3 {
-		reader.ReadWithWeb(context.Background(), 1, builder.Graphics, loads.load(gpuTable("Unbranded RX 580 8GB"), nil), func() bool { return true })
+		reader.ReadWithWeb(context.Background(), dk(1), builder.Graphics, loads.load(gpuTable("Unbranded RX 580 8GB"), nil), func() bool { return true })
 	}
 	if lookups.Load() != 1 {
 		t.Fatalf("%d lookups", lookups.Load())
@@ -144,7 +144,7 @@ func TestPreviewQueuesLookupForMissingFields(t *testing.T) {
 	defer stop()
 	go reader.RunWebQueue(worker, func() bool { return true })
 	var loads counter
-	got, err := reader.Preview(context.Background(), 7, builder.Graphics, loads.load(gpuTable("ASUS Dual RTX 3050 8GB"), nil))
+	got, err := reader.Preview(context.Background(), dk(7), builder.Graphics, loads.load(gpuTable("ASUS Dual RTX 3050 8GB"), nil))
 	if err != nil || got.Specs.PowerWatts != 0 {
 		t.Fatalf("preview waited for the web: %+v %v", got, err)
 	}
@@ -161,9 +161,9 @@ func TestPreviewQueuesLookupForMissingFields(t *testing.T) {
 	}
 }
 
-type tableFunc func(context.Context, int64) (pricing.ProductSpecs, error)
+type tableFunc func(context.Context, shop.Ref) (shop.ProductSpecs, error)
 
-func (f tableFunc) Specs(ctx context.Context, id int64) (pricing.ProductSpecs, error) {
+func (f tableFunc) Specs(ctx context.Context, id shop.Ref) (shop.ProductSpecs, error) {
 	return f(ctx, id)
 }
 
@@ -174,16 +174,16 @@ func TestWebMissFallsBackToDigikalaTableOnce(t *testing.T) {
 	chat := &fakeChat{reply: `{"matchesCategory":true,"wattage":500}`}
 	var lookups atomic.Int32
 	reader := NewReader(Options{Store: store, Chat: chat, Now: func() time.Time { return testNow },
-		Tables: tableFunc(func(context.Context, int64) (pricing.ProductSpecs, error) {
-			return pricing.ProductSpecs{Title: "Data Plus PSU 500", Rows: []pricing.SpecRow{{Title: "توان", Value: "پانصد"}}}, nil
+		Tables: tableFunc(func(context.Context, shop.Ref) (shop.ProductSpecs, error) {
+			return shop.ProductSpecs{Title: "Data Plus PSU 500", Rows: []shop.SpecRow{{Title: "توان", Value: "پانصد"}}}, nil
 		}),
 		Web: fakeWeb(func(context.Context, builder.Category, string, []string) (builder.Specs, string, error) {
 			lookups.Add(1)
 			return builder.Specs{}, "", nil
 		})})
 	allow := func() bool { return true }
-	reader.processWeb(context.Background(), webJob{9, builder.Power, "Data Plus PSU 500", Result{MatchesCategory: true}}, allow)
-	row, ok := store.row(9, builder.Power)
+	reader.processWeb(context.Background(), webJob{dk(9), builder.Power, "Data Plus PSU 500", Result{MatchesCategory: true}}, allow)
+	row, ok := store.row(dk(9), builder.Power)
 	if !ok || row.Specs.Wattage != 500 || row.FieldSources["wattage"] != "table" || row.WebMissAt == nil || row.TableReadAt == nil {
 		t.Fatalf("stored %+v", row)
 	}
@@ -193,9 +193,9 @@ func TestWebMissFallsBackToDigikalaTableOnce(t *testing.T) {
 			lookups.Add(1)
 			return builder.Specs{}, "", nil
 		})})
-	got, err := again.ReadWithWeb(context.Background(), 9, builder.Power, func(context.Context) (pricing.ProductSpecs, error) {
+	got, err := again.ReadWithWeb(context.Background(), dk(9), builder.Power, func(context.Context) (shop.ProductSpecs, error) {
 		t.Fatal("table loaded again")
-		return pricing.ProductSpecs{}, nil
+		return shop.ProductSpecs{}, nil
 	}, allow)
 	if err != nil || got.Specs.Wattage != 500 || lookups.Load() != 1 || chat.calls.Load() != 1 {
 		t.Fatalf("%+v %v; %d lookups, %d model calls", got, err, lookups.Load(), chat.calls.Load())
@@ -248,15 +248,15 @@ func TestWebMissIsStoredForPartWithNoSpecs(t *testing.T) {
 	store := newMemStore()
 	var lookups atomic.Int32
 	reader := NewReader(Options{Store: store, Chat: &fakeChat{err: errors.New("relay stalled")}, Now: func() time.Time { return testNow },
-		Tables: tableFunc(func(context.Context, int64) (pricing.ProductSpecs, error) {
-			return pricing.ProductSpecs{Title: "Cooler A200"}, nil
+		Tables: tableFunc(func(context.Context, shop.Ref) (shop.ProductSpecs, error) {
+			return shop.ProductSpecs{Title: "Cooler A200"}, nil
 		}),
 		Web: fakeWeb(func(context.Context, builder.Category, string, []string) (builder.Specs, string, error) {
 			lookups.Add(1)
 			return builder.Specs{}, "", nil
 		})})
-	reader.processWeb(context.Background(), webJob{5, builder.Cooler, "Cooler A200", Result{MatchesCategory: true}}, func() bool { return true })
-	row, ok := store.row(5, builder.Cooler)
+	reader.processWeb(context.Background(), webJob{dk(5), builder.Cooler, "Cooler A200", Result{MatchesCategory: true}}, func() bool { return true })
+	row, ok := store.row(dk(5), builder.Cooler)
 	if !ok || row.WebMissAt == nil || row.TableReadAt != nil {
 		t.Fatalf("stored %+v (ok=%v)", row, ok)
 	}

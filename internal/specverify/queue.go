@@ -8,6 +8,7 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/catalog"
+	"shop-assist/internal/shop"
 )
 
 const (
@@ -21,7 +22,7 @@ type LearnStore interface {
 }
 
 type seenKey struct {
-	product  int64
+	ref      shop.Ref
 	category builder.Category
 }
 
@@ -49,7 +50,7 @@ func NewQueue(v *Verifier, store LearnStore, allow func() bool, now func() time.
 // Learn queues a candidate. It never blocks: a candidate is dropped when the
 // queue is full or the same product and category was queued in the last 24 h.
 func (q *Queue) Learn(c Candidate) {
-	key := seenKey{c.ProductID, c.Category}
+	key := seenKey{c.Ref, c.Category}
 	now := q.now()
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -83,15 +84,14 @@ func (q *Queue) Run(ctx context.Context) {
 func (q *Queue) process(ctx context.Context, c Candidate) {
 	part, ok, err := q.v.Verify(ctx, c, q.allow)
 	if err != nil {
-		log.Printf("specverify: product %d: verify failed", c.ProductID)
+		log.Printf("specverify: %s: verify failed", c.Ref)
 		return
 	}
 	if !ok {
 		return
 	}
 	at := q.now()
-	part.LearnedAt = &at
 	if _, err := q.store.LearnPart(ctx, part, at); err != nil {
-		log.Printf("specverify: product %d: store failed", c.ProductID)
+		log.Printf("specverify: %s: store failed", c.Ref)
 	}
 }

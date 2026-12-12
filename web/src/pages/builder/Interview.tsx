@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
-import { SpecSourceLink } from '../../components/Checks'
+import { ShopMark } from '../../components/Shop'
+import { useLaterOffers } from '../../components/OtherOffers'
+import { BrandChips, type Brand } from './BrandChips'
+import { SpecSourceLink, StatusIcon } from '../../components/Checks'
 import { useI18n } from '../../i18n'
 import {
-  api, errorCode, type Alternative, type Answers, type BrandGroup, type InterviewChoices, type Part, type Selection, type StorageLayout,
-  type SuggestResult, type Tier, type Use,
+  api, ApiError, errorCode, type Alternative, type Answers, type BrandGroup, type InterviewChoices, type Part, type Selection, type StorageLayout,
+  type SuggestResult, type Tier, type Use, type Offer,
 } from '../../lib/api'
 import { slotsOf, withAlternative } from '../../lib/draft'
 
-type StepId = 'use' | 'detail' | 'budget' | 'tier' | 'brands' | 'memory' | 'storage' | 'priorities'
+type StepId = 'use' | 'detail' | 'budget' | 'tier' | 'brands' | 'memory' | 'storage' | 'makers' | 'priorities'
 type Detail = '1080p' | '1440p' | '4k' | 'photo' | 'video' | 'render' | 'ai'
 
 const uses: Use[] = ['gaming', 'work', 'office', 'mixed']
@@ -35,13 +38,19 @@ const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'er
 }
 const tipIds = ['upgrade_psu', 'left_over'] as const
 const brandNames: Record<string, string> = { intel: 'Intel', amd: 'AMD', nvidia: 'Nvidia' }
+/** The answer that holds each group's chosen brand. */
+const brandFields = {
+  motherboard: 'boardBrand', memory: 'memoryBrand', ssd: 'ssdBrand', hdd: 'hddBrand',
+  graphics: 'gpuMaker', power: 'powerBrand', case: 'caseBrand', cooler: 'coolerBrand',
+} as const
 
 /** Sizes cleared when the use changes, so its own recommendation applies. */
 const unsized = { memoryGB: 0, memorySticks: 0, ssdGB: 0, hddGB: 0 }
 
 const blankAnswers = (): Answers => ({
   use: '', detail: '', budgetTomans: 0, tier: 'balanced', cpuBrand: '', gpuBrand: '', priorities: [], note: '',
-  boardBrand: '', memoryBrand: '', ssdBrand: '', hddBrand: '', storage: 'ssd', ssdGB: 0, hddGB: 0, memoryGB: 0, memorySticks: 0,
+  boardBrand: '', memoryBrand: '', ssdBrand: '', hddBrand: '', gpuMaker: '', powerBrand: '', caseBrand: '', coolerBrand: '', storage: 'ssd', ssdGB: 0, hddGB: 0, memoryGB: 0, memorySticks: 0,
+  excludedBrands: {},
 })
 
 /** Sticks the steps offer for a memory size: 1, 2 or 4 of at least 4 GB each. */
@@ -51,11 +60,12 @@ const recommendedSticks = (gb: number) => gb < 16 ? 1 : 2
 
 type Capacity = { gb: number; fromTomans: number }
 
-/** The drive capacities Digikala offers for a group, of the chosen brand when there is one, smallest first. */
-function capacitiesOf(choices: InterviewChoices | undefined, group: 'ssd' | 'hdd', brand: string): Capacity[] {
+/** The drive capacities shops offer for a group, of the chosen brand or without the excluded ones, smallest first. */
+function capacitiesOf(choices: InterviewChoices | undefined, group: 'ssd' | 'hdd', brand: string, excluded: string[] = []): Capacity[] {
   const lowest = new Map<number, number>()
   for (const offer of choices?.groups[group]?.offers ?? []) {
     if (brand && offer.brand !== brand) continue
+    if (offer.brand && excluded.includes(offer.brand)) continue
     const known = lowest.get(offer.capacityGB)
     if (known === undefined || offer.fromTomans < known) lowest.set(offer.capacityGB, offer.fromTomans)
   }
@@ -71,13 +81,13 @@ function nearest(capacities: Capacity[], want: number) {
   return best
 }
 
-/** Fills the sizes the visitor has not chosen yet with the use's recommendation, snapped to what Digikala offers. */
+/** Fills the sizes the visitor has not chosen yet with the use's recommendation, snapped to what shop offers. */
 function withRecommended(answers: Answers, choices: InterviewChoices): Answers {
   const rec = choices.recommended
   const next = { ...answers }
   if (!next.memoryGB) { next.memoryGB = rec.memoryGB; next.memorySticks = rec.memorySticks }
-  if (!next.ssdGB) next.ssdGB = nearest(capacitiesOf(choices, 'ssd', next.ssdBrand), next.storage === 'ssd_hdd' ? rec.splitSsdGB : rec.ssdGB)
-  if (!next.hddGB) next.hddGB = nearest(capacitiesOf(choices, 'hdd', next.hddBrand), rec.hddGB)
+  if (!next.ssdGB) next.ssdGB = nearest(capacitiesOf(choices, 'ssd', next.ssdBrand, next.excludedBrands.ssd), next.storage === 'ssd_hdd' ? rec.splitSsdGB : rec.ssdGB)
+  if (!next.hddGB) next.hddGB = nearest(capacitiesOf(choices, 'hdd', next.hddBrand, next.excludedBrands.hdd), rec.hddGB)
   return next
 }
 
@@ -88,7 +98,7 @@ function stepsFor(answers: Answers): StepId[] {
   return [
     'use',
     ...(use && details[use].length ? ['detail' as const] : []),
-    'budget', 'tier', 'brands', 'memory', 'storage', 'priorities',
+    'budget', 'tier', 'brands', 'memory', 'storage', 'makers', 'priorities',
   ]
 }
 
@@ -102,7 +112,7 @@ function parseMillions(text: string): number {
 }
 
 function priceOf(selection: Selection) {
-  return selection.priceSource === 'digikala' && selection.digikala ? selection.digikala.priceTomans : selection.priceTomans
+  return selection.offer ? selection.offer.priceTomans : selection.priceTomans
 }
 
 /** "Help me choose": guided tap steps, then a suggested build. */
@@ -111,15 +121,20 @@ export function Interview({ catalog, onUse, onCancel }: {
   onUse: (result: SuggestResult) => Promise<void>
   onCancel: () => void
 }) {
-  const { t, locale, formatToman, formatNumber } = useI18n()
+  const { t, locale, formatToman, formatNumber, shopName } = useI18n()
   const [answers, setAnswers] = useState<Answers>(blankAnswers)
   const [at, setAt] = useState(0)
   const [budgetText, setBudgetText] = useState('')
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState(-1)
   const [error, setError] = useState('')
+  const [shortAt, setShortAt] = useState(0) // the least these choices cost, when the budget is short
   const [result, setResult] = useState<SuggestResult>()
   const [asked, setAsked] = useState<Answers>()
+  // A pick's other shops may be found in the background after the answer.
+  const laterOffers = useLaterOffers(
+    result?.selections.flatMap(selection => selection.offer ? [`${selection.offer.shop}:${selection.offer.listingId}`] : []) ?? [],
+    result?.otherOffers)
   const [using, setUsing] = useState(false)
   const [checking, setChecking] = useState(false)
   const [choices, setChoices] = useState<InterviewChoices>()
@@ -146,10 +161,10 @@ export function Interview({ catalog, onUse, onCancel }: {
       : current === 'budget' ? answers.budgetTomans > 0
         : true
   const split = answers.storage === 'ssd_hdd'
-  const wantsChoices = current === 'brands' || current === 'memory' || current === 'storage'
+  const wantsChoices = current === 'brands' || current === 'memory' || current === 'storage' || current === 'makers'
   const key = `${answers.use}/${steps.includes('detail') ? answers.detail : ''}`
 
-  // Brands and drive sizes come from live Digikala searches, loaded once per use and detail when a step needs them.
+  // Brands and drive sizes come from live shop searches, loaded once per use and detail when a step needs them.
   useEffect(() => {
     if (!wantsChoices || !answers.use || choicesKey.current === key) return
     choicesKey.current = key
@@ -176,6 +191,7 @@ export function Interview({ catalog, onUse, onCancel }: {
 
   function update(change: Partial<Answers>) {
     setError('')
+    setShortAt(0)
     setAnswers(previous => ({ ...previous, ...change }))
   }
 
@@ -200,18 +216,22 @@ export function Interview({ catalog, onUse, onCancel }: {
   function chooseStorage(storage: StorageLayout) {
     if (storage === answers.storage) return
     const rec = choices?.recommended
-    const ssdGB = rec ? nearest(capacitiesOf(choices, 'ssd', answers.ssdBrand), storage === 'ssd_hdd' ? rec.splitSsdGB : rec.ssdGB) : 0
+    const ssdGB = rec ? nearest(capacitiesOf(choices, 'ssd', answers.ssdBrand, answers.excludedBrands.ssd), storage === 'ssd_hdd' ? rec.splitSsdGB : rec.ssdGB) : 0
     update({ storage, ssdGB })
   }
 
-  /** A drive brand keeps the chosen capacity when that brand offers it, else moves to the recommended one it offers. */
-  function chooseDriveBrand(group: 'ssd' | 'hdd', brand: string) {
-    const capacities = capacitiesOf(choices, group, brand)
-    const current = group === 'ssd' ? answers.ssdGB : answers.hddGB
-    const rec = choices?.recommended
-    const want = group === 'hdd' ? rec?.hddGB ?? current : (split ? rec?.splitSsdGB : rec?.ssdGB) ?? current
-    const gb = capacities.some(capacity => capacity.gb === current) ? current : nearest(capacities, want)
-    update(group === 'ssd' ? { ssdBrand: brand, ssdGB: gb } : { hddBrand: brand, hddGB: gb })
+  /** Sets a group's chosen or excluded brands. A drive keeps its capacity when still offered, else moves to the nearest the recommended one. */
+  function chooseBrands(group: BrandGroup, brand: string, excluded: string[]) {
+    const change: Partial<Answers> = { [brandFields[group]]: brand, excludedBrands: { ...answers.excludedBrands, [group]: excluded } }
+    if (group === 'ssd' || group === 'hdd') {
+      const capacities = capacitiesOf(choices, group, brand, excluded)
+      const current = group === 'ssd' ? answers.ssdGB : answers.hddGB
+      const rec = choices?.recommended
+      const want = group === 'hdd' ? rec?.hddGB ?? current : (split ? rec?.splitSsdGB : rec?.ssdGB) ?? current
+      const gb = capacities.some(capacity => capacity.gb === current) ? current : nearest(capacities, want)
+      change[group === 'ssd' ? 'ssdGB' : 'hddGB'] = gb
+    }
+    update(change)
   }
 
   function typeBudget(text: string) {
@@ -232,16 +252,20 @@ export function Interview({ catalog, onUse, onCancel }: {
       cpuBrand: answers.use !== 'office' ? answers.cpuBrand : '',
       gpuBrand: answers.use !== 'office' && graphics ? answers.gpuBrand : '',
       hddBrand: split ? answers.hddBrand : '',
+      gpuMaker: graphics ? answers.gpuMaker : '',
       hddGB: split ? answers.hddGB : 0,
       priorities: priorityIds.filter(id => answers.priorities.includes(id)),
       note: answers.note.trim(),
+      excludedBrands: Object.fromEntries(Object.entries(answers.excludedBrands).filter(([group, ids]) =>
+        ids.length > 0 && (split || group !== 'hdd') && (graphics || group !== 'graphics'))),
     }
   }
 
-  async function build() {
+  async function build(acceptOver = false) {
     if (busy || !ready || answers.budgetTomans <= 0) return
-    const body = sent()
+    const body = { ...sent(), ...(acceptOver ? { acceptOver } : {}) }
     setError('')
+    setShortAt(0)
     setBusy(true)
     setStep(0)
     controller.current?.abort()
@@ -254,6 +278,10 @@ export function Interview({ catalog, onUse, onCancel }: {
       setResult(value)
     } catch (failure) {
       if (next.signal.aborted) return
+      if (failure instanceof ApiError && failure.code === 'budget_short' && failure.minimumTomans) {
+        setShortAt(failure.minimumTomans)
+        return
+      }
       setError(t(errorKeys[errorCode(failure)] ?? 'interview.unavailable'))
     } finally {
       if (!next.signal.aborted) { setStep(-1); setBusy(false) }
@@ -319,16 +347,42 @@ export function Interview({ catalog, onUse, onCancel }: {
   function nameOf(selection: Selection) {
     const part = catalog.find(item => item.id === selection.catalogId)
     if (part) return `${part.manufacturer} ${part.model}`
-    return selection.customName || selection.digikala?.title || '—'
+    return selection.customName || selection.offer?.title || '—'
+  }
+
+  /** What other shops ask for the same part, each row a link to that shop. */
+  function otherShopPrices(offer: Offer, others: Offer[], count: number) {
+    return <div className="interview-offers" data-testid="interview-offers">
+      <span className="field-hint">{t('interview.otherShops')}</span>
+      <ul>
+        {others.map(other => {
+          // A shop that lists the part with no price now is shown as out of stock.
+          const priced = other.priceTomans !== null && other.inStock
+          const more = !priced || offer.priceTomans === null ? 0 : (other.priceTomans! - offer.priceTomans) * count
+          return <li key={`${other.shop}:${other.listingId}`}>
+            <a className="interview-offer" href={other.url} target="_blank" rel="noopener noreferrer" data-shop={other.shop}>
+              <span className="interview-offer-shop"><ShopMark code={other.shop} />{shopName(other.shop)}<Icon name="external" size="sm" /></span>
+              <span className="interview-offer-price">
+                {priced
+                  ? <><bdi>{formatToman(other.priceTomans! * count)}</bdi>
+                    <small className="muted">{more > 0 ? <bdi>{t('interview.priceMore', { amount: formatToman(more) })}</bdi> : t('interview.samePrice')}</small></>
+                  : <span className="pill warn" data-testid="interview-offer-out">{t('builder.price.outOfStock')}</span>}
+              </span>
+              <span className="visually-hidden"> {t('common.opensNewTab')}</span>
+            </a>
+          </li>
+        })}
+      </ul>
+    </div>
   }
 
   function delta(amount: number) {
     return <bdi>{t('interview.delta', { amount: `${amount < 0 ? '−' : '+'}${formatToman(Math.abs(amount))}` })}</bdi>
   }
 
-  function chip(label: string, pressed: boolean, onClick: () => void) {
+  function chip(label: string, pressed: boolean, onClick: () => void, disabled = false) {
     return <button key={label} type="button" className="button secondary step-option" data-testid="step-option"
-      aria-pressed={pressed} disabled={busy} onClick={onClick}>{label}</button>
+      aria-pressed={pressed} disabled={busy || disabled} onClick={onClick}>{label}</button>
   }
 
   function size(gb: number) {
@@ -343,22 +397,40 @@ export function Interview({ catalog, onUse, onCancel }: {
     return choices?.groups[group]?.brands.find(brand => brand.id === id)?.name ?? brandNames[id] ?? ''
   }
 
-  /** Brand chips for a part, from the brands live Digikala results name, with "no preference" first. */
-  function brandGroup(group: BrandGroup, label: string, value: string, choose: (id: string) => void) {
-    const brands = [...(choices?.groups[group]?.brands ?? [])]
-    if (value && !brands.some(brand => brand.id === value)) brands.push({ id: value, name: brandName(group, value) || value })
-    return <div className="step-group" data-testid={`step-group-${group}-brand`}>
+  /** "All except A, B", or "" when the group excludes nothing. */
+  function exceptText(group: BrandGroup, excluded: string[] = []) {
+    if (!excluded.length) return ''
+    return t('interview.steps.exceptList', { brands: excluded.map(id => brandName(group, id) || id).join(t('interview.steps.listSeparator')) })
+  }
+
+  /** Brand chips for a part, from the brands live shop results name. */
+  function brandGroup(group: BrandGroup, label: string) {
+    const value = answers[brandFields[group]]
+    const excluded = answers.excludedBrands[group] ?? []
+    const brands: Brand[] = [...(choices?.groups[group]?.brands ?? [])]
+    for (const id of [value, ...excluded]) {
+      if (id && !brands.some(brand => brand.id === id)) brands.push({ id, name: brandName(group, id) || id })
+    }
+    return <div key={group} className="step-group" data-testid={`step-group-${group}-brand`}>
       <span className="field-hint">{label}</span>
-      <div className="step-options">
-        {chip(t('interview.steps.noPreference'), value === '', () => choose(''))}
-        {brands.map(brand => chip(brand.name, value === brand.id, () => choose(brand.id)))}
-      </div>
+      <BrandChips brands={brands} value={value} excluded={excluded} disabled={busy} chip={chip}
+        onChange={(brand, out) => chooseBrands(group, brand, out)} />
     </div>
   }
 
-  /** Capacity chips for a drive, from what Digikala sells now in the chosen brand, with the lowest price. */
+  /** A part's makers, folded to one line that names the choice, so four long lists fit one step. */
+  function makerGroup(group: BrandGroup, label: string) {
+    const value = answers[brandFields[group]]
+    const picked = value ? brandName(group, value) || value : exceptText(group, answers.excludedBrands[group])
+    return <details key={group} className="step-drive step-maker" data-testid={`step-maker-${group}`}>
+      <summary><span>{label}</span> <span className="muted"><bdi>{picked || t('interview.steps.noPreference')}</bdi></span></summary>
+      {brandGroup(group, t('interview.steps.brand'))}
+    </details>
+  }
+
+  /** Capacity chips for a drive, from what shop sells now in the chosen brand, with the lowest price. */
   function capacityGroup(group: 'ssd' | 'hdd', brand: string, value: number, recommended: number | undefined, choose: (gb: number) => void) {
-    const capacities = capacitiesOf(choices, group, brand)
+    const capacities = capacitiesOf(choices, group, brand, answers.excludedBrands[group])
     return <div className="step-group" data-testid={`step-group-${group}-size`}>
       <span className="field-hint">{t('interview.steps.capacity')}</span>
       {capacities.length > 0
@@ -384,9 +456,12 @@ export function Interview({ catalog, onUse, onCancel }: {
           {t('interview.tier', { tier: t(`interview.tiers.${asked.tier}`) })}
           {[asked.cpuBrand, asked.gpuBrand].filter(brand => brand && brandNames[brand])
             .map(brand => <span key={brand}> · <bdi>{brandNames[brand]}</bdi></span>)}
-          {([['motherboard', asked.boardBrand], ['memory', asked.memoryBrand], ['ssd', asked.ssdBrand], ['hdd', asked.hddBrand]] as const)
+          {([['motherboard', asked.boardBrand], ['memory', asked.memoryBrand], ['ssd', asked.ssdBrand], ['hdd', asked.hddBrand],
+            ['graphics', asked.gpuMaker], ['power', asked.powerBrand], ['case', asked.caseBrand], ['cooler', asked.coolerBrand]] as const)
             .filter(([group, brand]) => brand && brandName(group, brand))
             .map(([group, brand]) => <span key={group}> · <bdi>{brandName(group, brand)}</bdi></span>)}
+          {(Object.keys(brandFields) as BrandGroup[]).filter(group => asked.excludedBrands[group]?.length)
+            .map(group => <span key={`except-${group}`}> · <bdi>{exceptText(group, asked.excludedBrands[group])}</bdi></span>)}
         </p>}
         <ul className="interview-parts">
           {result.selections.map((selection, i) => {
@@ -395,6 +470,9 @@ export function Interview({ catalog, onUse, onCancel }: {
             const count = selection.quantity && selection.quantity > 1 ? selection.quantity : 1
             const options = result.alternatives[slot] ?? []
             const why = result.why[slot]
+            const offer = selection.offer
+            const ref = offer ? `${offer.shop}:${offer.listingId}` : ''
+            const others = offer ? (result.otherOffers?.[ref]?.length ? result.otherOffers[ref] : laterOffers[ref] ?? []) : []
             return <li key={slot} className="interview-part" data-testid={`interview-part-${slot}`}>
               <div className="interview-part-head">
                 <span className="interview-part-category">{slot === hddSlot ? t('interview.steps.hdd') : t(`categories.${selection.category}.name`)}</span>
@@ -404,16 +482,24 @@ export function Interview({ catalog, onUse, onCancel }: {
               </div>
               <div className="interview-part-meta">
                 {price !== null && price !== undefined ? <span className="money"><bdi>{formatToman(price * count)}</bdi></span> : <span className="muted">{t('builder.price.unavailable')}</span>}
+                {offer && <a className="dk-link" data-testid="interview-price-source" href={offer.url} target="_blank" rel="noopener noreferrer">
+                  <ShopMark code={offer.shop} />{t('builder.price.soldBy', { shop: shopName(offer.shop) })}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
+                </a>}
+                {offer?.priceTomans != null && others.some(other => other.priceTomans !== null && other.inStock)
+                  && others.every(other => other.priceTomans === null || !other.inStock || other.priceTomans > offer.priceTomans!)
+                  && <span className="pill ok" data-testid="cheapest-offer">{t('builder.price.cheapest')}</span>}
                 <SpecSourceLink sourceUrl={selection.sourceUrl} fieldSources={selection.fieldSources} />
-                {selection.digikala && (selection.digikala.inStock
+                {selection.offer && (selection.offer.inStock
                   ? <span className="pill ok">{t('interview.inStock')}</span>
                   : <span className="pill warn">{t('builder.price.outOfStock')}</span>)}
               </div>
+              {offer && others.length > 0 && otherShopPrices(offer, others, count)}
               {why && <p className="interview-why" data-testid="interview-why"><span>{t('interview.why')}: </span>{why}</p>}
               {options.length > 0 && <div className="interview-alternatives">
                 <span className="field-hint">{t('interview.alternatives')}</span>
                 {options.map((option, index) => <button key={index} type="button" className="button secondary interview-alternative"
                   data-testid="interview-alternative" disabled={checking} onClick={() => void swap(slot, index)}>
+                  {option.selection.offer && <ShopMark code={option.selection.offer.shop} labelled />}
                   <bdi>{nameOf(option.selection)}</bdi> <small>{delta(option.deltaTomans)}</small>
                 </button>)}
               </div>}
@@ -428,12 +514,32 @@ export function Interview({ catalog, onUse, onCancel }: {
           </ul>
         </div>}
         {error && <p className="field-error" role="alert" data-testid="interview-error">{error}</p>}
-        {result.shortTomans > 0 && <p className="pill warn interview-short" data-testid="interview-short">
+        {result.passing && result.shortTomans > 0 && <p className="pill warn interview-short" data-testid="interview-short">
           {t('interview.short', { amount: formatNumber(result.shortTomans) })}
         </p>}
         {result.passing
           ? <p className="pill ok interview-checks"><Icon name="check" size="sm" />{t('landing.presetChecks')}</p>
-          : <p className="pill bad interview-checks" role="alert">{t('interview.failed')}</p>}
+          : <div className="interview-failed" role="alert" data-testid="interview-failed">
+            <p className="interview-failed-title"><StatusIcon status="mismatch" />
+              {(result.failures ?? []).every(failure => failure === 'budget') ? t('interview.overBudget') : t('interview.failed')}</p>
+            <ul data-testid="interview-failures">
+              {(result.failures ?? []).map(failure => {
+                const check = result.review.checks.find(item => item.rule === failure)
+                return <li key={failure} data-testid="interview-failure" data-rule={failure}>
+                  {failure === 'budget'
+                    ? <strong data-testid="interview-short">{t('interview.short', { amount: formatNumber(result.shortTomans) })}</strong>
+                    : check
+                    ? <><strong>{t(`checks.${check.rule}.name`)}</strong>
+                      {check.actual && check.expected && <span dir="auto">: {t(`checks.${check.rule}.detail`, { actual: check.actual, expected: check.expected })}</span>}</>
+                    : failure === 'display_output' ? t('interview.failure.displayOutput') : t('interview.failure.other')}
+                </li>
+              })}
+            </ul>
+            {result.problem && <p className="interview-problem" data-testid="interview-problem">
+              <span className="field-hint">{t('interview.aiReason')}: </span><span dir="auto">{result.problem}</span>
+            </p>}
+            <p className="field-hint">{t('interview.failedHint')}</p>
+          </div>}
         <div className="interview-actions">
           <button type="button" className="button primary" data-testid="interview-use" disabled={using || checking} onClick={() => void use(result)}>{t('interview.use')}</button>
           <button type="button" className="button secondary" data-testid="interview-restart" onClick={restart}>{t('interview.restart')}</button>
@@ -492,7 +598,7 @@ export function Interview({ catalog, onUse, onCancel }: {
           </div>
           {answers.use === 'work' && answers.detail === 'ai' && <p className="field-hint">{t('interview.steps.aiReason')}</p>}
         </div>}
-        {brandGroup('motherboard', t('interview.steps.boardBrand'), answers.boardBrand, boardBrand => update({ boardBrand }))}
+        {brandGroup('motherboard', t('interview.steps.boardBrand'))}
         {choicesNote}
       </>
       break
@@ -515,7 +621,7 @@ export function Interview({ catalog, onUse, onCancel }: {
           </div>
           <p className="field-hint">{t('interview.steps.memoryHint')}</p>
         </div>}
-        {brandGroup('memory', t('interview.steps.memoryBrand'), answers.memoryBrand, memoryBrand => update({ memoryBrand }))}
+        {brandGroup('memory', t('interview.steps.memoryBrand'))}
         {choicesNote}
       </>
       break
@@ -532,18 +638,28 @@ export function Interview({ catalog, onUse, onCancel }: {
         </div>
         <fieldset className="step-drive" data-testid="step-drive-ssd">
           <legend>{t('interview.steps.ssd')}</legend>
-          {brandGroup('ssd', t('interview.steps.brand'), answers.ssdBrand, brand => chooseDriveBrand('ssd', brand))}
+          {brandGroup('ssd', t('interview.steps.brand'))}
           {capacityGroup('ssd', answers.ssdBrand, answers.ssdGB, split ? rec?.splitSsdGB : rec?.ssdGB, ssdGB => update({ ssdGB }))}
         </fieldset>
         {split && <fieldset className="step-drive" data-testid="step-drive-hdd">
           <legend>{t('interview.steps.hdd')}</legend>
-          {brandGroup('hdd', t('interview.steps.brand'), answers.hddBrand, brand => chooseDriveBrand('hdd', brand))}
+          {brandGroup('hdd', t('interview.steps.brand'))}
           {capacityGroup('hdd', answers.hddBrand, answers.hddGB, rec?.hddGB, hddGB => update({ hddGB }))}
         </fieldset>}
         {choicesNote}
       </>
       break
     }
+    case 'makers':
+      title = t('interview.steps.makers')
+      body = <>
+        {graphics && makerGroup('graphics', t('interview.steps.gpuMaker'))}
+        {makerGroup('power', t('interview.steps.powerBrand'))}
+        {makerGroup('case', t('interview.steps.caseBrand'))}
+        {makerGroup('cooler', t('interview.steps.coolerBrand'))}
+        {choicesNote}
+      </>
+      break
     default:
       title = t('interview.steps.priorities')
       body = <>
@@ -577,9 +693,14 @@ export function Interview({ catalog, onUse, onCancel }: {
         </li>)}
       </ol>}
       {error && <p className="field-error" role="alert" data-testid="interview-error">{error}</p>}
+      {shortAt > 0 && <div className="step-group" role="alert" data-testid="interview-budget-short">
+        <p className="field-error">{t(answers.memoryGB > 16 ? 'interview.budgetShortMemory' : 'interview.budgetShort', { amount: formatToman(shortAt) })}</p>
+        <button type="button" className="button secondary step-more" data-testid="step-build-anyway" disabled={busy}
+          onClick={() => void build(true)}>{t('interview.buildAnyway')}</button>
+      </div>}
       <div className="step-nav">
         {at > 0 && <button type="button" className="button secondary" data-testid="step-back" disabled={busy}
-          onClick={() => { setError(''); setAt(value => value - 1) }}>{t('interview.steps.previous')}</button>}
+          onClick={() => { setError(''); setShortAt(0); setAt(value => value - 1) }}>{t('interview.steps.previous')}</button>}
         {last
           ? <button type="button" className="button primary" data-testid="step-build" disabled={busy || !ready} onClick={() => void build()}>{t('interview.steps.build')}</button>
           : <button type="button" className="button primary" data-testid="step-next" disabled={busy || !ready}

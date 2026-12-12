@@ -7,11 +7,11 @@ import (
 	"strings"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 // Brand groups: the parts whose maker the visitor may choose from the brands
-// found in live Digikala results.
+// found in live shop results.
 const (
 	groupBoard  = "motherboard"
 	groupMemory = "memory"
@@ -28,7 +28,7 @@ var groupSlot = map[string]builder.Category{
 }
 
 // brand is a maker the steps can offer: a display name and the lower-case
-// words that name it in a Persian or English Digikala title.
+// words that name it in a Persian or English shop title.
 type brand struct {
 	id    string
 	name  string
@@ -104,7 +104,7 @@ var digitFolder = strings.NewReplacer(
 
 // titleText is a product's Persian and English titles, lower-cased, with
 // Latin digits and single spaces, padded with a space on both sides.
-func titleText(p pricing.Product) string {
+func titleText(p shop.Listing) string {
 	text := strings.ToLower(digitFolder.Replace(p.Title + " " + p.TitleEn))
 	return " " + strings.Join(strings.Fields(text), " ") + " "
 }
@@ -116,14 +116,28 @@ func namesBrand(b brand, text string) bool {
 // brandOf is the id of the group's brand a title names, or "" for none or
 // more than one.
 func brandOf(group, text string) string {
-	found := ""
+	var ids, words []string
 	for _, b := range brandTable[group] {
-		if namesBrand(b, text) {
-			if found != "" {
-				return ""
+		longest := ""
+		for _, w := range b.words {
+			if t := strings.TrimSpace(w); strings.Contains(text, w) && len(t) > len(longest) {
+				longest = t
 			}
-			found = b.id
 		}
+		if longest != "" {
+			ids, words = append(ids, b.id), append(words, longest)
+		}
+	}
+	// A name inside another brand's name ("اچ پی" in "اچ پی ای") is not its own mention.
+	found := ""
+	for i, id := range ids {
+		if slices.ContainsFunc(words, func(other string) bool { return other != words[i] && strings.Contains(other, words[i]) }) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = id
 	}
 	return found
 }

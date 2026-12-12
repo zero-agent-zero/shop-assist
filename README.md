@@ -14,7 +14,7 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 - **Budget and power**: an optional budget with a progress bar, plus a power estimate with a recommended PSU size.
 - **Digikala prices**: each part's price can be typed in or picked from a Digikala search. The server signs the quote, so the browser cannot change it. Prices update individually or all at once, and the total is split into Digikala and entered prices with the time of each Digikala price. Digikala's API is unofficial and may need an Iranian exit proxy; see [docs/deployment.md](docs/deployment.md).
 - **AI spec reading** (optional): for a custom part, "Find on Digikala" picks a product and the server reads its spec table with an OpenAI-compatible model. Values it read are marked ✨ for the user to check; a failed or doubtful read still adds the part. Off unless `OPENAI_API_KEY` is set; see [docs/deployment.md](docs/deployment.md).
-- **Help me choose** (optional): a short chat about use and budget, then the server suggests a whole build from Digikala search results and catalog parts, priced from Digikala and checked by the same rules. The AI only picks from the candidates; Go computes every price, total and check, shows the shortfall when the budget is too small, and offers alternatives per part. Digikala parts it suggests are verified in the background against the manufacturer's page or Wikipedia and, when every compatibility field is confirmed, join the catalog as learned parts (`dk-<productId>`), which the owner can list or remove with `shop-assist catalog …`. Needs Digikala and `OPENAI_API_KEY`, and a relay that supports tool calls; see [docs/deployment.md](docs/deployment.md).
+- **Help me choose** (optional): a short chat about use and budget, then the server suggests a whole build from Digikala search results and catalog parts, priced from Digikala and checked by the same rules. The AI only picks from the candidates; Go computes every price, total and check, shows the shortfall when the budget is too small, and offers alternatives per part. Digikala parts it suggests are verified in the background against the manufacturer's page or Wikipedia and, when every compatibility field is confirmed, the stored part is marked verified. Needs a shop in `SHOPS` and `OPENAI_API_KEY`, and a relay that supports tool calls; see [docs/deployment.md](docs/deployment.md).
 - **Custom parts** with optional specs, so off-catalog parts still take part in the checks.
 - **Accounts**: passwordless OTP sign-in by SMS, private saved builds, duplicate and delete, read-only share links that can be revoked, and a copy-to-clipboard parts list.
 - **MCP server** over stdio or HTTP. See [docs/mcp.md](docs/mcp.md).
@@ -25,7 +25,8 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 | --- | --- |
 | Go HTTP server, embedded frontend, API under `/api` | `cmd/shop-assist`, `internal/httpapp` |
 | Compatibility rules, power estimate, part suggestions | `internal/builder`, `internal/catalog` |
-| Stored Digikala parts and catalog compatibility | `internal/postgres/specreads.go`, `internal/catalog` |
+| Shops (registry, one client per shop) | `internal/shop`, `internal/shop/digikala` |
+| Stored parts and shop offers | `internal/postgres/specreads.go`, `internal/postgres/catalog.go` |
 | PostgreSQL storage and migrations | `internal/postgres` |
 | MCP server (stdio and Streamable HTTP) | `internal/mcp` |
 | React + TypeScript frontend | `web/src` |
@@ -91,15 +92,15 @@ On the host:
 ```sh
 make test                     # Go unit tests, i18n check, TypeScript
 TEST_DATABASE_URL=postgres://… go test ./...   # adds PostgreSQL integration tests
-go run ./cmd/fake-digikala -addr 127.0.0.1:8081 -data internal/digikala/testdata &   # fake Digikala for the e2e suite
-DIGIKALA_BASE_URL=http://127.0.0.1:8081 make dev-api DEV_PUBLIC_ORIGIN=http://127.0.0.1:3000   # API on :3000 accepting its own origin
+go run ./cmd/fake-shops -addr 127.0.0.1:8081 -technolife-addr 127.0.0.1:8082 -data internal/shop/digikala/testdata &   # fake shops for the e2e suite
+SHOPS=digikala,technolife SHOP_DIGIKALA_BASE_URL=http://127.0.0.1:8081 SHOP_TECHNOLIFE_BASE_URL=http://127.0.0.1:8082 make dev-api DEV_PUBLIC_ORIGIN=http://127.0.0.1:3000   # API on :3000 accepting its own origin
 make test-e2e                 # Playwright against it (npx playwright install chromium first)
 ```
 
-The browser tests cover both locales at 390, 768 and 1440 px, conflict highlighting, the guest → sign-in → save → share flow, editing a saved build after its session expires, pricing a part from Digikala, AI spec reading and the Help me choose interview (suggestion, alternatives, over-budget result and learning a part). In `compose.test.yaml` the app talks to `cmd/fake-digikala`, a small stdlib server that answers from the client's fixtures in `internal/digikala/testdata` (product `999` returns 500), serves fake manufacturer and Wikipedia pages, and fakes the AI relay. It is not part of the runtime image.
+The browser tests cover both locales at 390, 768 and 1440 px, conflict highlighting, the guest → sign-in → save → share flow, editing a saved build after its session expires, pricing a part from Digikala, AI spec reading and the Help me choose interview (suggestion, alternatives, over-budget result and learning a part). In `compose.test.yaml` the app talks to `cmd/fake-shops`, a small stdlib server that answers from the client's fixtures in `internal/shop/digikala/testdata` (product `999` returns 500), serves fake manufacturer and Wikipedia pages, and fakes the AI relay. It is not part of the runtime image.
 
 ## Deploy
 
 See [docs/deployment.md](docs/deployment.md) for production settings, TLS, backups and rollback. Production refuses to start without an SMS adapter and refuses `EXPOSE_OTP=true`.
 
-[Design system](docs/design-system.md) · [Design document](docs/superpowers/specs/2026-12-04-shop-assist-design.md) · [First-release plan](docs/superpowers/plans/2026-12-04-shop-assist.md)
+[Design system](docs/design-system.md) · [Design document](docs/specs/2026-12-04-shop-assist-design.md) · [First-release plan](docs/plans/2026-12-04-shop-assist.md)

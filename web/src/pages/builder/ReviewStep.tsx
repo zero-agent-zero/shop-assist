@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Icon } from '../../components/Icon'
+import { ShopBadge } from '../../components/Shop'
 import { useI18n } from '../../i18n'
-import { categories, requiredCategories, ruleCategories, type Part, type Review } from '../../lib/api'
+import { categories, requiredCategories, ruleCategories, shopSubtotal, type Part, type Review } from '../../lib/api'
 import { driveSlots, resolvedParts, slotId, type Draft, type Slot } from '../../lib/draft'
 import { SignInForm } from '../SignIn'
 import { AmountField } from './fields'
-import type { DigikalaActions } from './PartStep'
+import { CheaperHint, type ShopActions } from './PartStep'
+import { OtherOffers } from '../../components/OtherOffers'
 import { PriceBreakdown } from './PriceBreakdown'
 
 export type ShareState = { token?: string; busy: boolean }
 
-export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameInput, signedIn, signInOpen, saving, reading, savedId, dirty, share, notice, error,
+export function ReviewStep({ draft, catalog, review, shopActions, stepLabel, nameInput, signedIn, signInOpen, saving, reading, savedId, dirty, share, notice, error,
   onName, onPrice, onEdit, onSave, onSignedIn, onCancelSignIn, onShare, onUnshare, onCopyList, onBack }: {
   draft: Draft
   catalog: Part[]
   review?: Review
-  digikala: DigikalaActions
+  shopActions: ShopActions
   stepLabel: string
   nameInput: RefObject<HTMLInputElement | null>
   signedIn: boolean
@@ -50,19 +52,19 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
   const shareUrl = share.token ? `${location.origin}/share/${share.token}` : ''
   const conflicts = review?.checks.filter(check => check.status === 'mismatch') ?? []
   const missing = requiredCategories.filter(category => !filled.has(category))
-  const digikalaParts = resolvedList.map(part => part.slot).filter(slot => signedQuote(slot))
-  const hasPrices = review ? review.prices.digikalaCount + review.prices.manualCount + review.missingPrices > 0 : false
+  const shopParts = resolvedList.map(part => part.slot).filter(slot => signedQuote(slot))
+  const hasPrices = review ? shopSubtotal(review.prices).count + review.prices.manualCount + review.missingPrices > 0 : false
 
   function signedQuote(slot: Slot) {
     const part = draft.parts[slot]
-    return part?.priceSource === 'digikala' ? part.digikala : undefined
+    return part?.signed
   }
 
   async function updatePrices(targets: Slot[], key: Slot | 'all') {
     setUpdating(key)
     setPriceMessage('')
     try {
-      setPriceMessage(await digikala.onUpdate(targets))
+      setPriceMessage(await shopActions.onUpdate(targets))
     } finally {
       setUpdating(null)
     }
@@ -116,10 +118,10 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
       <div><strong>{t('builder.readyTitle')}</strong><p>{t('builder.readyBody')}</p></div>
     </div>}
 
-    {(hasPrices || digikalaParts.length > 0) && <div className="review-prices card">
+    {(hasPrices || shopParts.length > 0) && <div className="review-prices card">
       {review && <PriceBreakdown prices={review.prices} missing={review.missingPrices} />}
-      {digikala.enabled && digikalaParts.length > 0 && <button type="button" className="button secondary small" data-testid="digikala-update-all"
-        disabled={updating !== null} onClick={() => updatePrices(digikalaParts, 'all')}>
+      {shopActions.enabled && shopParts.length > 0 && <button type="button" className="button secondary small" data-testid="digikala-update-all"
+        disabled={updating !== null} onClick={() => updatePrices(shopParts, 'all')}>
         {updating === 'all' ? t('builder.price.updating') : t('builder.price.updateAll')}
       </button>}
       <p className={priceMessage ? 'field-error' : 'visually-hidden'} role="status">{priceMessage}</p>
@@ -154,21 +156,23 @@ export function ReviewStep({ draft, catalog, review, digikala, stepLabel, nameIn
             <div className="review-price">
               {signed ? <div className="review-dk">
                 <span className="review-dk-price">
-                  {signed.quote.priceTomans !== null
-                    ? <strong className="money small">{formatToman(signed.quote.priceTomans)}</strong>
+                  {signed.offer.priceTomans !== null
+                    ? <strong className="money small">{formatToman(signed.offer.priceTomans)}</strong>
                     : <span className="muted">{t('builder.price.unavailable')}</span>}
-                  <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
-                  {!signed.quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+                  <ShopBadge code={signed.offer.shop} />
+                  {!signed.offer.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
                 </span>
-                <span className="field-hint">{signed.quote.priceTomans !== null
-                  ? t('builder.price.fetchedAt', { date: formatDate(signed.quote.fetchedAt) })
-                  : t('builder.price.checkedAt', { date: formatDate(signed.quote.checkedAt) })}</span>
-                {digikala.enabled && <button type="button" className="text-button" data-testid="digikala-update" disabled={updating !== null}
+                <span className="field-hint">{signed.offer.priceTomans !== null
+                  ? t('builder.price.fetchedAt', { date: formatDate(signed.offer.fetchedAt) })
+                  : t('builder.price.checkedAt', { date: formatDate(signed.offer.checkedAt) })}</span>
+                {shopActions.enabled && <button type="button" className="text-button" data-testid="digikala-update" disabled={updating !== null}
                   onClick={() => updatePrices([slot], slot)}>
                   {updating === slot ? t('builder.price.updating') : t('builder.price.update')}
                   <span className="visually-hidden"> — {name}</span>
                 </button>}
-                {!digikala.enabled && <button type="button" className="text-button" onClick={() => digikala.onManual(slot)}>
+                <CheaperHint slot={slot} actions={shopActions} name={name} />
+                <OtherOffers current={signed.offer} />
+                {!shopActions.enabled && <button type="button" className="text-button" onClick={() => shopActions.onManual(slot)}>
                   {t('builder.price.useManual')}<span className="visually-hidden"> — {name}</span>
                 </button>}
               </div>

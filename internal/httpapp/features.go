@@ -4,8 +4,9 @@ import "net/http"
 
 // Features tells the browser which optional server abilities are on.
 type Features struct {
-	Digikala bool `json:"digikala"`
-	AISpecs  bool `json:"aiSpecs"`
+	// Shops lists the enabled shop codes; empty means prices are typed in.
+	Shops   []string `json:"shops"`
+	AISpecs bool     `json:"aiSpecs"`
 	// Interview is the AI needs interview.
 	Interview bool `json:"interview"`
 }

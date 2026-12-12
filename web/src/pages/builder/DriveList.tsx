@@ -1,4 +1,5 @@
 import { Icon } from '../../components/Icon'
+import { ShopMark } from '../../components/Shop'
 import { useI18n } from '../../i18n'
 import type { Part } from '../../lib/api'
 import { driveSlots, nextDriveSlot, resolvedParts, type Draft, type Slot } from '../../lib/draft'
@@ -31,6 +32,7 @@ export function DriveList({ draft, catalog, active, onSelect, onRemove, onAdd }:
           <button type="button" className="drive-pick" aria-pressed={slot === active} onClick={() => onSelect(slot)}>
             <span className="drive-number">{label}</span>
             <bdi className="drive-name">{drive.label}</bdi>
+            {draft.parts[slot]?.signed && <ShopMark code={draft.parts[slot]!.signed!.offer.shop} labelled />}
             <span className="money small">{typeof drive.price === 'number' && !Number.isNaN(drive.price) ? formatToman(drive.price) : '—'}</span>
           </button>
           <button type="button" className="button ghost icon-button small" data-testid="drive-remove"

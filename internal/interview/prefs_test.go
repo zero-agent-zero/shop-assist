@@ -150,3 +150,25 @@ func TestBrandQuery(t *testing.T) {
 		t.Errorf("overlong query changed: %q", got)
 	}
 }
+
+func TestExcludedBrands(t *testing.T) {
+	n, err := Needs{BudgetTomans: 50_000_000, BoardBrand: "asus", ExcludedBrands: map[string][]string{
+		groupBoard:  {"msi"},
+		groupMemory: {"kingston", "corsair", "kingston", "nope"},
+		groupHDD:    {"wd"},
+	}}.Normalize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A wanted brand wins, unknown ids and parts the build lacks are dropped.
+	want := map[string][]string{groupMemory: {"corsair", "kingston"}}
+	if !reflect.DeepEqual(n.ExcludedBrands, want) {
+		t.Fatalf("excluded = %v, want %v", n.ExcludedBrands, want)
+	}
+	if matchesSlot(n, builder.Memory, "رم کینگستون 16 گیگابایت") {
+		t.Error("excluded brand matched")
+	}
+	if !matchesSlot(n, builder.Memory, "رم ADATA XPG 16 گیگابایت") {
+		t.Error("allowed brand did not match")
+	}
+}

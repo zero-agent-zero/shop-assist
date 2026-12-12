@@ -9,12 +9,13 @@ import (
 	"shop-assist/internal/aiquota"
 	"shop-assist/internal/builder"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 )
 
 type specs struct {
 	*accounts
-	source  pricing.SpecSource
+	source  Shops
 	reader  *specread.Reader
 	signer  pricing.Signer
 	general *limiter
@@ -22,10 +23,10 @@ type specs struct {
 	daily   *aiquota.Daily
 }
 
-// RegisterSpecs serves POST /api/specs/digikala. A nil source or reader means
+// RegisterSpecs serves POST /api/specs. A nil source or reader means
 // AI reading is off: the endpoint answers 503 ai_disabled. daily is the
 // server-wide AI budget shared with other features; each IP gets 10 an hour.
-func RegisterSpecs(mux *http.ServeMux, source pricing.SpecSource, reader *specread.Reader, signer pricing.Signer, origin string, daily *aiquota.Daily) {
+func RegisterSpecs(mux *http.ServeMux, source Shops, reader *specread.Reader, signer pricing.Signer, origin string, daily *aiquota.Daily) {
 	s := &specs{
 		accounts: &accounts{origin: origin, clientIP: directClient},
 		source:   source,
@@ -35,7 +36,7 @@ func RegisterSpecs(mux *http.ServeMux, source pricing.SpecSource, reader *specre
 		hourly:   newLimiter(10, time.Hour),
 		daily:    daily,
 	}
-	mux.HandleFunc("POST /api/specs/digikala", s.mutation(s.read))
+	mux.HandleFunc("POST /api/specs", s.mutation(s.read))
 }
 
 func (s *specs) read(w http.ResponseWriter, r *http.Request) {
@@ -50,13 +51,13 @@ func (s *specs) read(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		DigikalaToken string           `json:"digikalaToken"`
-		Category      builder.Category `json:"category"`
+		OfferToken string           `json:"offerToken"`
+		Category   builder.Category `json:"category"`
 	}
 	if !readJSON(w, r, &input) {
 		return
 	}
-	quote, err := s.signer.Verify(input.DigikalaToken)
+	offer, err := s.signer.Verify(input.OfferToken)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, "invalid_quote")
 		return
@@ -65,11 +66,12 @@ func (s *specs) read(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	load := func(ctx context.Context) (pricing.ProductSpecs, error) {
-		return s.source.Specs(ctx, quote.ProductID)
+	ref := shop.Ref{Shop: offer.Shop, ID: offer.ListingID}
+	load := func(ctx context.Context) (shop.ProductSpecs, error) {
+		return s.source.Specs(ctx, ref)
 	}
 	allow := func() bool { return s.allowRead(ip) }
-	res, err := s.reader.ReadWithWeb(r.Context(), quote.ProductID, input.Category, load, allow)
+	res, err := s.reader.ReadWithWeb(r.Context(), ref, input.Category, load, allow)
 	switch {
 	case err == nil:
 	case errors.Is(err, specread.ErrRateLimited):
@@ -77,7 +79,7 @@ func (s *specs) read(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	case errors.Is(err, specread.ErrSourceUnavailable):
-		apiError(w, http.StatusBadGateway, "digikala_unavailable")
+		apiError(w, http.StatusBadGateway, "shop_unavailable")
 		return
 	default:
 		apiError(w, http.StatusBadGateway, "ai_unavailable")

@@ -10,12 +10,22 @@ import (
 )
 
 // The built app loads only same-origin scripts and fonts. Product images may
-// come from Digikala's image CDN. Inline styles are
+// come from the enabled shops' image hosts. Inline styles are
 // allowed for the CSS custom properties that drive the case animation.
-const contentSecurityPolicy = "default-src 'self'; img-src 'self' data: https://dkstatics-public.digikala.com; style-src 'self' 'unsafe-inline'; " +
+const contentSecurityPolicyTail = "style-src 'self' 'unsafe-inline'; " +
 	"font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
-func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error) http.Handler {
+// contentSecurityPolicy lets product images load from the enabled shops' hosts.
+func contentSecurityPolicy(imageHosts []string) string {
+	img := "img-src 'self' data:"
+	for _, h := range imageHosts {
+		img += " " + h
+	}
+	return "default-src 'self'; " + img + "; " + contentSecurityPolicyTail
+}
+
+func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error, imageHosts []string) http.Handler {
+	csp := contentSecurityPolicy(imageHosts)
 	files := http.FileServerFS(assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
@@ -23,7 +33,7 @@ func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error
 		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		header.Set("X-Frame-Options", "DENY")
 		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		header.Set("Content-Security-Policy", contentSecurityPolicy)
+		header.Set("Content-Security-Policy", csp)
 		switch {
 		case r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/"):
 			w.Header().Set("Cache-Control", "no-store")

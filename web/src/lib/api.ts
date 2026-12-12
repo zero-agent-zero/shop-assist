@@ -45,18 +45,22 @@ export type Part = {
   category: Category
   manufacturer: string
   model: string
-  /** English title of an observed Digikala part, when it has one. */
+  /** English title of the stored part, when it has one. */
   modelEn?: string
   sourceUrl: string
   specs: Specs
-  origin?: 'digikala' | 'learned'
-  digikalaProductId?: number
+  partId?: number
+  /** The part's best listing ("shop:id"): in stock and cheapest first. */
+  ref?: string
+  /** Every shop's last known offer, cheapest in-stock first. */
+  offers?: { shop: string; priceTomans: number | null; inStock: boolean }[]
   aiFields?: SpecField[]
   fieldSources?: FieldSources
 }
-export type PriceSource = 'manual' | 'digikala'
-export type DigikalaQuote = {
-  productId: number
+/** A snapshot of one shop's listing of a part and its last known price. */
+export type Offer = {
+  shop: string
+  listingId: string
   title: string
   url: string
   image?: string
@@ -65,14 +69,45 @@ export type DigikalaQuote = {
   inStock: boolean
   checkedAt: string
 }
-/** A quote plus the server's signature. The server trusts the price only through this token. */
-export type SignedQuote = { quote: DigikalaQuote; token: string }
+/** Other shops' offers of a suggested part, keyed by the picked offer's "<shop>:<listingId>". */
+export type OtherOffers = Record<string, Offer[]>
+/** An offer plus the server's signature. The server trusts the price only through this token. */
+export type SignedOffer = { ref: string; offer: Offer; token: string; partId?: number }
+/** One shop's offer inside a part result: the signed offer plus the flat fields the picker shows. */
+export type PartOffer = SignedOffer & {
+  shop: string
+  title: string
+  url: string
+  image?: string
+  priceTomans: number | null
+  inStock: boolean
+}
+/** A part with every shop's offer found for it, cheapest in-stock offer first. */
+export type PartResult = {
+  partId?: number
+  category?: Category
+  title: string
+  titleEn?: string
+  specs?: Record<string, unknown>
+  offers: PartOffer[]
+  cheapestTomans: number | null
+}
+export type ShopTotal = { tomans: number; count: number; oldestAt?: string }
 export type PriceBreakdown = {
   manualTomans: number
   manualCount: number
-  digikalaTomans: number
-  digikalaCount: number
-  oldestDigikalaAt?: string
+  shops: Record<string, ShopTotal>
+}
+/** All shops' share of a build total: count, sum and the oldest price time. */
+export function shopSubtotal(prices: PriceBreakdown): { count: number; tomans: number; oldestAt?: string } {
+  let count = 0, tomans = 0
+  let oldestAt: string | undefined
+  for (const total of Object.values(prices.shops ?? {})) {
+    count += total.count
+    tomans += total.tomans
+    if (total.oldestAt && (!oldestAt || total.oldestAt < oldestAt)) oldestAt = total.oldestAt
+  }
+  return { count, tomans, oldestAt }
 }
 export type Selection = {
   category: Category
@@ -86,9 +121,9 @@ export type Selection = {
   priceTomans: number | null
   priceUpdatedAt?: string
   priceEdited?: boolean
-  priceSource?: PriceSource
-  digikala?: DigikalaQuote
-  digikalaToken?: string
+  partId?: number
+  offer?: Offer
+  offerToken?: string
   /** Memory only: how many of the part, 1–4; missing means 1. Prices stay per unit. */
   quantity?: number
 }
@@ -127,14 +162,14 @@ export const errorCodes = [
   'invalid_phone', 'invalid_code', 'rate_limited', 'delivery_unavailable', 'sign_in_required', 'invalid_origin',
   'invalid_build_name', 'invalid_budget', 'invalid_selections', 'invalid_catalog_part', 'build_not_found',
   'internal_error', 'network',
-  'invalid_query', 'invalid_quote', 'invalid_request', 'digikala_unavailable', 'digikala_disabled',
+  'invalid_query', 'invalid_quote', 'invalid_request', 'shop_unavailable', 'shops_disabled',
   'ai_disabled', 'ai_unavailable',
-  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'choice_unavailable', 'ai_slow',
+  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'choice_unavailable', 'ai_slow', 'budget_short',
   'reload_needed',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
 
-export type Features = { digikala: boolean; aiSpecs: boolean; interview: boolean }
+export type Features = { shops: string[]; aiSpecs: boolean; interview: boolean }
 
 export type Tier = 'economy' | 'balanced' | 'premium'
 export type Use = 'gaming' | 'work' | 'office' | 'mixed'
@@ -155,6 +190,15 @@ export type Answers = {
   memoryBrand: string
   ssdBrand: string
   hddBrand: string
+  /** The graphics card's maker; gpuBrand is its chip. */
+  gpuMaker: string
+  powerBrand: string
+  caseBrand: string
+  coolerBrand: string
+  /** Brands not wanted, by group ("all except these"). A group with a chosen brand has none. */
+  excludedBrands: Partial<Record<BrandGroup, string[]>>
+  /** Build even though the budget cannot cover the choices. */
+  acceptOver?: boolean
   /** One SSD, or a small SSD for the system and a larger hard disk. */
   storage: StorageLayout
   /** Sizes in GB (1 TB = 1000); 0 leaves the part open. */
@@ -164,17 +208,18 @@ export type Answers = {
   memorySticks: number
 }
 export type StorageLayout = 'ssd' | 'ssd_hdd'
-export type BrandGroup = 'motherboard' | 'memory' | 'ssd' | 'hdd'
+export type BrandGroup = 'motherboard' | 'memory' | 'ssd' | 'hdd' | 'graphics' | 'power' | 'case' | 'cooler'
 export type DriveOffer = { brand?: string; capacityGB: number; fromTomans: number }
-/** What live Digikala results offer the interview steps, and the use's recommended sizes. */
+/** What live shop results offer the interview steps, and the use's recommended sizes. */
 export type InterviewChoices = {
   recommended: { memoryGB: number; memorySticks: number; storage: StorageLayout; ssdGB: number; splitSsdGB: number; hddGB: number }
-  groups: Partial<Record<BrandGroup, { brands: { id: string; name: string }[]; offers?: DriveOffer[] }>>
+  groups: Partial<Record<BrandGroup, { brands: { id: string; name: string; nameFa?: string }[]; offers?: DriveOffer[] }>>
 }
 export type Alternative = { selection: Selection; deltaTomans: number }
 export type SuggestResult = {
   selections: Selection[]
   /** Each selection's build slot: its category, or storage#1 for a second drive. why and alternatives are keyed by slot. */
+  otherOffers?: OtherOffers
   slots?: string[]
   why: Partial<Record<string, string>>
   alternatives: Partial<Record<string, Alternative[]>>
@@ -184,20 +229,27 @@ export type SuggestResult = {
   shortTomans: number
   passing: boolean
   failures?: string[]
+  /** The AI's own reason, in the visitor's language, when it could not build within the answers. */
+  problem?: string
   /** Fixed advice ids, shown as interview.tip.<id>. */
   tips?: string[]
 }
 export type InterviewLocale = 'fa' | 'en'
 
-export type QuoteResult = { quotes: SignedQuote[]; failed: number[] }
+/** Another stored in-stock offer of the same part that now costs less. Never applied without the user's click. */
+export type Cheaper = { ref: string; shop: string; priceTomans: number }
+export type QuotedOffer = SignedOffer & { cheaper?: Cheaper }
+export type QuoteResult = { quotes: QuotedOffer[]; failed: string[] }
 
-/** The server answers 200 even when Digikala fails for every item; that means it is unavailable. */
+/** The server answers 200 even when every shop fails for every item; that means it is unavailable. */
 export function quoteFailed(result: QuoteResult): boolean {
   return result.quotes.length === 0 && result.failed.length > 0
 }
 
 export class ApiError extends Error {
   readonly code: ErrorCode
+  /** For budget_short: the least a build of these choices costs. */
+  minimumTomans?: number
   constructor(public status: number, code: string) {
     super(code)
     this.code = (errorCodes as readonly string[]).includes(code) ? code as ErrorCode : 'internal_error'
@@ -224,7 +276,9 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
-    throw new ApiError(response.status, data.error ?? 'internal_error')
+    const error = new ApiError(response.status, data.error ?? 'internal_error')
+    if (typeof data.minimumTomans === 'number') error.minimumTomans = data.minimumTomans
+    throw error
   }
   if (response.status === 204) return undefined as T
   return response.json()
@@ -252,12 +306,17 @@ export const api = {
   share: (buildId: string) => request<{ shareToken: string }>('/builds/' + id(buildId) + '/share', 'POST'),
   unshare: (buildId: string) => request('/builds/' + id(buildId) + '/share', 'DELETE'),
   features: (signal?: AbortSignal) => request<Features>('/features', 'GET', undefined, signal),
-  digikalaSearch: (query: string, signal?: AbortSignal) =>
-    request<{ products: SignedQuote[] }>('/prices/digikala/search?q=' + encodeURIComponent(query), 'GET', undefined, signal),
-  digikalaQuote: (items: { productId: number; previous?: string }[]) =>
-    request<QuoteResult>('/prices/digikala/quote', 'POST', { items }),
-  readSpecs: (digikalaToken: string, category: Category, signal?: AbortSignal) =>
-    request<SpecRead>('/specs/digikala', 'POST', { digikalaToken, category }, signal),
+  /** Searches every shop; a category lets the server store what it finds, so other shops' offers can be offered later. */
+  shopSearch: (query: string, category?: Category, signal?: AbortSignal) =>
+    request<{ parts: PartResult[]; failedShops: string[] }>('/prices/search?q=' + encodeURIComponent(query)
+      + (category ? '&category=' + category : ''), 'GET', undefined, signal),
+  /** Every shop's last known offer of the part that holds the listing "shop:id". */
+  partOffers: (ref: string, signal?: AbortSignal) =>
+    request<{ offers: Offer[] }>('/prices/offers?ref=' + encodeURIComponent(ref), 'GET', undefined, signal),
+  shopQuote: (items: { ref: string; previous?: string }[]) =>
+    request<QuoteResult>('/prices/quote', 'POST', { items }),
+  readSpecs: (offerToken: string, category: Category, signal?: AbortSignal) =>
+    request<SpecRead>('/specs', 'POST', { offerToken, category }, signal),
   interviewOptions: (use: string, detail: string, signal?: AbortSignal) =>
     request<InterviewChoices>(`/interview/options?use=${encodeURIComponent(use)}&detail=${encodeURIComponent(detail)}`, 'GET', undefined, signal),
   interviewSuggest: (answers: Answers, locale: InterviewLocale, signal?: AbortSignal) =>

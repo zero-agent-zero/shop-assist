@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,7 +15,7 @@ import (
 	"shop-assist/internal/aiquota"
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 )
 
@@ -24,14 +25,21 @@ type fakeSpecSource struct {
 	err       error
 }
 
-func (f *fakeSpecSource) Specs(_ context.Context, id int64) (pricing.ProductSpecs, error) {
+func (f *fakeSpecSource) Search(context.Context, string) ([]shop.Listing, []string) { return nil, nil }
+
+func (f *fakeSpecSource) Listing(context.Context, shop.Ref) (shop.Listing, error) {
+	return shop.Listing{}, shop.ErrNotFound
+}
+
+func (f *fakeSpecSource) Specs(_ context.Context, ref shop.Ref) (shop.ProductSpecs, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	id, _ := strconv.ParseInt(ref.ID, 10, 64)
 	f.requested = append(f.requested, id)
 	if f.err != nil {
-		return pricing.ProductSpecs{}, f.err
+		return shop.ProductSpecs{}, f.err
 	}
-	return pricing.ProductSpecs{Title: "Ryzen", Rows: []pricing.SpecRow{{Group: "g", Title: "t", Value: "v"}}}, nil
+	return shop.ProductSpecs{Title: "Ryzen", Rows: []shop.SpecRow{{Group: "g", Title: "t", Value: "v"}}}, nil
 }
 
 type fakeChatter struct {
@@ -53,7 +61,7 @@ type memSpecStore struct {
 	rows map[string]specread.Cached
 }
 
-func (m *memSpecStore) CachedSpecRead(_ context.Context, id int64, c builder.Category) (specread.Cached, bool, error) {
+func (m *memSpecStore) CachedSpecRead(_ context.Context, id shop.Ref, c builder.Category) (specread.Cached, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	row, ok := m.rows[fmt.Sprint(id, c)]
@@ -63,7 +71,7 @@ func (m *memSpecStore) CachedSpecRead(_ context.Context, id int64, c builder.Cat
 func (m *memSpecStore) SaveSpecRead(_ context.Context, row specread.Cached) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rows[fmt.Sprint(row.ProductID, row.Category)] = row
+	m.rows[fmt.Sprint(row.Ref, row.Category)] = row
 	return nil
 }
 
@@ -77,10 +85,10 @@ func specsFixture(dailyLimit int) (*http.ServeMux, *fakeSpecSource, *fakeChatter
 }
 
 func specBody(id int64, category string) string {
-	return fmt.Sprintf(`{"digikalaToken":%q,"category":%q}`, testSigner.Sign(builder.DigikalaQuote{ProductID: id, Title: "x"}), category)
+	return fmt.Sprintf(`{"offerToken":%q,"category":%q}`, testSigner.Sign(builder.Offer{Shop: "digikala", ListingID: strconv.FormatInt(id, 10), Title: "x"}), category)
 }
 
-const specsPath = "/api/specs/digikala"
+const specsPath = "/api/specs"
 
 func TestSpecsEndpointReadsVerifiedProduct(t *testing.T) {
 	mux, source, chat := specsFixture(500)
@@ -101,7 +109,7 @@ func TestSpecsEndpointReadsVerifiedProduct(t *testing.T) {
 func TestSpecsRejectsBadInput(t *testing.T) {
 	mux, source, chat := specsFixture(500)
 	expectError(t, priceCall(mux, "POST", specsPath, `{"category":"cpu"}`, ""), 400, "invalid_quote")
-	tampered := strings.Replace(specBody(7, "cpu"), `"digikalaToken":"`, `"digikalaToken":"x`, 1)
+	tampered := strings.Replace(specBody(7, "cpu"), `"offerToken":"`, `"offerToken":"x`, 1)
 	expectError(t, priceCall(mux, "POST", specsPath, tampered, ""), 400, "invalid_quote")
 	expectError(t, priceCall(mux, "POST", specsPath, specBody(7, "gpu"), ""), 400, "invalid_request")
 	expectError(t, priceCall(mux, "POST", specsPath, `not json`, ""), 400, "invalid_request")
@@ -125,10 +133,10 @@ func TestSpecsRejectsBadInput(t *testing.T) {
 func TestSpecsDisabled(t *testing.T) {
 	mux := http.NewServeMux()
 	RegisterSpecs(mux, nil, nil, testSigner, testOrigin, aiquota.NewDaily(500, time.Now))
-	RegisterFeatures(mux, Features{Digikala: true})
+	RegisterFeatures(mux, Features{Shops: []string{"digikala"}})
 	expectError(t, priceCall(mux, "POST", specsPath, specBody(7, "cpu"), ""), 503, "ai_disabled")
 	w := priceCall(mux, "GET", "/api/features", "", "")
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"digikala":true,"aiSpecs":false,"interview":false}` {
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"shops":["digikala"],"aiSpecs":false,"interview":false}` {
 		t.Fatalf("features: %d %s", w.Code, w.Body)
 	}
 }
@@ -180,7 +188,7 @@ func TestSpecsDailyDenialDoesNotChargeHourly(t *testing.T) {
 func TestSpecsMapsFailures(t *testing.T) {
 	mux, source, _ := specsFixture(500)
 	source.err = errors.New("down")
-	expectError(t, priceCall(mux, "POST", specsPath, specBody(1, "cpu"), ""), 502, "digikala_unavailable")
+	expectError(t, priceCall(mux, "POST", specsPath, specBody(1, "cpu"), ""), 502, "shop_unavailable")
 	source.err = nil
 
 	mux, _, chat := specsFixture(500)

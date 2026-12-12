@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,11 +21,14 @@ func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary,
 		SELECT b.id,b.name,b.updated_at,coalesce(sum(s.price_tomans*s.quantity),0)::bigint,
 		       count(s.category) FILTER (WHERE s.price_tomans IS NULL),
 		       b.budget_tomans,count(DISTINCT s.category),b.share_token IS NOT NULL,
-		       coalesce(sum(s.price_tomans*s.quantity) FILTER (WHERE s.price_source='manual'),0)::bigint,
-		       count(s.price_tomans) FILTER (WHERE s.price_source='manual'),
-		       coalesce(sum(s.price_tomans*s.quantity) FILTER (WHERE s.price_source='digikala'),0)::bigint,
-		       count(s.price_tomans) FILTER (WHERE s.price_source='digikala'),
-		       min(s.price_updated_at) FILTER (WHERE s.price_source='digikala' AND s.price_tomans IS NOT NULL)
+		       coalesce(sum(s.price_tomans*s.quantity) FILTER (WHERE s.offer IS NULL),0)::bigint,
+		       count(s.price_tomans) FILTER (WHERE s.offer IS NULL),
+		       coalesce((SELECT jsonb_object_agg(x.shop, jsonb_build_object('tomans',x.tomans,'count',x.n,'oldestAt',x.oldest))
+		           FROM (SELECT t.offer->>'shop' AS shop, sum(t.price_tomans*t.quantity)::bigint AS tomans,
+		                        count(*) AS n, min(t.price_updated_at) AS oldest
+		                 FROM build_selections t
+		                 WHERE t.build_id=b.id AND t.offer IS NOT NULL AND t.price_tomans IS NOT NULL
+		                 GROUP BY 1) x),'{}'::jsonb)
 		FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
 		WHERE b.owner_id=$1 GROUP BY b.id ORDER BY b.updated_at DESC,b.id
 	`, owner)
@@ -39,8 +41,7 @@ func (s *Store) ListBuilds(ctx context.Context, owner int64) ([]builder.Summary,
 		var build builder.Summary
 		if err := rows.Scan(&build.ID, &build.Name, &build.UpdatedAt, &build.TotalTomans, &build.MissingPrices,
 			&build.BudgetTomans, &build.PartCount, &build.Shared,
-			&build.Prices.ManualTomans, &build.Prices.ManualCount, &build.Prices.DigikalaTomans, &build.Prices.DigikalaCount,
-			&build.Prices.OldestDigikalaAt); err != nil {
+			&build.Prices.ManualTomans, &build.Prices.ManualCount, &build.Prices.Shops); err != nil {
 			return nil, err
 		}
 		result = append(result, build)
@@ -64,14 +65,14 @@ const buildQuery = `
 	SELECT b.id,b.name,b.updated_at,b.budget_tomans,coalesce(b.share_token,''),
 	       coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
 	           'category',s.category,'catalogId',s.catalog_id,'customName',s.custom_name,
-	           'catalogName',c.manufacturer || ' ' || c.model,
+	           'catalogName',coalesce(nullif(c.title,''),c.title_en),'partId',s.part_id,
 	           'specs',coalesce(c.specs,s.specs),'priceTomans',s.price_tomans,
-	           'priceUpdatedAt',s.price_updated_at,'priceSource',s.price_source,'digikala',s.digikala,
+	           'priceUpdatedAt',s.price_updated_at,'offer',s.offer,
 	           'aiFields',s.ai_fields,'fieldSources',nullif(s.field_sources,'{}'::jsonb),
 	           'sourceUrl',nullif(s.spec_source_url,''),'quantity',nullif(s.quantity,1)
 	       )) ORDER BY s.category,s.position) FILTER (WHERE s.category IS NOT NULL),'[]'::jsonb)
 	FROM builds b LEFT JOIN build_selections s ON s.build_id=b.id
-	LEFT JOIN catalog_parts c ON c.id=s.catalog_id`
+	LEFT JOIN parts c ON s.catalog_id='p-' || c.id`
 
 func scanBuild(row pgx.Row) (builder.Build, error) {
 	var build builder.Build
@@ -202,14 +203,14 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 			position = drivePosition
 			drivePosition++
 		}
-		source, snapshot := builder.PriceManual, any(nil)
-		if selection.PriceSource == builder.PriceDigikala && selection.Digikala != nil {
-			// The handler has already verified the quote; store it as given.
-			source, snapshot = builder.PriceDigikala, selection.Digikala
-			selection.PriceTomans = selection.Digikala.PriceTomans
+		var snapshot any
+		if selection.Offer != nil {
+			// The handler has already verified the offer; store it as given.
+			snapshot = selection.Offer
+			selection.PriceTomans = selection.Offer.PriceTomans
 			selection.PriceUpdatedAt = nil
 			if selection.PriceTomans != nil {
-				fetched := selection.Digikala.FetchedAt
+				fetched := selection.Offer.FetchedAt
 				selection.PriceUpdatedAt = &fetched
 			}
 		} else if old, hasOld := previousFor(selection); hasOld {
@@ -217,7 +218,7 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 				if !requested.PriceEdited {
 					selection.PriceTomans = nil
 				}
-			} else if old.PriceSource == builder.PriceManual && old.PriceTomans != nil && selection.PriceTomans != nil && *old.PriceTomans == *selection.PriceTomans {
+			} else if old.Offer == nil && old.PriceTomans != nil && selection.PriceTomans != nil && *old.PriceTomans == *selection.PriceTomans {
 				selection.PriceUpdatedAt = old.PriceUpdatedAt
 			}
 		}
@@ -234,9 +235,9 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 			aiFields = selection.AIFields
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at,price_source,digikala,ai_fields,position,quantity,field_sources,spec_source_url)
-			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9,$10,$11,$12,coalesce($13,'{}'::jsonb),$14)
-		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt, source, snapshot, aiFields, position, selection.Units(), selection.FieldSources, selection.SourceURL); err != nil {
+			INSERT INTO build_selections(build_id,category,catalog_id,custom_name,specs,price_tomans,price_updated_at,part_id,offer,ai_fields,position,quantity,field_sources,spec_source_url)
+			VALUES($1,$2,nullif($3,''),nullif($4,''),$5,$6,$7,(SELECT id FROM parts WHERE id=nullif($8::bigint,0)),$9,$10,$11,$12,coalesce($13,'{}'::jsonb),$14)
+		`, id, selection.Category, selection.CatalogID, strings.TrimSpace(selection.CustomName), customSpecs, selection.PriceTomans, selection.PriceUpdatedAt, selection.PartID, snapshot, aiFields, position, selection.Units(), selection.FieldSources, selection.SourceURL); err != nil {
 			return builder.Build{}, err
 		}
 	}
@@ -251,13 +252,13 @@ func (s *Store) SaveBuild(ctx context.Context, owner int64, id string, input bui
 }
 
 // driveIdentity is what makes two drive rows the same drive: catalog ID,
-// else Digikala product, else the trimmed custom name.
+// else shop listing, else the trimmed custom name.
 func driveIdentity(selection builder.Selection) string {
 	switch {
 	case selection.CatalogID != "":
 		return "c:" + selection.CatalogID
-	case selection.Digikala != nil:
-		return "d:" + strconv.FormatInt(selection.Digikala.ProductID, 10)
+	case selection.Offer != nil:
+		return "o:" + selection.Offer.Shop + ":" + selection.Offer.ListingID
 	default:
 		return "n:" + strings.TrimSpace(selection.CustomName)
 	}

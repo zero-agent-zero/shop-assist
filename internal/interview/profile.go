@@ -19,11 +19,19 @@ type Answers struct {
 	GPUBrand     string   `json:"gpuBrand"`
 	Priorities   []string `json:"priorities"`
 	Note         string   `json:"note"` // at most 300 runes after trimming
-	// Brands chosen from live Digikala results (Choices); "" is any brand.
+	// Brands chosen from live shop results (Choices); "" is any brand.
 	BoardBrand  string `json:"boardBrand"`
 	MemoryBrand string `json:"memoryBrand"`
 	SSDBrand    string `json:"ssdBrand"`
 	HDDBrand    string `json:"hddBrand"`
+	GPUMaker    string `json:"gpuMaker"`
+	PowerBrand  string `json:"powerBrand"`
+	CaseBrand   string `json:"caseBrand"`
+	CoolerBrand string `json:"coolerBrand"`
+	// Brands not wanted, by brand group; see Needs.ExcludedBrands.
+	ExcludedBrands map[string][]string `json:"excludedBrands"`
+	// AcceptOver asks for a build although the budget cannot cover it.
+	AcceptOver bool `json:"acceptOver"`
 	// Storage is "ssd" (one SSD) or "ssd_hdd" (a small SSD and a larger HDD).
 	Storage string `json:"storage"`
 	// Sizes the visitor chose; 0 leaves the part unconstrained.
@@ -176,11 +184,18 @@ func NeedsFrom(a Answers) (Needs, error) {
 		MemoryBrand:   a.MemoryBrand,
 		SSDBrand:      a.SSDBrand,
 		HDDBrand:      a.HDDBrand,
-		Storage:       strings.TrimSpace(a.Storage),
-		SSDGB:         a.SSDGB,
-		HDDGB:         a.HDDGB,
-		MemoryGB:      a.MemoryGB,
-		MemorySticks:  a.MemorySticks,
+		GPUMaker:      a.GPUMaker,
+		PowerBrand:    a.PowerBrand,
+		CaseBrand:     a.CaseBrand,
+		CoolerBrand:   a.CoolerBrand,
+		AcceptOver:    a.AcceptOver,
+
+		ExcludedBrands: a.ExcludedBrands,
+		Storage:        strings.TrimSpace(a.Storage),
+		SSDGB:          a.SSDGB,
+		HDDGB:          a.HDDGB,
+		MemoryGB:       a.MemoryGB,
+		MemorySticks:   a.MemorySticks,
 	}
 	split := n.Storage == StorageSplit
 	for _, c := range builder.Categories {

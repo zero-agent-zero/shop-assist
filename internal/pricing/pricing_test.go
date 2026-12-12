@@ -7,14 +7,15 @@ import (
 	"time"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/shop"
 )
 
 func ptr(v int64) *int64 { return &v }
 
 func TestRefreshUsesNewPrice(t *testing.T) {
 	now := time.Date(2026, 12, 6, 14, 5, 0, 0, time.UTC)
-	q := Refresh(nil, Product{ID: 7, Title: "Ryzen 5 7600", URL: "https://www.digikala.com/product/dkp-7/", PriceTomans: ptr(9_800_000), InStock: true}, now)
-	if q.ProductID != 7 || q.PriceTomans == nil || *q.PriceTomans != 9_800_000 || !q.FetchedAt.Equal(now) || !q.CheckedAt.Equal(now) || !q.InStock {
+	q := Refresh(nil, shop.Listing{Ref: shop.Ref{Shop: "digikala", ID: "7"}, Title: "Ryzen 5 7600", URL: "https://www.digikala.com/product/dkp-7/", PriceTomans: ptr(9_800_000), InStock: true}, now)
+	if q.ListingID != "7" || q.PriceTomans == nil || *q.PriceTomans != 9_800_000 || !q.FetchedAt.Equal(now) || !q.CheckedAt.Equal(now) || !q.InStock {
 		t.Fatalf("unexpected quote: %+v", q)
 	}
 	if q.Title != "Ryzen 5 7600" {
@@ -25,10 +26,10 @@ func TestRefreshUsesNewPrice(t *testing.T) {
 func TestRefreshKeepsLastPriceWhenUnavailable(t *testing.T) {
 	then := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	now := then.Add(120 * time.Hour)
-	prev := &builder.DigikalaQuote{ProductID: 7, Title: "Old", URL: "u", PriceTomans: ptr(9_500_000), FetchedAt: then, InStock: true, CheckedAt: then}
-	q := Refresh(prev, Product{ID: 7, InStock: false}, now)
+	prev := &builder.Offer{Shop: "digikala", ListingID: "7", Title: "Old", URL: "u", PriceTomans: ptr(9_500_000), FetchedAt: then, InStock: true, CheckedAt: then}
+	q := Refresh(prev, shop.Listing{Ref: shop.Ref{Shop: "digikala", ID: "7"}, InStock: false}, now)
 	g := Gone(*prev, now)
-	for name, c := range map[string]builder.DigikalaQuote{"refresh": q, "gone": g} {
+	for name, c := range map[string]builder.Offer{"refresh": q, "gone": g} {
 		if c.PriceTomans == nil || *c.PriceTomans != 9_500_000 || !c.FetchedAt.Equal(then) || c.InStock || !c.CheckedAt.Equal(now) {
 			t.Fatalf("%s: unexpected quote: %+v", name, c)
 		}
@@ -40,8 +41,8 @@ func TestRefreshKeepsLastPriceWhenUnavailable(t *testing.T) {
 
 func TestRefreshIgnoresPreviousForOtherProduct(t *testing.T) {
 	then := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	prev := &builder.DigikalaQuote{ProductID: 7, PriceTomans: ptr(9_500_000), FetchedAt: then, InStock: true, CheckedAt: then}
-	q := Refresh(prev, Product{ID: 8}, then.Add(time.Hour))
+	prev := &builder.Offer{Shop: "digikala", ListingID: "7", PriceTomans: ptr(9_500_000), FetchedAt: then, InStock: true, CheckedAt: then}
+	q := Refresh(prev, shop.Listing{Ref: shop.Ref{Shop: "digikala", ID: "8"}}, then.Add(time.Hour))
 	if q.PriceTomans != nil {
 		t.Fatalf("price carried over: %+v", q)
 	}
@@ -49,13 +50,13 @@ func TestRefreshIgnoresPreviousForOtherProduct(t *testing.T) {
 
 func TestSignerRoundTripAndTamper(t *testing.T) {
 	s := NewSigner(strings.Repeat("x", 32))
-	q := builder.DigikalaQuote{ProductID: 7, Title: "Ryzen", PriceTomans: ptr(1), FetchedAt: time.Unix(1, 0).UTC(), CheckedAt: time.Unix(1, 0).UTC()}
+	q := builder.Offer{Shop: "digikala", ListingID: "7", Title: "Ryzen", PriceTomans: ptr(1), FetchedAt: time.Unix(1, 0).UTC(), CheckedAt: time.Unix(1, 0).UTC()}
 	token := s.Sign(q)
 	got, err := s.Verify(token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ProductID != 7 || got.Title != "Ryzen" || got.PriceTomans == nil || *got.PriceTomans != 1 || !got.FetchedAt.Equal(q.FetchedAt) || !got.CheckedAt.Equal(q.CheckedAt) || got.InStock {
+	if got.ListingID != "7" || got.Title != "Ryzen" || got.PriceTomans == nil || *got.PriceTomans != 1 || !got.FetchedAt.Equal(q.FetchedAt) || !got.CheckedAt.Equal(q.CheckedAt) || got.InStock {
 		t.Fatalf("round trip mismatch: %+v", got)
 	}
 

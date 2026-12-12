@@ -433,7 +433,7 @@
 .vertical-card.is-soon h3, .vertical-card.is-soon p { opacity: .75; }
 @media (prefers-reduced-motion: reduce) { .vertical-card.is-live { transition: none; } .vertical-card.is-live:hover { transform: none; } }
 
-/* ---------- Digikala pricing ---------- */
+/* ---------- Shop pricing ---------- */
 .segmented { display: grid; gap: 6px; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .segmented legend { padding: 0; margin-block-end: 6px; font-weight: 650; font-size: var(--text-sm); }
 .segmented-options {
@@ -459,7 +459,20 @@
   display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; white-space: nowrap;
   background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-xs); font-weight: 700;
 }
-.source-tag.is-digikala { background: var(--primary-soft); color: var(--primary); }
+.shop-mark {
+  display: inline-grid; flex: none; place-items: center; inline-size: 18px; block-size: 18px; border-radius: 5px;
+  background: var(--muted); color: #fff; font-size: 11px; font-weight: 800; line-height: 1; vertical-align: middle;
+}
+.shop-mark::before { content: attr(data-letter); }
+/* The shops' own icons, served from public/shops; they replace the initial. */
+.shop-mark[data-shop-mark='digikala'] { background: url('/shops/digikala.png') center / contain no-repeat; }
+.shop-mark[data-shop-mark='technolife'] { background: #fff url('/shops/technolife.png') center / auto 14px no-repeat; }
+.shop-mark[data-shop-mark='digikala']::before, .shop-mark[data-shop-mark='technolife']::before { content: none; }
+.shop-badge {
+  display: inline-flex; align-items: center; justify-self: start; gap: 6px; max-inline-size: 100%;
+  padding-block: 2px; padding-inline: 3px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink); font-size: var(--text-xs); font-weight: 700;
+}
 
 .dk-image { flex: none; border-radius: var(--radius-sm); border: 1px solid var(--line); background: #fff; object-fit: contain; }
 .dk-image.is-empty { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
@@ -497,8 +510,27 @@
 .picker-info { display: grid; gap: 2px; min-inline-size: 0; }
 .picker-title { font-weight: 700; font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .picker-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s2); }
+.picker-result.picker-part { grid-template-columns: 64px minmax(0, 1fr); align-items: start; }
+.offer-rows { display: grid; gap: var(--s2); margin-block-start: var(--s2); }
+.offer-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s3); padding: var(--s2) 0; border-block-start: 1px solid var(--line);
+}
+.offer-row.is-unpriced .offer-shop { color: var(--ink-soft); }
+.offer-shop { font-weight: 700; font-size: var(--text-sm); min-inline-size: 5.5em; }
+.offer-row .button { margin-inline-start: auto; }
+.part-shops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s3); margin: 0; padding: 0; list-style: none; }
+.part-shops li { display: inline-flex; align-items: center; gap: 6px; }
+.other-offers { display: grid; gap: var(--s1); min-inline-size: 0; }
+.other-offers ul { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.other-offers li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s3); padding: var(--s2) var(--s3); font-size: var(--text-sm); }
+.other-offers li + li { border-block-start: 1px solid var(--line); }
+.other-offer-price { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s2); }
+.other-offer-diff { color: var(--muted); }
+.other-offer-diff.is-less { color: var(--ok); font-weight: 700; }
+.other-offers .dk-link { margin-inline-start: auto; }
+.cheaper-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s2); font-size: var(--text-sm); color: var(--primary); }
 @media (min-width: 560px) {
-  .picker-result { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; }
+  .picker-result:not(.picker-part) { grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; }
   .picker-result > .button { grid-column: auto; }
 }
 @media (min-width: 768px) {
@@ -542,9 +574,17 @@ label .ai-mark { margin-inline-start: 4px; }
 .step-progress { font-size: var(--text-sm); }
 .step-title { font-size: var(--text-lg); overflow-wrap: anywhere; }
 .step-options { display: flex; flex-wrap: wrap; gap: var(--s2); }
+/* A long brand list scrolls in place, so the step's buttons stay in reach. */
+.step-options-long { max-block-size: 15rem; overflow-y: auto; padding: 2px; }
+.step-search { inline-size: 100%; max-inline-size: 20rem; min-inline-size: 0; }
+.step-more { justify-self: start; }
+.step-maker summary { cursor: pointer; display: flex; justify-content: space-between; gap: var(--s2); font-weight: 600; }
+.step-maker[open] summary { margin-block-end: var(--s2); }
 .step-option { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 .step-option[aria-pressed='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--ink); font-weight: 650; }
 .step-group { display: grid; gap: var(--s2); }
+.step-mode[aria-pressed='true'] { background: var(--primary-soft); color: var(--ink); font-weight: 650; }
+.step-options-except .step-option[aria-pressed='true'] { background: var(--surface); border-color: var(--line); color: var(--muted); text-decoration: line-through; }
 .step-drive { display: grid; gap: var(--s3); margin: 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius-sm); min-inline-size: 0; }
 .step-drive legend { padding-inline: var(--s1); font-weight: 650; }
 .step-budget input, .interview-steps textarea { inline-size: 100%; min-inline-size: 0; }
@@ -564,6 +604,16 @@ label .ai-mark { margin-inline-start: 4px; }
 .interview-part-category { color: var(--muted); font-size: var(--text-sm); }
 .interview-part-name { overflow-wrap: anywhere; }
 .interview-part-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.interview-offers { display: grid; gap: var(--s1); min-inline-size: 0; }
+.interview-offers ul { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); }
+.interview-offers li + li { border-block-start: 1px solid var(--line); }
+.interview-offer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px var(--s3);
+  min-block-size: 44px; padding: var(--s2) var(--s3); color: inherit; text-decoration: none; font-size: var(--text-sm);
+}
+.interview-offer:hover { background: var(--primary-soft); }
+.interview-offer-shop { display: inline-flex; align-items: center; gap: var(--s1); font-weight: 700; color: var(--primary); }
+.interview-offer-price { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 2px var(--s2); }
 .interview-why { color: var(--ink-soft); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .interview-why span { font-weight: 650; }
 .interview-alternatives { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -571,6 +621,11 @@ label .ai-mark { margin-inline-start: 4px; }
 .interview-alternative { max-inline-size: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .interview-short, .interview-checks { justify-self: start; max-inline-size: 100%; white-space: normal; border-radius: var(--radius); }
 .interview-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+/* A build that fails its checks says which ones, and the AI's reason. */
+.interview-failed { display: grid; gap: var(--s2); padding: var(--s3); border: 1px solid var(--bad); border-radius: var(--radius); background: var(--bad-soft); }
+.interview-failed-title { display: flex; align-items: center; gap: var(--s2); margin: 0; color: var(--bad); font-weight: 600; }
+.interview-failed ul { margin: 0; padding-inline-start: var(--s4); display: grid; gap: var(--s1); }
+.interview-problem { margin: 0; }
 
 /* Several drives on the storage step, and the RAM count. */
 .drive-list { display: grid; gap: var(--s2); padding: var(--s3); margin-block-end: var(--s3); }

@@ -9,7 +9,7 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specparse"
 )
 
@@ -67,10 +67,16 @@ func FieldGuide(category builder.Category, field string) string {
 }
 
 // Prompt asks for the specified fields. A nil list asks for every needed field.
-func Prompt(category builder.Category, specs pricing.ProductSpecs, fields []string) []llm.Message {
+func Prompt(category builder.Category, specs shop.ProductSpecs, fields []string) []llm.Message {
+	return PromptWithMaker(category, specs, fields, false)
+}
+
+// PromptWithMaker is Prompt that, when maker is true, also asks for the maker's
+// model name, which matches the listing to the same part in other shops.
+func PromptWithMaker(category builder.Category, specs shop.ProductSpecs, fields []string, maker bool) []llm.Message {
 	name := categoryNames[category]
 	var sys strings.Builder
-	sys.WriteString("You read PC part specifications from a Digikala product page.\n")
+	sys.WriteString("You read PC part specifications from a shop's product page.\n")
 	fmt.Fprintf(&sys, "Category: %s\n", category)
 	sys.WriteString("Reply with one JSON object only, no prose, with these keys:\n")
 	fmt.Fprintf(&sys, `- "matchesCategory": true, or false when the product is not a %s`+"\n", name)
@@ -80,6 +86,9 @@ func Prompt(category builder.Category, specs pricing.ProductSpecs, fields []stri
 	for _, field := range fields {
 		fmt.Fprintf(&sys, "- %s\n", FieldGuide(category, field))
 	}
+	if maker {
+		sys.WriteString(`- "makerModel": the maker's own model name in Latin letters, with brand and model number but without the product type or colour, e.g. "MSI GeForce RTX 4060 Ti Gaming X Slim 16G"` + "\n")
+	}
 	sys.WriteString("Use null for anything the page does not state. Never guess.")
 
 	return []llm.Message{
@@ -88,7 +97,7 @@ func Prompt(category builder.Category, specs pricing.ProductSpecs, fields []stri
 	}
 }
 
-func userMessage(specs pricing.ProductSpecs) string {
+func userMessage(specs shop.ProductSpecs) string {
 	var b strings.Builder
 	b.WriteString(truncateRunes("Product: "+specs.Title, maxUserRunes))
 	used := utf8.RuneCountInString(b.String())

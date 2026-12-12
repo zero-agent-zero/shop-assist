@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { SpecChips, SpecSourceLink, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
+import { ShopBadge, ShopMark, shopOfRef } from '../../components/Shop'
 import { useI18n } from '../../i18n'
-import { categoryFields, countFields, driveTypes, requiredCategories, type Category, type Part, type SignedQuote, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
-import { amountValue, maxMemoryCount, slotId, unitsOf, type DraftPart, type Slot } from '../../lib/draft'
-import { DigikalaPicker, ProductImage } from './DigikalaPicker'
+import { categoryFields, countFields, driveTypes, requiredCategories, type Category, type Cheaper, type Part, type SignedOffer, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
+import { amountValue, categoryOf, maxMemoryCount, slotId, unitsOf, type DraftPart, type Slot } from '../../lib/draft'
+import { OtherOffers } from '../../components/OtherOffers'
+import { ShopPicker, ProductImage } from './ShopPicker'
 import { AmountField } from './fields'
 
 const memoryOptions = ['DDR4', 'DDR5', 'DDR3']
@@ -96,11 +98,11 @@ function CustomPartForm({ category, current, reading, onSave }: {
   </form>
 }
 
-/** Finding a custom part on Digikala; when AI reading is on, its specs are read for the user to check. */
+/** Finding a custom part in the shops; when AI reading is on, its specs are read for the user to check. */
 export type AiActions = {
   enabled: boolean
   reading: boolean
-  onFind: (quote: SignedQuote) => void
+  onFind: (quote: SignedOffer) => void
 }
 
 /** The selected custom part's specs: the read in progress, its chips with ✨ marks, and any note. */
@@ -122,29 +124,78 @@ function PartSpecs({ category, selected, reading }: { category: Category; select
   </div>
 }
 
-/** What the builder can do with Digikala prices. When disabled, existing Digikala prices still show. */
-export type DigikalaActions = {
+/** Each shop's price of a stored part, with the cheapest marked when more than one shop sells it. */
+function PartShops({ part }: { part: Part }) {
+  const { t, formatToman } = useI18n()
+  const offers = part.offers?.length ? part.offers : part.ref ? [{ shop: shopOfRef(part.ref), priceTomans: null, inStock: true }] : []
+  if (offers.length === 0) return null
+  const sellable = (offer: { priceTomans: number | null; inStock: boolean }) => offer.inStock && offer.priceTomans !== null
+  const cheapest = offers.filter(sellable).length > 1 ? offers.find(sellable) : undefined
+  return <ul className="part-shops" data-testid="part-shops">
+    {offers.map((offer, index) => <li key={`${offer.shop}-${index}`} data-shop={offer.shop} data-testid="part-shop">
+      <ShopBadge code={offer.shop} />
+      {offer.priceTomans !== null && <strong className="money small"><bdi>{formatToman(offer.priceTomans)}</bdi></strong>}
+      {!offer.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+      {offer === cheapest && <span className="pill ok" data-testid="part-cheapest">{t('builder.price.cheapest')}</span>}
+    </li>)}
+  </ul>
+}
+
+/** What the builder can do with shop prices. When disabled, existing shop prices still show. */
+export type ShopActions = {
   enabled: boolean
-  onPick: (slot: Slot, quote: SignedQuote) => void
+  onPick: (slot: Slot, quote: SignedOffer) => void
   onManual: (slot: Slot) => void
   /** Refreshes the parts' quotes and resolves to an error message, or '' when every price updated. */
   onUpdate: (slots: Slot[]) => Promise<string>
+  /** Cheaper in-stock offers of the same parts, found by the last refresh. */
+  cheaper: Partial<Record<Slot, Cheaper>>
+  /** Moves the part to its cheaper offer and resolves to an error message, or '' on success. */
+  onSwitch: (slot: Slot) => Promise<string>
 }
 
-function DigikalaCard({ signed, cardRef, actions }: {
-  signed: SignedQuote
+/** "Cheaper at <shop>" with a button that switches the part to that offer. Never switches by itself. */
+export function CheaperHint({ slot, actions, name }: { slot: Slot; actions: ShopActions; name?: string }) {
+  const { t, formatToman, shopName } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const hint = actions.cheaper[slot]
+  if (!hint || !actions.enabled) return null
+  const shop = shopName(hint.shop)
+  async function switchNow() {
+    setBusy(true)
+    try {
+      setMessage(await actions.onSwitch(slot))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <div className="cheaper-hint" data-testid="cheaper-hint">
+    <ShopMark code={hint.shop} />
+    <span>{t('builder.price.cheaperAt', { shop, price: formatToman(hint.priceTomans) })}</span>
+    <button type="button" className="button secondary small" data-testid="cheaper-switch" disabled={busy} onClick={switchNow}>
+      {busy ? t('builder.price.switching') : t('builder.price.switchTo', { shop })}
+      {name && <span className="visually-hidden"> — {name}</span>}
+    </button>
+    {message && <span className="field-error" role="status">{message}</span>}
+  </div>
+}
+
+function ShopCard({ signed, cardRef, actions }: {
+  signed: SignedOffer
   cardRef: RefObject<HTMLDivElement | null>
   actions?: ReactNode
 }) {
-  const { t, formatToman, formatDate } = useI18n()
+  const { t, formatToman, formatDate, shopName } = useI18n()
   const titleId = useId()
-  const { quote } = signed
+  const quote = signed.offer
   return <div className="dk-card" data-testid="digikala-card" ref={cardRef} tabIndex={-1} role="group" aria-labelledby={titleId}>
     <ProductImage src={quote.image} size={72} />
     <div className="dk-info">
       <a id={titleId} className="dk-title" href={quote.url} target="_blank" rel="noopener noreferrer">
         <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
       </a>
+      <ShopBadge code={quote.shop} label={t('builder.price.soldBy', { shop: shopName(quote.shop) })} testId="shop-tag" />
       <div className="dk-meta" aria-live="polite">
         {quote.priceTomans !== null
           ? <strong className="money small">{formatToman(quote.priceTomans)}</strong>
@@ -162,7 +213,7 @@ function DigikalaCard({ signed, cardRef, actions }: {
 function MemoryCount({ selected, onQuantity }: { selected: DraftPart; onQuantity: (quantity: number) => void }) {
   const { t, formatNumber, formatToman } = useI18n()
   const count = unitsOf(selected)
-  const unit = selected.priceSource === 'digikala' && selected.digikala ? selected.digikala.quote.priceTomans : amountValue(selected.price)
+  const unit = selected.signed ? selected.signed.offer.priceTomans : amountValue(selected.price)
   const id = useId()
   return <div className="count-control">
     <span className="field-label" id={id}>{t('builder.count')}</span>
@@ -179,11 +230,11 @@ function MemoryCount({ selected, onQuantity }: { selected: DraftPart; onQuantity
   </div>
 }
 
-function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuantity }: {
+function PricePanel({ slot, label, selected, shopActions, onPrice, onRemove, onQuantity }: {
   slot: Slot
   label: string
   selected: DraftPart
-  digikala: DigikalaActions
+  shopActions: ShopActions
   onPrice: (price: string) => void
   onRemove: () => void
   /** Memory only: changes the count. */
@@ -191,29 +242,29 @@ function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuan
 }) {
   const { t, formatDate } = useI18n()
   const base = useId()
-  const signed = selected.priceSource === 'digikala' ? selected.digikala : undefined
-  const [wantDigikala, setWantDigikala] = useState(false)
+  const signed = selected.signed
+  const [wantShop, setWantShop] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const card = useRef<HTMLDivElement>(null)
-  const mode = signed || (digikala.enabled && wantDigikala) ? 'digikala' : 'manual'
+  const mode = signed || (shopActions.enabled && wantShop) ? 'shop' : 'manual'
 
   function chooseManual() {
-    setWantDigikala(false)
+    setWantShop(false)
     setMessage('')
-    if (signed) digikala.onManual(slot)
+    if (signed) shopActions.onManual(slot)
   }
 
-  /** Switching to Digikala with no product picked yet opens the search right away. */
-  function chooseDigikala() {
-    setWantDigikala(true)
+  /** Switching to a shop with no product picked yet opens the search right away. */
+  function chooseShop() {
+    setWantShop(true)
     setMessage('')
     if (!signed) setPickerOpen(true)
   }
 
-  function pick(quote: SignedQuote) {
-    digikala.onPick(slot, quote)
+  function pick(quote: SignedOffer) {
+    shopActions.onPick(slot, quote)
     setPickerOpen(false)
     setMessage('')
     window.requestAnimationFrame(() => card.current?.focus())
@@ -223,7 +274,7 @@ function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuan
     setBusy(true)
     setMessage('')
     try {
-      setMessage(await digikala.onUpdate([slot]))
+      setMessage(await shopActions.onUpdate([slot]))
     } finally {
       setBusy(false)
     }
@@ -231,7 +282,7 @@ function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuan
 
   return <div className="price-panel">
     {selected.source === 'custom' && <p className="byline"><Icon name="user" size="sm" />{t('builder.custom.byYou')}: <bdi>{selected.name}</bdi></p>}
-    {digikala.enabled && <fieldset className="segmented">
+    {shopActions.enabled && <fieldset className="segmented">
       <legend>{t('builder.price.source')}</legend>
       <div className="segmented-options">
         <label data-testid="price-source-manual">
@@ -239,9 +290,9 @@ function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuan
           <span>{t('builder.price.manual')}</span>
         </label>
         <label data-testid="price-source-digikala">
-          <input type="radio" name={base + '-source'} value="digikala" checked={mode === 'digikala'}
-            onChange={chooseDigikala} />
-          <span>{t('builder.price.digikala')}</span>
+          <input type="radio" name={base + '-source'} value="shop" checked={mode === 'shop'}
+            onChange={chooseShop} />
+          <span>{t('builder.price.shop')}</span>
         </label>
       </div>
     </fieldset>}
@@ -251,7 +302,7 @@ function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuan
         id={slotId(slot) + '-price'}
         note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
       : signed
-        ? <DigikalaCard signed={signed} cardRef={card} actions={digikala.enabled ? <>
+        ? <ShopCard signed={signed} cardRef={card} actions={shopActions.enabled ? <>
           <button type="button" className="button secondary small" data-testid="digikala-update" disabled={busy} onClick={update}>
             {busy ? t('builder.price.updating') : t('builder.price.update')}
           </button>
@@ -260,20 +311,22 @@ function PricePanel({ slot, label, selected, digikala, onPrice, onRemove, onQuan
         : <>
           {/* Until a product is picked the part is still priced manually, so that price stays visible and editable. */}
           <button type="button" className="button secondary dk-search" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}>
-            <Icon name="search" size="sm" />{t('builder.price.searchDigikala')}
+            <Icon name="search" size="sm" />{t('builder.price.searchShops')}
           </button>
           <AmountField label={t('builder.price.label')} hint={t('builder.price.manualUntilPicked')} value={selected.price} onChange={onPrice}
             id={slotId(slot) + '-price'} />
         </>}
+    {signed && <CheaperHint slot={slot} actions={shopActions} />}
+    {signed && <OtherOffers current={signed.offer} />}
     <p className={message ? 'field-error' : 'visually-hidden'} role="status">{message}</p>
 
-    {pickerOpen && <DigikalaPicker open initialQuery={label} onPick={pick} onClose={() => setPickerOpen(false)} />}
+    {pickerOpen && <ShopPicker open initialQuery={label} category={categoryOf(slot)} onPick={pick} onClose={() => setPickerOpen(false)} />}
     {onQuantity && <MemoryCount selected={selected} onQuantity={onQuantity} />}
     <button type="button" className="text-button danger" onClick={onRemove}><Icon name="trash" size="sm" />{t('builder.remove')}</button>
   </div>
 }
 
-export function PartStep({ category, slot = category, parts, selected, suggestions, stepLabel, nextLabel, digikala, ai, onChoose, onCustom, onRemove, onPrice, onQuantity, onBack, onNext, isFirst, children }: {
+export function PartStep({ category, slot = category, parts, selected, suggestions, stepLabel, nextLabel, shopActions, ai, onChoose, onCustom, onRemove, onPrice, onQuantity, onBack, onNext, isFirst, children }: {
   category: Category
   /** The slot this step edits; a drive slot on the storage step. Defaults to the category. */
   slot?: Slot
@@ -282,7 +335,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
   suggestions?: Suggestion[]
   stepLabel: string
   nextLabel: string
-  digikala: DigikalaActions
+  shopActions: ShopActions
   ai: AiActions
   onChoose: (part: Part) => void
   onCustom: (name: string, specs: Specs) => void
@@ -314,7 +367,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
   const fitCount = visible.filter(item => item.status === 'match' || item.status === 'warning').length
   const optional = !requiredCategories.includes(category)
 
-  function find(quote: SignedQuote) {
+  function find(quote: SignedOffer) {
     setFindOpen(false)
     setCustomOpen(true)
     ai.onFind(quote)
@@ -342,7 +395,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
 
     <ul className="part-list">
       {visible.map(({ part, status }, index) => {
-        const isSelected = selected?.source === part.id || selected?.storedPartId === part.id || (Boolean(part.digikalaProductId) && selected?.digikala?.quote.productId === part.digikalaProductId)
+        const isSelected = selected?.source === part.id || selected?.storedPartId === part.id || (Boolean(part.ref) && selected?.signed?.ref === part.ref)
         return <li key={part.id} className={isSelected ? 'is-selected' : undefined}>
           {index === firstConflict && <h3 className="part-divider">{t('builder.conflictGroup')}</h3>}
           <div className="part-card">
@@ -353,6 +406,7 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
                 <span className="part-brand">{part.manufacturer}</span>
                 <span className="part-model"><bdi dir="auto">{locale === 'en' && part.modelEn ? part.modelEn : part.model}</bdi></span>
                 <SpecChips category={category} specs={part.specs} />
+                <PartShops part={part} />
               </span>
               <span className="part-fit">
                 {status && <><StatusIcon status={status} />{t(`builder.fit.${status}`)}</>}
@@ -366,12 +420,12 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
         </li>
       })}
     </ul>
-    {/* No stored parts yet: point straight to the Digikala search, without
+    {/* No stored parts yet: point straight to the shop search, without
         opening the modal on its own (that would block the whole page). */}
     {parts.length === 0
       ? <div className="empty-note empty-store" data-testid="empty-store">
         <p>{t('builder.emptyStore')}</p>
-        {digikala.enabled && <button type="button" className="button primary" aria-haspopup="dialog" onClick={() => setFindOpen(true)}>
+        {shopActions.enabled && <button type="button" className="button primary" aria-haspopup="dialog" onClick={() => setFindOpen(true)}>
           <Icon name="search" size="sm" />{t('builder.ai.find')}
         </button>}
       </div>
@@ -386,20 +440,20 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
           <Icon name="search" size="sm" />{t('builder.ai.find')}
         </button>}
       </div>
-      {findOpen && <DigikalaPicker open initialQuery={t(`categories.${category}.name`)} onPick={find} onClose={() => setFindOpen(false)} />}
+      {findOpen && <ShopPicker open initialQuery={t(`categories.${category}.name`)} category={category} onPick={find} onClose={() => setFindOpen(false)} />}
       {/* Remount when the part changes from outside (a picked product or a finished read) so the form shows it. */}
       {customOpen && <CustomPartForm key={category + (selected?.source ?? '') + (selected?.name ?? '') + JSON.stringify(selected?.specs ?? {})}
         category={category} current={selected} reading={ai.reading} onSave={onCustom} />}
       {selected?.source === 'custom' && <div className="part-card is-selected">
         <PartSpecs category={category} selected={selected} reading={ai.reading} />
-        <PricePanel slot={slot} label={selected.name} selected={selected} digikala={digikala} onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
+        <PricePanel slot={slot} label={selected.name} selected={selected} shopActions={shopActions} onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
       </div>}
     </div>
 
     {selected && selected.source !== 'custom' && <div className="part-card is-selected">
       <bdi>{selected.name}</bdi>
       <SpecChips category={category} specs={selected.specs} />
-      <PricePanel slot={slot} label={selected.name} selected={selected} digikala={digikala}
+      <PricePanel slot={slot} label={selected.name} selected={selected} shopActions={shopActions}
         onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
     </div>}
 

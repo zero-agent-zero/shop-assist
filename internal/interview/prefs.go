@@ -1,11 +1,12 @@
 package interview
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 // shareNudge multiplies one category's budget share.
@@ -119,7 +120,7 @@ var brandKeywords = map[builder.Category]map[string][]string{
 	},
 }
 
-// persianBrand is the brand word added to a Digikala search.
+// persianBrand is the brand word added to a shop search.
 var persianBrand = map[string]string{"intel": "اینتل", "amd": "ای ام دی", "nvidia": "انویدیا"}
 
 // brandFor is the brand the visitor chose for a slot, or "".
@@ -137,6 +138,12 @@ func brandFor(n Needs, slot builder.Category) string {
 		return n.SSDBrand
 	case SlotHDD:
 		return n.HDDBrand
+	case builder.Power:
+		return n.PowerBrand
+	case builder.Case:
+		return n.CaseBrand
+	case builder.Cooler:
+		return n.CoolerBrand
 	}
 	return ""
 }
@@ -156,9 +163,9 @@ func matchesBrand(slot builder.Category, brandID, text string) bool {
 	if brandID == "" {
 		return true
 	}
-	if g := slotGroup(slot); g != "" {
+	if g := slotGroup(slot); g != "" && slot != builder.Graphics {
 		b, ok := groupBrand(g, brandID)
-		return ok && namesBrand(b, titleText(pricing.Product{Title: text}))
+		return ok && namesBrand(b, titleText(shop.Listing{Title: text}))
 	}
 	text = strings.ToLower(text) + " "
 	for _, k := range brandKeywords[slot][brandID] {
@@ -169,7 +176,7 @@ func matchesBrand(slot builder.Category, brandID, text string) bool {
 	return false
 }
 
-// brandWord is the word added to a Digikala search for a brand: Persian for
+// brandWord is the word added to a shop search for a brand: Persian for
 // CPU and graphics brands, else the brand's first Persian word.
 func brandWord(slot builder.Category, brandID string) string {
 	if w, ok := persianBrand[brandID]; ok && (slot == builder.CPU || slot == builder.Graphics) {
@@ -179,12 +186,80 @@ func brandWord(slot builder.Category, brandID string) string {
 	if !ok {
 		return ""
 	}
-	for _, w := range b.words {
-		if w = strings.TrimSpace(w); w != "" && !isLatin(w) {
-			return w
-		}
+	return searchWord(b)
+}
+
+// searchWord is the brand's Persian spelling, else its first word.
+func searchWord(b brand) string {
+	if w := persianName(b); w != "" {
+		return w
 	}
 	return strings.TrimSpace(b.words[0])
+}
+
+// slotMaker is the maker chosen apart from the slot's brand: a graphics
+// card's, whose brand is its chip.
+func slotMaker(n Needs, slot builder.Category) (brand, bool) {
+	if slot != builder.Graphics || n.GPUMaker == "" {
+		return brand{}, false
+	}
+	return groupBrand(groupGraphics, n.GPUMaker)
+}
+
+// excludedFor are the ids of the brands the visitor excluded for a slot.
+func excludedFor(n Needs, slot builder.Category) []string {
+	return n.ExcludedBrands[slotGroup(slot)]
+}
+
+// namesExcluded reports whether a title names a brand excluded for the slot.
+func namesExcluded(n Needs, slot builder.Category, text string) bool {
+	padded := titleText(shop.Listing{Title: text})
+	return slices.ContainsFunc(excludedFor(n, slot), func(id string) bool {
+		b, ok := groupBrand(slotGroup(slot), id)
+		return ok && namesBrand(b, padded)
+	})
+}
+
+// allowedQueries are further searches for a slot with excluded brands, naming
+// brands still allowed: the excluded ones may fill the plain search's results.
+func allowedQueries(n Needs, slot builder.Category, query string) []string {
+	excluded := excludedFor(n, slot)
+	if len(excluded) == 0 {
+		return nil
+	}
+	var out []string
+	for _, b := range brandTable[slotGroup(slot)] {
+		if len(out) == 3 {
+			break
+		}
+		if with := query + " " + searchWord(b); !slices.Contains(excluded, b.id) && utf8.RuneCountInString(with) <= 80 {
+			out = append(out, with)
+		}
+	}
+	return out
+}
+
+// matchesSlot reports whether a title fits every brand chosen or excluded for
+// the slot.
+func matchesSlot(n Needs, slot builder.Category, text string) bool {
+	if namesExcluded(n, slot, text) {
+		return false
+	}
+	if m, ok := slotMaker(n, slot); ok && !namesBrand(m, titleText(shop.Listing{Title: text})) {
+		return false
+	}
+	return matchesBrand(slot, brandFor(n, slot), text)
+}
+
+// slotQuery adds the chosen brands to a slot's search.
+func slotQuery(n Needs, slot builder.Category, query string) string {
+	out := brandQuery(slot, query, brandFor(n, slot))
+	if m, ok := slotMaker(n, slot); ok && !namesBrand(m, titleText(shop.Listing{Title: out})) {
+		if with := out + " " + searchWord(m); utf8.RuneCountInString(with) <= 80 {
+			return with
+		}
+	}
+	return out
 }
 
 func isLatin(s string) bool {

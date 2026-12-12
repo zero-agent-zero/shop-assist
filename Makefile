@@ -5,7 +5,7 @@
 # Only Docker:
 #   make docker-dev   the same stack, all in containers
 #
-# Optional integrations (OPENAI_*, DIGIKALA_*, ...) are read from .env when it
+# Optional integrations (OPENAI_*, SHOP*, ...) are read from .env when it
 # exists. Local-dev values for the database, OTP secret and origin always win,
 # so a production-style .env cannot point the dev API at the wrong database.
 SHELL := /bin/bash

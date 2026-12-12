@@ -5,7 +5,6 @@ package specverify
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -14,14 +13,15 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/catalog"
+	"shop-assist/internal/shop"
 )
 
-// Candidate is a Digikala part to verify.
+// Candidate is a shop listing to verify.
 type Candidate struct {
-	ProductID int64
-	Category  builder.Category
-	Title     string        // Digikala title
-	Specs     builder.Specs // AI-read from Digikala
+	Ref      shop.Ref
+	Category builder.Category
+	Title    string        // Digikala title
+	Specs    builder.Specs // AI-read from Digikala
 }
 
 // Report is the model's final JSON.
@@ -80,7 +80,7 @@ func isOptional(field string) bool { return slices.Contains(optionalFields, fiel
 // every required field must be confirmed (matching the candidate) or
 // corrected with a value our own normalization accepts.
 func Decide(c Candidate, r Report, fetched map[string]bool) (catalog.Part, bool) {
-	if !builder.ValidCategory(c.Category) || c.ProductID <= 0 || r.Identity != statusConfirmed {
+	if !builder.ValidCategory(c.Category) || c.Ref.IsZero() || r.Identity != statusConfirmed {
 		return catalog.Part{}, false
 	}
 	manufacturer, model := strings.TrimSpace(r.Manufacturer), strings.TrimSpace(r.Model)
@@ -132,15 +132,14 @@ func Decide(c Candidate, r Report, fetched map[string]bool) (catalog.Part, bool)
 	if err := builder.ValidateSpecs(c.Category, specs); err != nil {
 		return catalog.Part{}, false
 	}
+	ref := c.Ref
 	return catalog.Part{
-		ID:                fmt.Sprintf("dk-%d", c.ProductID),
-		Category:          c.Category,
-		Manufacturer:      manufacturer,
-		Model:             model,
-		SourceURL:         r.SourceURL,
-		Specs:             specs,
-		Origin:            catalog.OriginLearned,
-		DigikalaProductID: c.ProductID,
+		Category:     c.Category,
+		Manufacturer: manufacturer,
+		Model:        model,
+		SourceURL:    r.SourceURL,
+		Specs:        specs,
+		Ref:          &ref,
 	}, true
 }
 

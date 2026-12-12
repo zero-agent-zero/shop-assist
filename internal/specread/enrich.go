@@ -6,25 +6,25 @@ import (
 	"time"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 const webTimeout = 15 * time.Second
 
 type webJob struct {
-	productID int64
-	category  builder.Category
-	title     string
-	result    Result
+	ref      shop.Ref
+	category builder.Category
+	title    string
+	result   Result
 }
 
 // Enrich fills any remaining gaps from the optional web source and persists
 // the result. It can reuse a previous table read without asking the model again.
-func (r *Reader) Enrich(ctx context.Context, productID int64, category builder.Category, title string, res Result, allow func() bool) Result {
-	job := webJob{productID, category, title, res}
+func (r *Reader) Enrich(ctx context.Context, ref shop.Ref, category builder.Category, title string, res Result, allow func() bool) Result {
+	job := webJob{ref, category, title, res}
 	out := r.webLookup(ctx, job, allow, true)
 	if changed(category, res, out) {
-		if row := r.cacheRow(productID, category, out, r.o.Model, pricing.ProductSpecs{Title: title}); row != nil {
+		if row := r.cacheRow(ref, category, out, r.o.Model, shop.ProductSpecs{Title: title}); row != nil {
 			r.save(ctx, *row)
 		}
 	}
@@ -88,7 +88,7 @@ func (r *Reader) recentMiss(job webJob) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	at, ok := r.webMisses[flightKey(job.productID, job.category)]
+	at, ok := r.webMisses[flightKey(job.ref, job.category)]
 	return ok && r.o.Now().Sub(at) < webMissTTL
 }
 
@@ -99,7 +99,7 @@ func (r *Reader) noteMiss(job webJob) {
 	if r.webMisses == nil {
 		r.webMisses = make(map[string]time.Time)
 	}
-	r.webMisses[flightKey(job.productID, job.category)] = r.o.Now()
+	r.webMisses[flightKey(job.ref, job.category)] = r.o.Now()
 }
 
 // changed reports a result worth storing: fewer gaps, or a new lookup miss
@@ -114,7 +114,7 @@ func (r *Reader) deferWeb(job webJob) {
 	if r.webQueue == nil || (r.recentMiss(job) && (!job.result.TableReadAt.IsZero() || r.o.Tables == nil)) {
 		return
 	}
-	key := flightKey(job.productID, job.category)
+	key := flightKey(job.ref, job.category)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.queuedWeb[key] {
@@ -142,10 +142,10 @@ func (r *Reader) RunWebQueue(ctx context.Context, allow func() bool) {
 func (r *Reader) processWeb(ctx context.Context, job webJob, allow func() bool) {
 	defer func() {
 		r.mu.Lock()
-		delete(r.queuedWeb, flightKey(job.productID, job.category))
+		delete(r.queuedWeb, flightKey(job.ref, job.category))
 		r.mu.Unlock()
 	}()
-	if stored, _, ok := r.cached(ctx, job.productID, job.category); ok {
+	if stored, _, ok := r.cached(ctx, job.ref, job.category); ok {
 		if !stored.MatchesCategory {
 			return
 		}
@@ -158,11 +158,11 @@ func (r *Reader) processWeb(ctx context.Context, job webJob, allow func() bool) 
 		job.result = stored
 	}
 	out := r.webLookup(ctx, job, allow, false)
-	if len(Missing(job.category, out.Specs)) > 0 && r.recentMiss(webJob{job.productID, job.category, job.title, out}) {
+	if len(Missing(job.category, out.Specs)) > 0 && r.recentMiss(webJob{job.ref, job.category, job.title, out}) {
 		out = r.tableFallback(ctx, job, out, allow)
 	}
 	if changed(job.category, job.result, out) {
-		if row := r.cacheRow(job.productID, job.category, out, r.o.Model, pricing.ProductSpecs{Title: job.title}); row != nil {
+		if row := r.cacheRow(job.ref, job.category, out, r.o.Model, shop.ProductSpecs{Title: job.title}); row != nil {
 			r.save(ctx, *row)
 		}
 	}
@@ -183,7 +183,7 @@ func (r *Reader) tableFallback(ctx context.Context, job webJob, res Result, allo
 		return res
 	}
 	loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
-	table, err := r.o.Tables.Specs(loadCtx, job.productID)
+	table, err := r.o.Tables.Specs(loadCtx, job.ref)
 	cancel()
 	if err != nil {
 		return res
@@ -191,7 +191,7 @@ func (r *Reader) tableFallback(ctx context.Context, job webJob, res Result, allo
 	if table.Title == "" {
 		table.Title = job.title
 	}
-	out, err := r.readTable(ctx, job.productID, job.category, table, res, fields)
+	out, err := r.readTable(ctx, job.ref, job.category, table, res, fields)
 	if err != nil {
 		return res
 	}

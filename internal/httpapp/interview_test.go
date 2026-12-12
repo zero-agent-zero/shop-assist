@@ -50,7 +50,7 @@ const suggestPath = "/api/interview/suggest"
 func interviewFixture(dailyLimit int) (*http.ServeMux, *fakeSuggester) {
 	suggester := &fakeSuggester{}
 	mux := http.NewServeMux()
-	RegisterInterview(mux, suggester, testOrigin, aiquota.NewDaily(dailyLimit, time.Now))
+	RegisterInterview(mux, suggester, testOrigin, aiquota.NewDaily(dailyLimit, time.Now), 3)
 	return mux, suggester
 }
 
@@ -90,19 +90,19 @@ func TestSuggestDailyDenial(t *testing.T) {
 func TestSuggestEndpointReturnsResult(t *testing.T) {
 	mux, suggester := interviewFixture(500)
 	suggester.result = interview.Result{TotalTomans: 5, BudgetTomans: 60000000, Passing: true}
-	suggester.result.Selections = []builder.Selection{{CatalogID: "dk-7", DigikalaToken: "signed.token"}}
+	suggester.result.Selections = []builder.Selection{{CatalogID: "p-7", OfferToken: "signed.token"}}
 	w := priceCall(mux, "POST", suggestPath, suggestBody, "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"totalTomans":5`) || !strings.Contains(w.Body.String(), `"passing":true`) ||
-		!strings.Contains(w.Body.String(), `"digikalaToken":"signed.token"`) {
+		!strings.Contains(w.Body.String(), `"offerToken":"signed.token"`) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 }
 
 func TestFeaturesReportInterview(t *testing.T) {
 	mux := http.NewServeMux()
-	RegisterFeatures(mux, Features{Digikala: true, AISpecs: true, Interview: true})
+	RegisterFeatures(mux, Features{Shops: []string{"digikala"}, AISpecs: true, Interview: true})
 	w := priceCall(mux, "GET", "/api/features", "", "")
-	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"digikala":true,"aiSpecs":true,"interview":true}` {
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"shops":["digikala"],"aiSpecs":true,"interview":true}` {
 		t.Fatalf("features: %d %s", w.Code, w.Body)
 	}
 }

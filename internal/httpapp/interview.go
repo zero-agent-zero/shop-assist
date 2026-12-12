@@ -22,7 +22,7 @@ type Suggester interface {
 const (
 	suggestTimeout = 90 * time.Second
 	suggestWrite   = 95 * time.Second
-	// Choices are four Digikala searches, made at once, no AI.
+	// Choices are four shop searches, made at once, no AI.
 	choicesTimeout = 15 * time.Second
 )
 
@@ -36,15 +36,15 @@ type interviewAPI struct {
 
 // RegisterInterview serves POST /api/interview/suggest, which builds a PC from
 // the visitor's guided answers, and GET /api/interview/options?use=&detail=,
-// the brands and drive capacities live Digikala results offer for the steps. A nil suggester means the interview is off:
+// the brands and drive capacities live shop results offer for the steps. A nil suggester means the interview is off:
 // it answers 503 ai_disabled. daily is the server-wide AI budget shared with
-// other features.
-func RegisterInterview(mux *http.ServeMux, suggester Suggester, origin string, daily *aiquota.Daily) {
+// other features. buildsPerHour caps build suggestions per visitor IP.
+func RegisterInterview(mux *http.ServeMux, suggester Suggester, origin string, daily *aiquota.Daily, buildsPerHour int) {
 	a := &interviewAPI{
 		accounts: &accounts{origin: origin, clientIP: directClient},
 		suggest:  suggester,
 		general:  newLimiter(60, time.Minute),
-		builds:   newLimiter(3, time.Hour),
+		builds:   newLimiter(buildsPerHour, time.Hour),
 		daily:    daily,
 	}
 	mux.HandleFunc("POST /api/interview/suggest", a.mutation(a.suggestBuild))
@@ -124,8 +124,14 @@ func (a *interviewAPI) suggestBuild(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), suggestTimeout)
 	defer cancel()
 	result, err := a.suggest.Suggest(ctx, needs, input.Locale, a.daily.Allow)
+	var short *interview.BudgetShortError
 	switch {
 	case err == nil:
+	case errors.As(err, &short):
+		// No build was made, so it does not count against the hourly builds.
+		a.builds.refund(ip)
+		sendJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "budget_short", "minimumTomans": short.MinTomans})
+		return
 	case errors.Is(err, interview.ErrRateLimited):
 		limited(w, "ai_busy", "3600")
 		return

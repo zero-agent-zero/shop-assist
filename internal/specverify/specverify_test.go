@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"shop-assist/internal/builder"
 	"shop-assist/internal/catalog"
 	"shop-assist/internal/llm"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specsource"
 )
 
@@ -37,7 +39,7 @@ const msiURL = "https://www.msi.com/board"
 var fetchedMSI = map[string]bool{msiURL: true}
 
 func boardCandidate() Candidate {
-	return Candidate{ProductID: 77, Category: builder.Motherboard, Title: "MSI B650",
+	return Candidate{Ref: dk("77"), Category: builder.Motherboard, Title: "MSI B650",
 		Specs: builder.Specs{Socket: "AM5", Memory: "DDR5", FormFactor: "ATX"}}
 }
 
@@ -48,7 +50,7 @@ func boardReport() Report {
 
 func TestDecide(t *testing.T) {
 	yes := true
-	cpu := Candidate{ProductID: 5, Category: builder.CPU, Title: "Ryzen",
+	cpu := Candidate{Ref: dk("5"), Category: builder.CPU, Title: "Ryzen",
 		Specs: builder.Specs{Socket: "AM5", PowerWatts: 88}}
 	cpuReport := func(igpu FieldReport, have bool) Report {
 		f := fields("socket", "confirmed", "powerWatts", "confirmed")
@@ -65,7 +67,7 @@ func TestDecide(t *testing.T) {
 		check func(t *testing.T, p catalog.Part)
 	}{
 		{"confirmed board", boardCandidate(), boardReport(), true, func(t *testing.T, p catalog.Part) {
-			if p.ID != "dk-77" || p.Origin != catalog.OriginLearned || p.DigikalaProductID != 77 || p.SourceURL != msiURL ||
+			if p.Ref == nil || *p.Ref != dk("77") || p.SourceURL != msiURL ||
 				p.Manufacturer != "MSI" || p.Model != "B650 Tomahawk" || p.Category != builder.Motherboard {
 				t.Fatalf("part = %+v", p)
 			}
@@ -102,27 +104,27 @@ func TestDecide(t *testing.T) {
 			delete(r.Fields, "memory")
 			return r
 		}(), false, nil},
-		{"confirmed but candidate empty", Candidate{ProductID: 77, Category: builder.Motherboard, Specs: builder.Specs{Socket: "AM5", Memory: "DDR5"}}, boardReport(), false, nil},
+		{"confirmed but candidate empty", Candidate{Ref: dk("77"), Category: builder.Motherboard, Specs: builder.Specs{Socket: "AM5", Memory: "DDR5"}}, boardReport(), false, nil},
 		{"identity different", boardCandidate(), func() Report { r := boardReport(); r.Identity = "different"; return r }(), false, nil},
 		{"identity not found", boardCandidate(), func() Report { r := boardReport(); r.Identity = "not_found"; return r }(), false, nil},
 		{"blank model", boardCandidate(), func() Report { r := boardReport(); r.Model = "  "; return r }(), false, nil},
 		{"long manufacturer", boardCandidate(), func() Report { r := boardReport(); r.Manufacturer = strings.Repeat("a", 81); return r }(), false, nil},
-		{"storage identity only", Candidate{ProductID: 9, Category: builder.Storage, Title: "SSD"},
+		{"storage identity only", Candidate{Ref: dk("9"), Category: builder.Storage, Title: "SSD"},
 			Report{Identity: "confirmed", Manufacturer: "WD", Model: "SN850X", SourceURL: msiURL}, true, func(t *testing.T, p catalog.Part) {
-				if p.ID != "dk-9" || len(builder.PresentFields(p.Specs)) != 0 {
+				if len(builder.PresentFields(p.Specs)) != 0 {
 					t.Fatalf("part = %+v", p)
 				}
 			}},
 		{"cpu missing integratedGraphics", cpu, cpuReport(FieldReport{}, false), false, nil},
 		{"cpu integratedGraphics not found", cpu, cpuReport(FieldReport{Status: "not_found"}, true), false, nil},
 		{"cpu integratedGraphics confirmed without candidate value", cpu, cpuReport(FieldReport{Status: "confirmed"}, true), false, nil},
-		{"cpu integratedGraphics confirmed", Candidate{ProductID: 5, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: &yes}},
+		{"cpu integratedGraphics confirmed", Candidate{Ref: dk("5"), Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: &yes}},
 			cpuReport(FieldReport{Status: "confirmed"}, true), true, func(t *testing.T, p catalog.Part) {
 				if p.Specs.IntegratedGraphics == nil || !*p.Specs.IntegratedGraphics {
 					t.Fatalf("specs = %+v", p.Specs)
 				}
 			}},
-		{"cpu integratedGraphics different false", Candidate{ProductID: 5, Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: &yes}},
+		{"cpu integratedGraphics different false", Candidate{Ref: dk("5"), Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: &yes}},
 			cpuReport(different(`false`), true), true, func(t *testing.T, p catalog.Part) {
 				if p.Specs.IntegratedGraphics == nil || *p.Specs.IntegratedGraphics {
 					t.Fatalf("specs = %+v", p.Specs)
@@ -143,17 +145,17 @@ func TestDecide(t *testing.T) {
 			r.Fields["powerWatts"] = different(`"142"`)
 			return r
 		}(), false, nil},
-		{"extra fields dropped", Candidate{ProductID: 3, Category: builder.Memory, Specs: builder.Specs{Memory: "DDR5", PowerWatts: 4}},
+		{"extra fields dropped", Candidate{Ref: dk("3"), Category: builder.Memory, Specs: builder.Specs{Memory: "DDR5", PowerWatts: 4}},
 			Report{Identity: "confirmed", Manufacturer: "Kingston", Model: "Fury", SourceURL: msiURL, Fields: fields("memory", "confirmed")},
 			true, func(t *testing.T, p catalog.Part) {
 				if p.Specs.PowerWatts != 0 || p.Specs.Memory != "DDR5" {
 					t.Fatalf("specs = %+v", p.Specs)
 				}
 			}},
-		{"case list partly unknown", Candidate{ProductID: 4, Category: builder.Case, Specs: builder.Specs{FormFactors: []string{"ATX"}}},
+		{"case list partly unknown", Candidate{Ref: dk("4"), Category: builder.Case, Specs: builder.Specs{FormFactors: []string{"ATX"}}},
 			Report{Identity: "confirmed", Manufacturer: "NZXT", Model: "H5", SourceURL: msiURL, Fields: map[string]FieldReport{"formFactors": different(`["ATX","banana"]`)}},
 			false, nil},
-		{"case list different", Candidate{ProductID: 4, Category: builder.Case, Specs: builder.Specs{FormFactors: []string{"ATX"}}},
+		{"case list different", Candidate{Ref: dk("4"), Category: builder.Case, Specs: builder.Specs{FormFactors: []string{"ATX"}}},
 			Report{Identity: "confirmed", Manufacturer: "NZXT", Model: "H5", SourceURL: msiURL, Fields: map[string]FieldReport{"formFactors": different(`["ATX","mATX"]`)}},
 			true, func(t *testing.T, p catalog.Part) {
 				if !slices.Equal(p.Specs.FormFactors, []string{"ATX", "MATX"}) {
@@ -244,7 +246,7 @@ func TestVerifyRunsTools(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
-	if part.SourceURL != msiURL || part.ID != "dk-77" {
+	if part.SourceURL != msiURL || part.Ref == nil || *part.Ref != dk("77") {
 		t.Fatalf("part = %+v", part)
 	}
 	if !slices.Equal(pages.fetched, []string{msiURL}) {
@@ -305,7 +307,7 @@ func TestVerifyOffersWikipediaOnlyForCPUAndGraphics(t *testing.T) {
 		builder.CPU:      {"fetch_spec_page", "search_wikipedia", "read_wikipedia"},
 	} {
 		chat := &fakeChat{replies: []llm.Reply{{Content: "nothing"}}}
-		_, _, _ = NewVerifier(chat, &fakePages{}).Verify(context.Background(), Candidate{ProductID: 1, Category: cat, Title: "x"}, always)
+		_, _, _ = NewVerifier(chat, &fakePages{}).Verify(context.Background(), Candidate{Ref: dk("1"), Category: cat, Title: "x"}, always)
 		if got := toolNames(chat.tools[0]); !slices.Equal(got, want) {
 			t.Fatalf("%s tools = %v, want %v", cat, got, want)
 		}
@@ -388,8 +390,8 @@ func TestQueueLearnsOnceAndDrops(t *testing.T) {
 	if store.count() != 1 {
 		t.Fatalf("LearnPart calls = %d, want 1", store.count())
 	}
-	if !store.ats[0].Equal(at) || store.parts[0].LearnedAt == nil || !store.parts[0].LearnedAt.Equal(at) {
-		t.Fatalf("learnedAt not set: %+v %v", store.parts[0].LearnedAt, store.ats[0])
+	if !store.ats[0].Equal(at) {
+		t.Fatalf("learned at %v, want %v", store.ats[0], at)
 	}
 }
 
@@ -398,7 +400,7 @@ func TestQueueDoesNotBlockWhenFull(t *testing.T) {
 	finished := make(chan struct{})
 	go func() {
 		for i := 0; i < 40; i++ {
-			q.Learn(Candidate{ProductID: int64(i + 1), Category: builder.Storage, Title: "x"})
+			q.Learn(Candidate{Ref: dk(strconv.Itoa(i + 1)), Category: builder.Storage, Title: "x"})
 		}
 		close(finished)
 	}()
@@ -455,7 +457,7 @@ func TestVerifyPageWithoutURLIsUnavailable(t *testing.T) {
 }
 
 func cpuCandidateWithoutIGPU() Candidate {
-	return Candidate{ProductID: 5, Category: builder.CPU, Title: "Ryzen 5 7600",
+	return Candidate{Ref: dk("5"), Category: builder.CPU, Title: "Ryzen 5 7600",
 		Specs: builder.Specs{Socket: "AM5", PowerWatts: 65}}
 }
 
@@ -507,3 +509,5 @@ func TestDecideOptionalCounts(t *testing.T) {
 		t.Fatal("m2Slots should be verified but not required")
 	}
 }
+
+func dk(id string) shop.Ref { return shop.Ref{Shop: "digikala", ID: id} }

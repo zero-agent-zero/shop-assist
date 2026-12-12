@@ -1,0 +1,82 @@
+{
+ "props": {
+  "pageProps": {
+   "dehydratedState": {
+    "queries": [
+     {
+      "queryKey": [
+       "search",
+       {
+        "filter": {
+         "limit": 30
+        },
+        "text": "rtx 4060"
+       }
+      ],
+      "state": {
+       "data": {
+        "pages": [
+         {
+          "results": [
+           {
+            "name": "لپ‌ تاپ ایسوس 16 اینچی مدل ROG Strix G16 G614JVR i9 14900HX 64GB 2TB RTX4060 WUXGA",
+            "code": "TLP-111200",
+            "normal_price": 815999000,
+            "discounted_price": 815999000,
+            "available": 1,
+            "image": "/image/small_product-TLP-111200_af6c69bb-a1f1-42c0-ab81-8ca4effee5a1.png"
+           },
+           {
+            "name": "لپ‌ تاپ ایسوس 16 اینچی مدل ROG Strix G614JVR i9 14900HX 16GB 1TB RTX4060",
+            "code": "TLP-110258",
+            "normal_price": 589999000,
+            "discounted_price": 589999000,
+            "available": 1,
+            "image": "/image/small_product-TLP-110258_60ad211b-5ca7-4a66-a406-97286d14062b.png"
+           },
+           {
+            "name": "لپ تاپ گیگابایت 15.6 اینچی مدل G6 KF i7 13620H 16GB 1TB RTX 4060",
+            "code": "TLP-161676",
+            "normal_price": 407000000,
+            "discounted_price": 407000000,
+            "available": 1,
+            "image": "/image/small_product-TLP-161676_383fb458-8e8a-4422-948b-b144361e2d11.png"
+           },
+           {
+            "name": "لپ‌ تاپ ایسوس 16 اینچی مدل ROG Strix G16 G614JVR i9 14900HX 32GB 2TB RTX4060 WUXGA",
+            "code": "TLP-43399",
+            "normal_price": 669999000,
+            "discounted_price": 669999000,
+            "available": 1,
+            "image": "/image/small_product-TLP-43399_cad68594-da7d-4f5e-9df3-9c579e1e478f.png"
+           },
+           {
+            "name": "لپ‌ تاپ ایسوس 16 اینچی مدل ROG Strix G614JVR i9 14900HX 32GB 1TB RTX4060",
+            "code": "TLP-111512",
+            "normal_price": 624999000,
+            "discounted_price": 624999000,
+            "available": 1,
+            "image": "/image/small_product-TLP-111512_cca7cae3-1499-4d16-8a2a-7e773a759957.png"
+           },
+           {
+            "name": "لپ‌ تاپ ایسوس 16 اینچی مدل ROG Strix G16 G614JVR i9 14900HX 64GB 1TB RTX4060 WUXGA",
+            "code": "TLP-111199",
+            "normal_price": 789999000,
+            "discounted_price": 789999000,
+            "available": 1,
+            "image": "/image/small_product-TLP-111199_c74f083b-17d1-4617-97f9-673d48d0dfe4.png"
+           }
+          ]
+         }
+        ],
+        "pageParams": [
+         null
+        ]
+       }
+      }
+     }
+    ]
+   }
+  }
+ }
+}

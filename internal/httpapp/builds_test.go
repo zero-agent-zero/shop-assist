@@ -13,12 +13,14 @@ import (
 
 	"shop-assist/internal/auth"
 	"shop-assist/internal/builder"
+	"shop-assist/internal/postgres"
 	"shop-assist/internal/pricing"
 	"shop-assist/internal/testdb"
 )
 
 func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	db := testdb.OpenWithLegacyParts(t)
+	board, ram := testdb.CatalogID(t, db, "asrock-b650m-pro-rs"), testdb.CatalogID(t, db, "kingston-kf556c40bbk2-32")
 	service, err := auth.New(db, strings.Repeat("x", 32), nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +72,7 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	if strings.TrimSpace(listed.Body.String()) != "[]" {
 		t.Fatalf("retired parts visible: %s", listed.Body)
 	}
-	guest := call("POST", "/api/compatibility", `{"selections":[{"category":"cpu","customName":"Old CPU","specs":{"socket":"LGA1155"}},{"category":"motherboard","catalogId":"asrock-b650m-pro-rs"}]}`, nil)
+	guest := call("POST", "/api/compatibility", `{"selections":[{"category":"cpu","customName":"Old CPU","specs":{"socket":"LGA1155"}},{"category":"motherboard","catalogId":"`+board+`"}]}`, nil)
 	expectStatus(guest, 200)
 	if !strings.Contains(guest.Body.String(), `"status":"mismatch"`) {
 		t.Fatalf("guest result: %s", guest.Body)
@@ -78,11 +80,11 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	for _, selections := range []string{
 		`[{"category":"wrong","customName":"Part"}]`,
 		`[{"category":"cpu","catalogId":"missing"}]`,
-		`[{"category":"cpu","catalogId":"asrock-b650m-pro-rs"}]`,
+		`[{"category":"cpu","catalogId":"` + board + `"}]`,
 	} {
 		expectStatus(call("POST", "/api/compatibility", `{"selections":`+selections+`}`, nil), 400)
 	}
-	unknownSelections := `[{"category":"cpu","customName":"Unknown CPU","specs":{"socket":"LGA9999"},"priceTomans":45},{"category":"motherboard","catalogId":"asrock-b650m-pro-rs"},{"category":"memory","catalogId":"kingston-kf556c40bbk2-32"}]`
+	unknownSelections := `[{"category":"cpu","customName":"Unknown CPU","specs":{"socket":"LGA9999"},"priceTomans":45},{"category":"motherboard","catalogId":"` + board + `"},{"category":"memory","catalogId":"` + ram + `"}]`
 	unknown := call("POST", "/api/compatibility", `{"selections":`+unknownSelections+`}`, nil)
 	expectStatus(unknown, 200)
 	if !strings.Contains(unknown.Body.String(), `"status":"insufficient"`) || !strings.Contains(unknown.Body.String(), `"status":"match"`) || !strings.Contains(unknown.Body.String(), `"totalTomans":45`) {
@@ -93,7 +95,7 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 	if savedUnknown.Checks[0].Status != "insufficient" || savedUnknown.Checks[1].Status != "match" || savedUnknown.TotalTomans != 45 || savedUnknown.Selections[0].Specs.Socket != "LGA9999" {
 		t.Fatalf("unexpected reopened build: %+v", savedUnknown)
 	}
-	draft := `{"name":"اسمبل اول","selections":[{"category":"cpu","customName":"Test CPU","specs":{"socket":"am5"},"priceTomans":0},{"category":"memory","catalogId":"kingston-kf556c40bbk2-32","priceTomans":null}]}`
+	draft := `{"name":"اسمبل اول","selections":[{"category":"cpu","customName":"Test CPU","specs":{"socket":"am5"},"priceTomans":0},{"category":"memory","catalogId":"` + ram + `","priceTomans":null}]}`
 	build := decodeBuild(call("POST", "/api/builds", draft, owner), 201)
 	path := "/api/builds/" + build.ID
 	expectStatus(call("GET", path, "", nil), 401)
@@ -175,6 +177,7 @@ func TestBuildAPIKeepsSelectionsAndPricesPrivate(t *testing.T) {
 type buildHarness struct {
 	t   *testing.T
 	mux *http.ServeMux
+	db  *postgres.Store
 }
 
 func (h buildHarness) call(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
@@ -214,7 +217,7 @@ func newBuildHarness(t *testing.T) (buildHarness, *http.Cookie) {
 	RegisterBuilds(mux, db, service, testSigner, testOrigin, true)
 	RegisterPrices(mux, nil, testSigner, testOrigin)
 	RegisterFeatures(mux, Features{})
-	h := buildHarness{t: t, mux: mux}
+	h := buildHarness{t: t, mux: mux, db: db}
 	code, err := service.Request(context.Background(), "09120000003", "127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
@@ -226,73 +229,71 @@ func newBuildHarness(t *testing.T) (buildHarness, *http.Cookie) {
 	return h, w.Result().Cookies()[0]
 }
 
-func TestResolveRejectsForgedDigikalaPrice(t *testing.T) {
+func TestResolveRejectsForgedOfferPrice(t *testing.T) {
 	// No database: the token is checked before any catalog lookup.
 	mux := http.NewServeMux()
 	RegisterBuilds(mux, nil, nil, testSigner, testOrigin, true)
 	h := buildHarness{t: t, mux: mux}
-	quote := builder.DigikalaQuote{ProductID: 7, Title: "Ryzen", PriceTomans: tomans(9_000_000), FetchedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
+	quote := builder.Offer{Shop: "digikala", ListingID: "7", Title: "Ryzen", PriceTomans: tomans(9_000_000), FetchedAt: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
 	valid := testSigner.Sign(quote)
 	payload, signature, _ := strings.Cut(valid, ".")
 	forgedQuote := quote
 	forgedQuote.PriceTomans = tomans(1)
 	forgedPayload, _, _ := strings.Cut(testSigner.Sign(forgedQuote), ".")
 	other := pricing.NewSigner(strings.Repeat("y", 32)).Sign(quote)
-	snapshot := `"digikala":{"productId":7,"title":"Ryzen","priceTomans":1,"fetchedAt":"2026-11-01T00:00:00Z","inStock":true,"checkedAt":"2026-11-01T00:00:00Z"}`
+	snapshot := `"offer":{"shop":"digikala","listingId":"7","title":"Ryzen","priceTomans":1,"fetchedAt":"2026-11-01T00:00:00Z","inStock":true,"checkedAt":"2026-11-01T00:00:00Z"}`
 	for name, extra := range map[string]string{
-		"no token":         snapshot,
-		"empty token":      snapshot + `,"digikalaToken":""`,
-		"tampered payload": `"digikalaToken":"` + forgedPayload + "." + signature + `"`,
-		"tampered sig":     `"digikalaToken":"` + payload + ".AAAA" + `"`,
-		"other key":        `"digikalaToken":"` + other + `"`,
+		"tampered payload": `"offerToken":"` + forgedPayload + "." + signature + `"`,
+		"tampered sig":     `"offerToken":"` + payload + ".AAAA" + `"`,
+		"other key":        `"offerToken":"` + other + `"`,
 	} {
-		body := `{"selections":[{"category":"cpu","customName":"Ryzen","priceSource":"digikala","priceTomans":1,` + extra + `}]}`
+		body := `{"selections":[{"category":"cpu","customName":"Ryzen","priceTomans":1,` + extra + `}]}`
 		if w := h.call("POST", "/api/compatibility", body, nil); w.Code != 400 || !strings.Contains(w.Body.String(), `"error":"invalid_quote"`) {
 			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
 
 	// A valid token wins over the client's price and snapshot.
-	body := `{"selections":[{"category":"cpu","customName":"Ryzen","priceSource":"digikala","priceTomans":1,` + snapshot + `,"digikalaToken":"` + valid + `"}]}`
+	body := `{"selections":[{"category":"cpu","customName":"Ryzen","priceTomans":1,` + snapshot + `,"offerToken":"` + valid + `"}]}`
 	w := h.call("POST", "/api/compatibility", body, nil)
 	var review builder.Review
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &review) != nil {
 		t.Fatalf("valid token: %d %s", w.Code, w.Body)
 	}
-	if review.TotalTomans != 9_000_000 || review.Prices.DigikalaCount != 1 || review.Prices.DigikalaTomans != 9_000_000 || review.Prices.ManualCount != 0 {
+	if review.TotalTomans != 9_000_000 || review.Prices.Shops["digikala"].Count != 1 || review.Prices.Shops["digikala"].Tomans != 9_000_000 || review.Prices.ManualCount != 0 {
 		t.Fatalf("review used client data: %+v", review)
 	}
 
-	// A manual selection cannot smuggle a snapshot into the Digikala totals.
-	body = `{"selections":[{"category":"cpu","customName":"Ryzen","priceTomans":5,` + snapshot + `,"digikalaToken":"` + valid + `"}]}`
+	// A selection without a token is manual: its snapshot is dropped.
+	body = `{"selections":[{"category":"cpu","customName":"Ryzen","priceTomans":5,` + snapshot + `}]}`
 	w = h.call("POST", "/api/compatibility", body, nil)
+	review = builder.Review{}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &review) != nil {
 		t.Fatalf("manual: %d %s", w.Code, w.Body)
 	}
-	if review.TotalTomans != 5 || review.Prices.DigikalaCount != 0 || review.Prices.ManualTomans != 5 {
-		t.Fatalf("manual selection counted as Digikala: %+v", review)
+	if review.TotalTomans != 5 || len(review.Prices.Shops) != 0 || review.Prices.ManualTomans != 5 {
+		t.Fatalf("manual selection counted as a shop price: %+v", review)
 	}
-	expectError(t, h.call("POST", "/api/compatibility", `{"selections":[{"category":"cpu","customName":"Ryzen","priceSource":"shop"}]}`, nil), 400, "invalid_selections")
 }
 
-func TestDigikalaPriceSavesFromToken(t *testing.T) {
+func TestOfferPriceSavesFromToken(t *testing.T) {
 	h, owner := newBuildHarness(t)
 	fetched := time.Date(2026, 11, 1, 10, 30, 0, 0, time.UTC)
-	quote := builder.DigikalaQuote{ProductID: 7, Title: "Ryzen 5 7600", URL: "https://www.digikala.com/product/dkp-7/", PriceTomans: tomans(9_000_000), FetchedAt: fetched, InStock: true, CheckedAt: fetched.Add(time.Hour)}
-	body := `{"name":"Digikala","selections":[{"category":"cpu","customName":"Ryzen","priceSource":"digikala","priceTomans":1,"priceUpdatedAt":"2020-01-01T00:00:00Z","digikalaToken":"` + testSigner.Sign(quote) + `"}]}`
+	quote := builder.Offer{Shop: "digikala", ListingID: "7", Title: "Ryzen 5 7600", URL: "https://www.digikala.com/product/dkp-7/", PriceTomans: tomans(9_000_000), FetchedAt: fetched, InStock: true, CheckedAt: fetched.Add(time.Hour)}
+	body := `{"name":"Digikala","selections":[{"category":"cpu","customName":"Ryzen","priceTomans":1,"priceUpdatedAt":"2020-01-01T00:00:00Z","offerToken":"` + testSigner.Sign(quote) + `"}]}`
 	saved := h.build(h.call("POST", "/api/builds", body, owner), 201)
 	check := func(label string, build builder.Build) {
 		t.Helper()
 		s := build.Selections[0]
-		if s.PriceSource != builder.PriceDigikala || s.PriceTomans == nil || *s.PriceTomans != 9_000_000 || s.PriceUpdatedAt == nil || !s.PriceUpdatedAt.Equal(fetched) || build.TotalTomans != 9_000_000 || build.Prices.DigikalaCount != 1 {
+		if s.Offer == nil || s.PriceTomans == nil || *s.PriceTomans != 9_000_000 || s.PriceUpdatedAt == nil || !s.PriceUpdatedAt.Equal(fetched) || build.TotalTomans != 9_000_000 || build.Prices.Shops["digikala"].Count != 1 {
 			t.Fatalf("%s: %+v / %+v", label, build, s)
 		}
-		verified, err := testSigner.Verify(s.DigikalaToken)
+		verified, err := testSigner.Verify(s.OfferToken)
 		if err != nil {
 			t.Fatalf("%s token: %v", label, err)
 		}
 		sameQuote(t, verified, quote)
-		sameQuote(t, *s.Digikala, quote)
+		sameQuote(t, *s.Offer, quote)
 	}
 	check("save", saved)
 	loaded := h.build(h.call("GET", "/api/builds/"+saved.ID, "", owner), 200)
@@ -312,12 +313,12 @@ func TestDigikalaPriceSavesFromToken(t *testing.T) {
 	if public.Code != 200 || json.Unmarshal(public.Body.Bytes(), &shared) != nil || len(shared.Selections) != 1 {
 		t.Fatalf("shared: %d %s", public.Code, public.Body)
 	}
-	if verified, err := testSigner.Verify(shared.Selections[0].DigikalaToken); err != nil || verified.ProductID != 7 {
+	if verified, err := testSigner.Verify(shared.Selections[0].OfferToken); err != nil || verified.ListingID != "7" {
 		t.Fatalf("shared token: %+v, %v", verified, err)
 	}
 
 	list := h.call("GET", "/api/builds", "", owner)
-	if list.Code != 200 || strings.Contains(list.Body.String(), "digikalaToken") {
+	if list.Code != 200 || strings.Contains(list.Body.String(), "offerToken") {
 		t.Fatalf("list: %d %s", list.Code, list.Body)
 	}
 }
@@ -329,7 +330,7 @@ func TestSaveKeepsOnlyPresentAIFields(t *testing.T) {
 	if got := saved.Selections[0].AIFields; len(got) != 1 || got[0] != "socket" {
 		t.Fatalf("custom aiFields %v", got)
 	}
-	catalogCPU := h.call("GET", "/api/catalog/legacy?id=amd-ryzen-5-7600", "", nil)
+	catalogCPU := h.call("GET", "/api/catalog/legacy?id="+testdb.CatalogID(t, h.db, "amd-ryzen-5-7600"), "", nil)
 	var parts []struct{ ID, Category string }
 	if err := json.Unmarshal(catalogCPU.Body.Bytes(), &parts); catalogCPU.Code != 200 || err != nil || len(parts) != 1 || parts[0].Category != "cpu" {
 		t.Fatalf("no retired catalog cpu in %s", catalogCPU.Body)
@@ -341,12 +342,12 @@ func TestSaveKeepsOnlyPresentAIFields(t *testing.T) {
 	}
 }
 
-func TestDigikalaSnapshotSavesWhenDisabled(t *testing.T) {
+func TestOfferSnapshotSavesWhenDisabled(t *testing.T) {
 	h, owner := newBuildHarness(t)
-	quote := builder.DigikalaQuote{ProductID: 9, Title: "SSD", PriceTomans: tomans(3_000_000), FetchedAt: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}
-	body := `{"name":"Offline","selections":[{"category":"storage","customName":"SSD","priceSource":"digikala","digikalaToken":"` + testSigner.Sign(quote) + `"}]}`
+	quote := builder.Offer{Shop: "digikala", ListingID: "9", Title: "SSD", PriceTomans: tomans(3_000_000), FetchedAt: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}
+	body := `{"name":"Offline","selections":[{"category":"storage","customName":"SSD","offerToken":"` + testSigner.Sign(quote) + `"}]}`
 	saved := h.build(h.call("POST", "/api/builds", body, owner), 201)
-	if s := saved.Selections[0]; s.PriceSource != builder.PriceDigikala || s.PriceTomans == nil || *s.PriceTomans != 3_000_000 || saved.Prices.DigikalaCount != 1 {
+	if s := saved.Selections[0]; s.Offer == nil || s.PriceTomans == nil || *s.PriceTomans != 3_000_000 || saved.Prices.Shops["digikala"].Count != 1 {
 		t.Fatalf("saved: %+v", saved)
 	}
 }
@@ -369,16 +370,16 @@ func TestSaveFromOldTabCannotDropDrives(t *testing.T) {
 	h.build(h.call("PUT", "/api/builds/"+simple.ID, `{"name":"Simple","selections":[{"category":"storage","customName":"NVMe"}]}`, owner), 200)
 }
 
-func TestSaveDigikalaMemoryTimesTwo(t *testing.T) {
+func TestSaveOfferMemoryTimesTwo(t *testing.T) {
 	h, owner := newBuildHarness(t)
 	fetched := time.Date(2026, 11, 1, 10, 30, 0, 0, time.UTC)
-	quote := builder.DigikalaQuote{ProductID: 8, Title: "RAM 8GB", PriceTomans: tomans(8_000_000), FetchedAt: fetched, InStock: true, CheckedAt: fetched}
-	body := `{"name":"RAM","schema":2,"selections":[{"category":"memory","customName":"RAM 8GB","priceSource":"digikala","quantity":2,"digikalaToken":"` + testSigner.Sign(quote) + `"}]}`
+	quote := builder.Offer{Shop: "digikala", ListingID: "8", Title: "RAM 8GB", PriceTomans: tomans(8_000_000), FetchedAt: fetched, InStock: true, CheckedAt: fetched}
+	body := `{"name":"RAM","schema":2,"selections":[{"category":"memory","customName":"RAM 8GB","quantity":2,"offerToken":"` + testSigner.Sign(quote) + `"}]}`
 	saved := h.build(h.call("POST", "/api/builds", body, owner), 201)
-	if saved.TotalTomans != 16_000_000 || saved.Selections[0].Quantity != 2 || saved.Prices.DigikalaTomans != 16_000_000 {
+	if saved.TotalTomans != 16_000_000 || saved.Selections[0].Quantity != 2 || saved.Prices.Shops["digikala"].Tomans != 16_000_000 {
 		t.Fatalf("saved %+v", saved)
 	}
-	if _, err := testSigner.Verify(saved.Selections[0].DigikalaToken); err != nil {
+	if _, err := testSigner.Verify(saved.Selections[0].OfferToken); err != nil {
 		t.Fatal(err)
 	}
 }

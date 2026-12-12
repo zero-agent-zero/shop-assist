@@ -11,36 +11,96 @@ import (
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 	"shop-assist/internal/specverify"
 )
 
-// SpecReader reads a Digikala product's specs (specread.Reader).
+// SpecReader reads a shop product's specs (specread.Reader).
 type SpecReader interface {
-	Read(ctx context.Context, productID int64, category builder.Category,
-		load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (specread.Result, error)
+	Read(ctx context.Context, ref shop.Ref, category builder.Category,
+		load func(context.Context) (shop.ProductSpecs, error), allow func() bool) (specread.Result, error)
 }
 
-// Learner queues a Digikala part for background verification.
+// Shops is the shop registry: a fan-out search and a table lookup by listing.
+type Shops interface {
+	// Search asks every shop; the second result lists the shops that failed.
+	Search(ctx context.Context, query string) ([]shop.Listing, []string)
+	Specs(ctx context.Context, ref shop.Ref) (shop.ProductSpecs, error)
+}
+
+// search is a fan-out search that fails only when no shop answered.
+func (s *Suggester) search(ctx context.Context, query string) ([]shop.Listing, error) {
+	found, _, err := s.searchShops(ctx, query)
+	return found, err
+}
+
+// searchShops is search that also names the shops that failed.
+func (s *Suggester) searchShops(ctx context.Context, query string) ([]shop.Listing, []string, error) {
+	if s.o.Shops == nil {
+		return nil, nil, shop.ErrUnavailable
+	}
+	found, failed := s.o.Shops.Search(ctx, query)
+	if len(found) == 0 && len(failed) > 0 {
+		return nil, failed, shop.ErrUnavailable
+	}
+	return found, failed, nil
+}
+
+// Learner queues a shop part for background verification.
 type Learner interface{ Learn(c specverify.Candidate) }
 
 // Options configures a Suggester.
 type PartObserver interface {
-	ObserveProducts(context.Context, builder.Category, string, []pricing.Product) error
+	ObserveProducts(context.Context, builder.Category, string, []shop.Listing) error
+}
+
+// PartChecker splits search results into a category's parts and those it
+// could not check (partcheck.Checker); results that are not the part are dropped.
+type PartChecker interface {
+	Filter(ctx context.Context, category builder.Category, listings []shop.Listing) (kept, unchecked []shop.Listing)
+}
+
+// PartMatcher joins the stored parts of listings from different shops that
+// are the same product (partmatch.Matcher).
+type PartMatcher interface {
+	Merge(ctx context.Context, category builder.Category, listings []shop.Listing)
 }
 
 type Options struct {
 	Parts PartObserver
+	// Match joins the parts of the same product sold by different shops,
+	// after search results are stored; nil joins them by title key only.
+	Match PartMatcher
+	// Fill is told the stored search results, to look for them in the shops
+	// that did not show them later, in the background; nil skips that.
+	Fill interface {
+		Enqueue(category builder.Category, listings []shop.Listing)
+		// Hold keeps it from asking the relay until the returned func is called.
+		Hold() (release func())
+		// Hunt queues the build's parts for the model's own shop searches
+		// when their titles find nothing in a shop.
+		Hunt(category builder.Category, listings []shop.Listing)
+	}
+	// Check drops search results that are not the slot's part before they
+	// are stored or offered; nil keeps them all.
+	Check PartChecker
 	Agent interface {
 		Converse(context.Context, []llm.Message, []llm.Tool) (llm.Reply, error)
 	}
 	Chat    specread.Chatter
-	Prices  pricing.PriceSource
-	Tables  pricing.SpecSource
+	Shops   Shops
 	Reader  SpecReader
 	Signer  pricing.Signer
 	Learner Learner // may be nil
 	Now     func() time.Time
+	// Choices keeps what the steps offer, per group, between the background
+	// refreshes (RunChoices); nil asks the shops every time. Suggested builds
+	// are never stored this way.
+	Choices ChoiceStore
+	// ChoicesRefresh is how old a stored group may get before the background
+	// reads it again, default 12h (twice a day).
+	ChoicesRefresh time.Duration
 }
 
 // Alternative is a part that may replace a pick without a new mismatch.
@@ -51,28 +111,34 @@ type Alternative struct {
 
 // Result is a suggested build. Every number in it comes from Go.
 type Result struct {
-	Selections []builder.Selection `json:"selections"` // signed quotes, DigikalaToken set
+	Selections []builder.Selection `json:"selections"` // signed offers, OfferToken set
 	// Slots names each selection's build slot, in order: its category, or
 	// "storage#1" for a second drive. Why and Alternatives are keyed by slot.
 	Slots        []builder.Category                 `json:"slots"`
 	Why          map[builder.Category]string        `json:"why"`
 	Alternatives map[builder.Category][]Alternative `json:"alternatives"`
-	Review       builder.Review                     `json:"review"`
-	TotalTomans  int64                              `json:"totalTomans"`
-	BudgetTomans int64                              `json:"budgetTomans"`
-	ShortTomans  int64                              `json:"shortTomans"` // >0 when over budget
-	Passing      bool                               `json:"passing"`
-	Failures     []string                           `json:"failures,omitempty"` // rule ids, "budget", "display_output"
-	Tips         []string                           `json:"tips"`               // tip ids, never nil
+	// OtherOffers is what other shops ask for a pick or alternative, keyed by
+	// its offer's "<shop>:<listing>". For display only: the offers are unsigned.
+	OtherOffers  map[string][]builder.Offer `json:"otherOffers,omitempty"`
+	Review       builder.Review             `json:"review"`
+	TotalTomans  int64                      `json:"totalTomans"`
+	BudgetTomans int64                      `json:"budgetTomans"`
+	ShortTomans  int64                      `json:"shortTomans"` // >0 when over budget
+	Passing      bool                       `json:"passing"`
+	Failures     []string                   `json:"failures,omitempty"` // rule ids, "budget", "display_output"
+	// Problem is the AI's own reason, in the visitor's language, why it could
+	// not build within the answers; only with a failing build.
+	Problem string   `json:"problem,omitempty"`
+	Tips    []string `json:"tips"` // tip ids, never nil
 }
 
 var (
-	ErrUnavailable = errors.New("suggestion unavailable")  // Digikala or the AI failed
+	ErrUnavailable = errors.New("suggestion unavailable")  // a shop or the AI failed
 	ErrRateLimited = errors.New("suggestion rate limited") // allow() said no
-	// ErrBrandUnavailable means Digikala has no sellable part of the brand
+	// ErrBrandUnavailable means the shops have no sellable part of the brand
 	// the visitor chose for a category.
 	ErrBrandUnavailable = errors.New("brand unavailable")
-	// ErrChoiceUnavailable means Digikala has no sellable part of the size
+	// ErrChoiceUnavailable means the shops have no sellable part of the size
 	// (memory layout or drive capacity) and brand the visitor chose.
 	ErrChoiceUnavailable = errors.New("choice unavailable")
 	// ErrAISlow means an AI call on the build path passed its own time limit.
@@ -141,7 +207,7 @@ func (b *aiBudget) wasDenied() bool {
 }
 
 // Suggester turns a shopping list into a checked, priced build from live
-// Digikala searches.
+// shop searches.
 type Suggester struct {
 	o Options
 }
@@ -175,21 +241,35 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 		return Result{}, err
 	}
 	needs = nudgeShares(needs)
+	if s.o.Fill != nil {
+		defer s.o.Fill.Hold()()
+	}
 	calls := &aiBudget{allow: allow}
-	cands, err := s.candidates(ctx, needs)
+	found, err := s.candidates(ctx, needs)
 	if err != nil {
 		return Result{}, err
 	}
-	r := &run{s: s, needs: needs, cands: cands, calls: calls, reads: map[readKey]specRead{},
+	needs, cands := priceTargets(needs, found)
+	r := &run{s: s, needs: needs, cands: cands, found: found, calls: calls, reads: map[readKey]specRead{},
 		now: s.o.Now().UTC(), locale: locale}
 
 	if s.o.Parts != nil || s.o.Agent != nil {
 		r.preload(ctx)
 	}
+	// Priced only now: preload dropped the parts that pair with nothing (an
+	// old CPU with no board here), whose low prices would hide a short budget.
+	least := r.minimumCompatible()
+	if least > needs.BudgetTomans+needs.BudgetTomans/budgetMargin && !needs.AcceptOver {
+		return Result{}, &BudgetShortError{MinTomans: least}
+	}
+	r.widenShortlist()
+	r.needs, _ = priceTargets(r.needs, r.cands)
 	if s.o.Agent != nil {
 		a, err := r.agent(ctx, s.o.Agent)
 		if err == nil {
-			return r.result(a), nil
+			res := r.result(a)
+			s.huntPicks(res)
+			return res, nil
 		}
 		// The loop gave no build at all. The relay often stalls on the long
 		// prompt with tools while it answers the same prompt without tools,
@@ -219,7 +299,36 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	if a, err = r.repair(ctx, a); err != nil {
 		return Result{}, err
 	}
-	return r.result(a), nil
+	res := r.result(a)
+	s.huntPicks(res)
+	return res, nil
+}
+
+// huntPicks hands the build's picks and alternatives to the filler, so the
+// shops that did not show them are searched for them in the background.
+func (s *Suggester) huntPicks(res Result) {
+	if s.o.Fill == nil {
+		return
+	}
+	byCategory := map[builder.Category][]shop.Listing{}
+	add := func(sel builder.Selection) {
+		if o := sel.Offer; o != nil {
+			byCategory[sel.Category] = append(byCategory[sel.Category], shop.Listing{
+				Ref: shop.Ref{Shop: o.Shop, ID: o.ListingID}, Title: o.Title, URL: o.URL, Image: o.Image,
+				PriceTomans: o.PriceTomans, InStock: o.InStock})
+		}
+	}
+	for _, sel := range res.Selections {
+		add(sel)
+	}
+	for _, alts := range res.Alternatives {
+		for _, alt := range alts {
+			add(alt.Selection)
+		}
+	}
+	for category, listings := range byCategory {
+		s.o.Fill.Hunt(category, listings)
+	}
 }
 
 // pick makes the pick call, trying again when a try passes pickTimeout while
@@ -249,6 +358,10 @@ func (r *run) result(a *attempt) Result {
 		Failures:     a.failures,
 		Tips:         tips(r.needs, a.review.TotalTomans),
 	}
+	if !res.Passing {
+		res.Problem = r.problem
+	}
+	res.OtherOffers = r.otherOffers(res)
 	if over := res.TotalTomans - res.BudgetTomans; over > 0 {
 		res.ShortTomans = over
 	}
@@ -257,7 +370,7 @@ func (r *run) result(a *attempt) Result {
 			c := a.picks[res.Slots[i]]
 			if read, _ := r.known(c); read.known || !needsRead(c.category) {
 				r.s.o.Learner.Learn(specverify.Candidate{
-					ProductID: c.product.ID, Category: sel.Category, Title: c.product.Title, Specs: sel.Specs,
+					Ref: c.product.Ref, Category: sel.Category, Title: c.product.Title, Specs: sel.Specs,
 				})
 			}
 		}

@@ -8,13 +8,14 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/digikala"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
+	"shop-assist/internal/shop/digikala"
 )
 
 // fixtureRow and fixture are the testdata format of a captured spec table.
@@ -30,10 +31,10 @@ type fixture struct {
 	Rows      []fixtureRow `json:"rows"`
 }
 
-func (f fixture) rows() []pricing.SpecRow {
-	out := make([]pricing.SpecRow, len(f.Rows))
+func (f fixture) rows() []shop.SpecRow {
+	out := make([]shop.SpecRow, len(f.Rows))
 	for i, r := range f.Rows {
-		out[i] = pricing.SpecRow{Group: r.Group, Title: r.Title, Value: r.Value}
+		out[i] = shop.SpecRow{Group: r.Group, Title: r.Title, Value: r.Value}
 	}
 	return out
 }
@@ -67,7 +68,7 @@ func TestCaptureSpecTables(t *testing.T) {
 	if base == "" {
 		base = "https://api.digikala.com"
 	}
-	client, err := digikala.New(digikala.Options{BaseURL: base, ProxyURL: os.Getenv("DIGIKALA_PROXY_URL"), Timeout: 15 * time.Second})
+	client, err := digikala.New(digikala.Options{BaseURL: base, ProxyURL: os.Getenv("SHOP_DIGIKALA_PROXY_URL"), Timeout: 15 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestCaptureSpecTables(t *testing.T) {
 			t.Fatal(err)
 		}
 		saved := 0
-		seen := map[int64]bool{}
+		seen := map[string]bool{}
 		for _, query := range queries {
 			found, err := client.Search(ctx, query)
 			if err != nil {
@@ -90,20 +91,21 @@ func TestCaptureSpecTables(t *testing.T) {
 				if kept == capturePerQuery {
 					break
 				}
-				if seen[p.ID] || !p.InStock || p.PriceTomans == nil {
+				if seen[p.Ref.ID] || !p.InStock || p.PriceTomans == nil {
 					continue
 				}
-				seen[p.ID] = true
-				specs, err := client.Specs(ctx, p.ID)
+				seen[p.Ref.ID] = true
+				specs, err := client.Specs(ctx, p.Ref.ID)
 				if err != nil || len(specs.Rows) == 0 {
 					continue
 				}
-				f := fixture{ProductID: p.ID, Title: specs.Title}
+				id, _ := strconv.ParseInt(p.Ref.ID, 10, 64)
+				f := fixture{ProductID: id, Title: specs.Title}
 				for _, r := range specs.Rows {
 					f.Rows = append(f.Rows, fixtureRow{r.Group, r.Title, r.Value})
 				}
 				raw, _ := json.MarshalIndent(f, "", "  ")
-				if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%d.json", p.ID)), append(raw, '\n'), 0o644); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, p.Ref.ID+".json"), append(raw, '\n'), 0o644); err != nil {
 					t.Fatal(err)
 				}
 				kept++

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 )
 
 func TestParseCapturedTables(t *testing.T) {
@@ -67,7 +67,7 @@ func TestParseRows(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		category builder.Category
-		rows     []pricing.SpecRow
+		rows     []shop.SpecRow
 		want     builder.Specs
 	}{
 		{"socket with space", builder.CPU, rows("سوکت", "LGA 1700"), builder.Specs{Socket: "LGA1700"}},
@@ -113,10 +113,10 @@ func TestParseRows(t *testing.T) {
 	}
 }
 
-func rows(pairs ...string) []pricing.SpecRow {
-	var out []pricing.SpecRow
+func rows(pairs ...string) []shop.SpecRow {
+	var out []shop.SpecRow
 	for i := 0; i < len(pairs); i += 2 {
-		out = append(out, pricing.SpecRow{Title: pairs[i], Value: pairs[i+1]})
+		out = append(out, shop.SpecRow{Title: pairs[i], Value: pairs[i+1]})
 	}
 	return out
 }

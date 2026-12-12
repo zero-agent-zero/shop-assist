@@ -13,6 +13,7 @@ import (
 	"shop-assist/internal/catalog"
 	"shop-assist/internal/postgres"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 )
 
@@ -65,7 +66,7 @@ func (b *builds) legacyCatalog(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	parts, err := b.db.LegacyCatalogParts(r.Context(), ids)
+	parts, err := b.db.CatalogParts(r.Context(), ids)
 	if err != nil {
 		buildError(w, err)
 		return
@@ -262,7 +263,7 @@ func (b *builds) resolve(w http.ResponseWriter, r *http.Request, inputs []builde
 	}
 	catalogByID := make(map[string]catalog.Part, len(ids))
 	if len(ids) != 0 {
-		parts, err := b.db.LegacyCatalogParts(r.Context(), ids)
+		parts, err := b.db.CatalogParts(r.Context(), ids)
 		if err != nil {
 			buildError(w, err)
 			return nil, false
@@ -299,8 +300,9 @@ func (b *builds) resolveSources(r *http.Request, selection *builder.Selection) {
 	selected := specValues(selection.Specs)
 	var cached specread.Cached
 	var known map[string]json.RawMessage
-	if selection.Digikala != nil {
-		stored, ok, err := b.db.CachedSpecRead(r.Context(), selection.Digikala.ProductID, selection.Category)
+	if selection.Offer != nil {
+		ref := shop.Ref{Shop: selection.Offer.Shop, ID: selection.Offer.ListingID}
+		stored, ok, err := b.db.CachedSpecRead(r.Context(), ref, selection.Category)
 		if err == nil && ok && stored.MatchesCategory {
 			cached, known = stored, specValues(stored.Specs)
 		}
@@ -342,37 +344,33 @@ func trustedLink(requested, stored string) bool {
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
 }
 
-// priceFromQuote makes the signed token the only source of a Digikala price:
-// the request's digikala object, priceTomans and priceUpdatedAt are replaced
-// by the verified quote. Manual selections lose any Digikala data. Unknown
-// sources are left for ValidateSelections to reject.
+// priceFromQuote makes the signed token the only source of a shop price: the
+// request's offer, priceTomans and priceUpdatedAt are replaced by the verified
+// offer. A selection with no token is priced manually and loses any offer.
 func (b *builds) priceFromQuote(selection *builder.Selection) bool {
-	selection.Digikala = nil
-	switch selection.PriceSource {
-	case builder.PriceDigikala:
-		quote, err := b.signer.Verify(selection.DigikalaToken)
-		if err != nil {
-			return false
-		}
-		selection.Digikala = &quote
-		selection.PriceTomans = quote.PriceTomans
-		if quote.PriceTomans != nil {
-			fetched := quote.FetchedAt
-			selection.PriceUpdatedAt = &fetched
-		}
-	case "", builder.PriceManual:
-		selection.PriceSource = builder.PriceManual
-		selection.DigikalaToken = ""
+	selection.Offer = nil
+	if selection.OfferToken == "" {
+		return true
+	}
+	offer, err := b.signer.Verify(selection.OfferToken)
+	if err != nil {
+		return false
+	}
+	selection.Offer = &offer
+	selection.PriceTomans = offer.PriceTomans
+	if offer.PriceTomans != nil {
+		fetched := offer.FetchedAt
+		selection.PriceUpdatedAt = &fetched
 	}
 	return true
 }
 
-// signSnapshots gives each stored Digikala snapshot a fresh token, so a
-// reopened build or a copy of a shared one can be saved again.
+// signSnapshots gives each stored offer a fresh token, so a reopened build or
+// a copy of a shared one can be saved again.
 func (b *builds) signSnapshots(selections []builder.Selection) {
 	for i, selection := range selections {
-		if selection.PriceSource == builder.PriceDigikala && selection.Digikala != nil {
-			selections[i].DigikalaToken = b.signer.Sign(*selection.Digikala)
+		if selection.Offer != nil {
+			selections[i].OfferToken = b.signer.Sign(*selection.Offer)
 		}
 	}
 }

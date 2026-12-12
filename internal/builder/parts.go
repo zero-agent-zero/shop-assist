@@ -51,19 +51,21 @@ type Specs struct {
 }
 
 type Selection struct {
-	Category       Category          `json:"category"`
-	CatalogName    string            `json:"catalogName,omitempty"`
-	CatalogID      string            `json:"catalogId,omitempty"`
-	CustomName     string            `json:"customName,omitempty"`
-	Specs          Specs             `json:"specs"`
-	PriceTomans    *int64            `json:"priceTomans"`
-	PriceUpdatedAt *time.Time        `json:"priceUpdatedAt,omitempty"`
-	PriceSource    string            `json:"priceSource,omitempty"` // "" == manual
-	Digikala       *DigikalaQuote    `json:"digikala,omitempty"`
-	DigikalaToken  string            `json:"digikalaToken,omitempty"`
-	FieldSources   map[string]string `json:"fieldSources,omitempty"`
-	SourceURL      string            `json:"sourceUrl,omitempty"`
-	AIFields       []string          `json:"aiFields,omitempty"` // spec fields read by AI from a Digikala listing
+	Category       Category   `json:"category"`
+	CatalogName    string     `json:"catalogName,omitempty"`
+	CatalogID      string     `json:"catalogId,omitempty"`
+	CustomName     string     `json:"customName,omitempty"`
+	Specs          Specs      `json:"specs"`
+	PriceTomans    *int64     `json:"priceTomans"`
+	PriceUpdatedAt *time.Time `json:"priceUpdatedAt,omitempty"`
+	// PartID is the stored part the selection was picked from; 0 for none.
+	PartID int64 `json:"partId,omitempty"`
+	// Offer is the shop listing that prices the selection; nil means a manual price.
+	Offer        *Offer            `json:"offer,omitempty"`
+	OfferToken   string            `json:"offerToken,omitempty"`
+	FieldSources map[string]string `json:"fieldSources,omitempty"`
+	SourceURL    string            `json:"sourceUrl,omitempty"`
+	AIFields     []string          `json:"aiFields,omitempty"` // spec fields read by AI from a shop listing
 	// Quantity is how many units of the part the build holds; 0 means 1.
 	// Only memory may hold more than one (up to MaxMemoryCount).
 	Quantity int `json:"quantity,omitempty"`
@@ -294,14 +296,8 @@ func ValidateSelections(selections []Selection) error {
 		if (selection.CatalogID == "") == (name == "") || utf8.RuneCountInString(name) > 160 {
 			return fmt.Errorf("provide one catalog ID or a custom name of at most 160 characters")
 		}
-		switch selection.PriceSource {
-		case "", PriceManual:
-		case PriceDigikala:
-			if selection.Digikala == nil {
-				return fmt.Errorf("a Digikala price needs a product snapshot")
-			}
-		default:
-			return fmt.Errorf("unknown price source %q", selection.PriceSource)
+		if selection.PartID < 0 {
+			return fmt.Errorf("invalid part")
 		}
 		if selection.PriceTomans != nil && (*selection.PriceTomans < 0 || *selection.PriceTomans > MaxPriceTomans) {
 			return fmt.Errorf("price must be between zero and %d tomans", MaxPriceTomans)

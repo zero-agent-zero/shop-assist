@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CaseVisual } from '../components/CaseVisual'
 import { CheckList, SpecChips, SpecSourceLink } from '../components/Checks'
 import { Icon } from '../components/Icon'
+import { ShopBadge } from '../components/Shop'
 import { useI18n } from '../i18n'
 import { api, categories, type Category, type SharedBuild } from '../lib/api'
 import { fromSelections, rememberDraft } from '../lib/draft'
@@ -38,8 +39,8 @@ export function Shared({ token }: { token: string }) {
   const driveCount = build.selections.filter(selection => selection.category === 'storage').length
 
   function useThis() {
-    // Digikala parts keep their signed quotes; a manual price starts fresh for the new owner.
-    const selections = build!.selections.map(selection => selection.priceSource === 'digikala' ? selection : { ...selection, priceUpdatedAt: undefined })
+    // Shop parts keep their signed quotes; a manual price starts fresh for the new owner.
+    const selections = build!.selections.map(selection => selection.offer ? selection : { ...selection, priceUpdatedAt: undefined })
     rememberDraft(fromSelections('', build!.budgetTomans, selections))
     navigate('/builder')
   }
@@ -73,7 +74,7 @@ export function Shared({ token }: { token: string }) {
         {categories.flatMap(category => {
           const rows = build.selections.filter(selection => selection.category === category)
           return (rows.length ? rows : [undefined]).map((selection, index) => {
-            const quote = selection?.priceSource === 'digikala' ? selection.digikala : undefined
+            const quote = selection?.offer
             const price = quote ? quote.priceTomans : selection?.priceTomans
             const quantity = selection?.quantity && selection.quantity > 1 ? selection.quantity : 1
             const name = category === 'storage' && driveCount > 1
@@ -94,7 +95,7 @@ export function Shared({ token }: { token: string }) {
                 <span className="money small">{price != null ? formatToman(price) : '—'}</span>
                 {quantity > 1 && price != null && <span className="field-hint">{t('builder.lineTotal', { amount: formatToman(price * quantity) })}</span>}
                 {quote
-                  ? <span className="source-tag is-digikala">{t('builder.price.digikala')}</span>
+                  ? <ShopBadge code={quote.shop} />
                   : price != null && <span className="source-tag">{t('share.enteredByOwner')}</span>}
                 {quote && !quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
                 {quote

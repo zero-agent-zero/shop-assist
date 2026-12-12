@@ -69,7 +69,7 @@ func TestOldRowsLoadAsOneDriveCountOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, category := range []string{"storage", "memory"} {
-		if err := db.ExecForTest(ctx, `INSERT INTO build_selections(build_id,category,custom_name,specs,price_source) VALUES($1,$2,'old','{}','manual')`, saved.ID, category); err != nil {
+		if err := db.ExecForTest(ctx, `INSERT INTO build_selections(build_id,category,custom_name,specs) VALUES($1,$2,'old','{}')`, saved.ID, category); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -128,7 +128,7 @@ func TestDatabaseRejectsBadPositionAndQuantity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	insert := `INSERT INTO build_selections(build_id,category,custom_name,specs,price_source,position,quantity) VALUES($1,$2,'x','{}','manual',$3,$4)`
+	insert := `INSERT INTO build_selections(build_id,category,custom_name,specs,position,quantity) VALUES($1,$2,'x','{}',$3,$4)`
 	for _, row := range [][]any{{"storage", 3, 1}, {"memory", 0, 4}} {
 		if err := db.ExecForTest(ctx, insert, saved.ID, row[0], row[1], row[2]); err != nil {
 			t.Fatalf("valid row %v refused: %v", row, err)

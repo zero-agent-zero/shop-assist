@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"shop-assist/internal/catalog"
 	"shop-assist/internal/llm"
 	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 	"shop-assist/internal/specverify"
 )
@@ -61,19 +63,27 @@ func (c *scriptedChat) count(step string) int {
 
 type fakePrices struct {
 	mu         sync.Mutex
-	products   map[int64]pricing.Product
-	searches   map[string][]pricing.Product
+	products   map[int64]shop.Listing
+	searches   map[string][]shop.Listing
 	searchErr  error
 	productErr error
 	queries    []string
 }
 
-func (f *fakePrices) Search(_ context.Context, q string) ([]pricing.Product, error) {
+func dkRef(id int64) shop.Ref { return shop.Ref{Shop: "digikala", ID: strconv.FormatInt(id, 10)} }
+
+// refID is the numeric id of a fixture listing.
+func refID(ref shop.Ref) int64 {
+	id, _ := strconv.ParseInt(ref.ID, 10, 64)
+	return id
+}
+
+func (f *fakePrices) Search(_ context.Context, q string) ([]shop.Listing, []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.queries = append(f.queries, q)
 	if f.searchErr != nil {
-		return nil, f.searchErr
+		return nil, []string{"digikala"}
 	}
 	if found, ok := f.searches[q]; ok {
 		return found, nil
@@ -87,19 +97,8 @@ func (f *fakePrices) Search(_ context.Context, q string) ([]pricing.Product, err
 	return f.searches[best], nil
 }
 
-func (f *fakePrices) Product(_ context.Context, id int64) (pricing.Product, error) {
-	if f.productErr != nil {
-		return pricing.Product{}, f.productErr
-	}
-	p, ok := f.products[id]
-	if !ok {
-		return pricing.Product{}, pricing.ErrNotFound
-	}
-	return p, nil
-}
-
-func (f *fakePrices) Specs(_ context.Context, id int64) (pricing.ProductSpecs, error) {
-	return pricing.ProductSpecs{Title: f.products[id].Title}, nil
+func (f *fakePrices) Specs(_ context.Context, ref shop.Ref) (shop.ProductSpecs, error) {
+	return shop.ProductSpecs{Title: f.products[refID(ref)].Title}, nil
 }
 
 // fakeReader mimics specread.Reader: categories without fields need no AI
@@ -119,8 +118,9 @@ func (f *fakeReader) count() int {
 	return len(f.reads)
 }
 
-func (f *fakeReader) Read(ctx context.Context, id int64, cat builder.Category,
-	load func(context.Context) (pricing.ProductSpecs, error), allow func() bool) (specread.Result, error) {
+func (f *fakeReader) Read(ctx context.Context, ref shop.Ref, cat builder.Category,
+	load func(context.Context) (shop.ProductSpecs, error), allow func() bool) (specread.Result, error) {
+	id := refID(ref)
 	if len(builder.CategoryFields(cat)) == 0 {
 		return specread.Result{MatchesCategory: true}, nil
 	}
@@ -171,7 +171,7 @@ type fixturePart struct {
 }
 
 func fp(id string, cat builder.Category, specs builder.Specs, price int64) fixturePart {
-	return fixturePart{catalog.Part{ID: id, Category: cat, Manufacturer: "Maker", Model: id, Specs: specs, Origin: catalog.OriginSeed}, price}
+	return fixturePart{catalog.Part{ID: id, Category: cat, Manufacturer: "Maker", Model: id, Specs: specs}, price}
 }
 
 func baseParts() []fixturePart {
@@ -214,7 +214,7 @@ func dkID(partID string) int64 {
 }
 
 // dk is a fixture part's candidate id.
-func dk(partID string) string { return fmt.Sprintf("d:%d", dkID(partID)) }
+func dk(partID string) string { return "p:" + dkRef(dkID(partID)).String() }
 
 var goodPicks = map[builder.Category]string{
 	builder.CPU: dk("cpu-7600"), builder.Motherboard: dk("mb-b650"), builder.Memory: dk("mem-a"),
@@ -262,7 +262,7 @@ type rig struct {
 func newRig(parts []fixturePart) *rig {
 	r := &rig{
 		chat:    &scriptedChat{replies: map[string][]string{}, errs: map[string]error{}},
-		prices:  &fakePrices{products: map[int64]pricing.Product{}, searches: map[string][]pricing.Product{}},
+		prices:  &fakePrices{products: map[int64]shop.Listing{}, searches: map[string][]shop.Listing{}},
 		reader:  &fakeReader{results: map[int64]specread.Result{}, errs: map[int64]error{}},
 		learner: &fakeLearner{},
 		signer:  pricing.NewSigner("test-only-secret"),
@@ -277,7 +277,7 @@ func newRig(parts []fixturePart) *rig {
 func (r *rig) add(p fixturePart) {
 	id := dkID(p.part.ID)
 	price := p.price
-	product := pricing.Product{ID: id, Title: strings.TrimSpace(p.part.Manufacturer + " " + p.part.Model),
+	product := shop.Listing{Ref: dkRef(id), Title: strings.TrimSpace(p.part.Manufacturer + " " + p.part.Model),
 		URL: "https://dk/" + p.part.ID, PriceTomans: &price, InStock: true}
 	r.prices.products[id] = product
 	q := defaultQueries[p.part.Category]
@@ -287,7 +287,7 @@ func (r *rig) add(p fixturePart) {
 
 func (r *rig) suggester() *Suggester {
 	return NewSuggester(Options{
-		Chat: r.chat, Prices: r.prices, Tables: r.prices, Reader: r.reader,
+		Chat: r.chat, Shops: r.prices, Reader: r.reader,
 		Signer: r.signer, Learner: r.learner,
 		Now: func() time.Time { return time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC) },
 	})
@@ -326,7 +326,7 @@ func selectionFor(res Result, cat builder.Category) *builder.Selection {
 func TestSuggestUsesOnlyDigikala(t *testing.T) {
 	r := newRig(baseParts())
 	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, map[builder.Category][]string{
-		builder.Storage:  {dk("ssd-b"), "d:404", dk("ssd-a")},
+		builder.Storage:  {dk("ssd-b"), "p:404", dk("ssd-a")},
 		builder.Graphics: {dk("gpu-7600")},
 	})}
 	needs := needsFor(t, 60_000_000, true)
@@ -352,7 +352,7 @@ func TestSuggestUsesOnlyDigikala(t *testing.T) {
 	}
 	for c, cat := range payload.Categories {
 		for _, cand := range cat.Candidates {
-			if !strings.HasPrefix(cand.ID, "d:") {
+			if !strings.HasPrefix(cand.ID, "p:") {
 				t.Fatalf("%s candidate %s is not from Digikala", c, cand.ID)
 			}
 		}
@@ -365,11 +365,11 @@ func TestSuggestUsesOnlyDigikala(t *testing.T) {
 	}
 	var total int64
 	for _, s := range res.Selections {
-		if s.CatalogID != "" || s.PriceSource != builder.PriceDigikala || s.Digikala == nil || s.CustomName == "" {
+		if s.CatalogID != "" || s.Offer == nil || s.Offer.Shop != "digikala" || s.CustomName == "" {
 			t.Fatalf("bad selection %+v", s)
 		}
-		q, err := r.signer.Verify(s.DigikalaToken)
-		if err != nil || q.ProductID != s.Digikala.ProductID || q.PriceTomans == nil || *q.PriceTomans != *s.PriceTomans {
+		q, err := r.signer.Verify(s.OfferToken)
+		if err != nil || q.ListingID != s.Offer.ListingID || q.PriceTomans == nil || *q.PriceTomans != *s.PriceTomans {
 			t.Fatalf("token for %s: %+v %v", s.Category, q, err)
 		}
 		total += *s.PriceTomans
@@ -383,13 +383,13 @@ func TestSuggestUsesOnlyDigikala(t *testing.T) {
 	if res.Why[builder.CPU] == "" {
 		t.Fatal("missing why")
 	}
-	if cpu := selectionFor(res, builder.CPU); cpu.Specs.Socket != "AM5" || cpu.Digikala.ProductID != dkID("cpu-7600") {
+	if cpu := selectionFor(res, builder.CPU); cpu.Specs.Socket != "AM5" || offerID(cpu.Offer) != dkID("cpu-7600") {
 		t.Fatalf("cpu %+v", cpu)
 	}
 	// Storage has no fields to read; the graphics alternative's specs were
 	// never read, so it is not offered.
 	alts := res.Alternatives[builder.Storage]
-	if len(alts) != 1 || alts[0].Selection.Digikala.ProductID != dkID("ssd-b") || alts[0].DeltaTomans != -500_000 || alts[0].Selection.DigikalaToken == "" {
+	if len(alts) != 1 || offerID(alts[0].Selection.Offer) != dkID("ssd-b") || alts[0].DeltaTomans != -500_000 || alts[0].Selection.OfferToken == "" {
 		t.Fatalf("storage alternatives: %+v", alts)
 	}
 	if a := res.Alternatives[builder.Graphics]; len(a) != 0 {
@@ -411,24 +411,25 @@ func TestCandidatesFilterAndKeepNearest(t *testing.T) {
 	price := int64(16_000_000)
 	dup := r.prices.searches[q][0]
 	r.prices.searches[q] = append(r.prices.searches[q],
-		pricing.Product{ID: 9002, Title: "out of stock", PriceTomans: &price, InStock: false},
-		pricing.Product{ID: 9003, Title: "no price", InStock: true},
+		shop.Listing{Ref: dkRef(9002), Title: "out of stock", PriceTomans: &price, InStock: false},
+		shop.Listing{Ref: dkRef(9003), Title: "no price", InStock: true},
 		dup)
 	for i := range 8 {
 		p := int64(40_000_000 + i)
-		r.prices.searches[q] = append(r.prices.searches[q], pricing.Product{ID: int64(9100 + i), Title: "dear", PriceTomans: &p, InStock: true})
+		r.prices.searches[q] = append(r.prices.searches[q], shop.Listing{Ref: dkRef(int64(9100 + i)), Title: "dear", PriceTomans: &p, InStock: true})
 	}
 	cands, err := r.suggester().candidates(context.Background(), needs)
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, cands = priceTargets(needs, cands)
 	g := cands[builder.Graphics]
 	if len(g) != maxPerSource {
 		t.Fatalf("%d graphics candidates", len(g))
 	}
 	seen := map[string]bool{}
 	for i, c := range g {
-		if c.id == "d:9002" || c.id == "d:9003" || seen[c.id] {
+		if c.id == "p:9002" || c.id == "p:9003" || seen[c.id] {
 			t.Fatalf("bad candidate %s", c.id)
 		}
 		seen[c.id] = true
@@ -443,7 +444,7 @@ func TestCandidatesFilterAndKeepNearest(t *testing.T) {
 
 func TestPickRejectsUnknownIDs(t *testing.T) {
 	r := newRig(baseParts())
-	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "d:1"), nil)}
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "p:1"), nil)}
 	res, err := r.run(t, needsFor(t, 60_000_000, true))
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +453,7 @@ func TestPickRejectsUnknownIDs(t *testing.T) {
 		t.Fatalf("%d pick calls", n)
 	}
 	// The unknown id is replaced by the cheapest graphics card.
-	if g := selectionFor(res, builder.Graphics); !res.Passing || g.Digikala.ProductID != dkID("gpu-7600") {
+	if g := selectionFor(res, builder.Graphics); !res.Passing || offerID(g.Offer) != dkID("gpu-7600") {
 		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 	}
 }
@@ -469,7 +470,9 @@ func TestOverBudgetReportsShortfall(t *testing.T) {
 	}
 	r := newRig(parts)
 	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
-	res, err := r.run(t, needsFor(t, 60_000_000, true))
+	needs := needsFor(t, 60_000_000, true)
+	needs.AcceptOver = true
+	res, err := r.run(t, needs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +493,7 @@ func TestNoGraphicsNeedsIntegratedGraphics(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Go swaps in the CPU with integrated graphics.
-		if !res.Passing || selectionFor(res, builder.CPU).Digikala.ProductID != dkID("cpu-7600") {
+		if !res.Passing || offerID(selectionFor(res, builder.CPU).Offer) != dkID("cpu-7600") {
 			t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 		}
 	})
@@ -543,13 +546,13 @@ func TestAICallCap(t *testing.T) {
 		price := int64(1_000_000)
 		for i, c := range builder.Categories {
 			a, b := int64(1000+2*i), int64(1001+2*i)
-			r.prices.searches[needs.Parts[c].Query] = []pricing.Product{
-				{ID: a, Title: "A " + string(c), PriceTomans: &price, InStock: true},
-				{ID: b, Title: "B " + string(c), PriceTomans: &price, InStock: true},
+			r.prices.searches[needs.Parts[c].Query] = []shop.Listing{
+				{Ref: dkRef(a), Title: "A " + string(c), PriceTomans: &price, InStock: true},
+				{Ref: dkRef(b), Title: "B " + string(c), PriceTomans: &price, InStock: true},
 			}
 			r.prices.products[a] = r.prices.searches[needs.Parts[c].Query][0]
 			r.prices.products[b] = r.prices.searches[needs.Parts[c].Query][1]
-			first[c], second[c] = fmt.Sprintf("d:%d", a), fmt.Sprintf("d:%d", b)
+			first[c], second[c] = "p:"+dkRef(a).String(), "p:"+dkRef(b).String()
 		}
 		r.reader.results[1004] = specread.Result{Specs: builder.Specs{Socket: "AM4"}, MatchesCategory: true} // cpu
 		r.reader.results[1002] = specread.Result{Specs: builder.Specs{Socket: "AM5"}, MatchesCategory: true} // motherboard
@@ -569,21 +572,21 @@ func TestCategoryMismatchFailsAttempt(t *testing.T) {
 	r := newRig(parts)
 	needs := needsFor(t, 60_000_000, true)
 	price := int64(16_000_000)
-	r.prices.searches[needs.Parts[builder.Graphics].Query] = []pricing.Product{
-		{ID: 9001, Title: "a monitor", PriceTomans: &price, InStock: true},
-		{ID: 9003, Title: "RTX 4060", PriceTomans: &price, InStock: true},
+	r.prices.searches[needs.Parts[builder.Graphics].Query] = []shop.Listing{
+		{Ref: dkRef(9001), Title: "a monitor", PriceTomans: &price, InStock: true},
+		{Ref: dkRef(9003), Title: "RTX 4060", PriceTomans: &price, InStock: true},
 	}
 	r.reader.results[9001] = specread.Result{MatchesCategory: false}
 	r.reader.results[9003] = specread.Result{Specs: builder.Specs{PowerWatts: 115}, MatchesCategory: true}
-	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "d:9001"), nil)}
+	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "p:9001"), nil)}
 	res, err := r.run(t, needs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := selectionFor(res, builder.Graphics); g == nil || g.Digikala.ProductID != 9003 {
+	if g := selectionFor(res, builder.Graphics); g == nil || offerID(g.Offer) != 9003 {
 		t.Fatalf("graphics %+v", g)
 	}
-	if slices.ContainsFunc(r.learner.got, func(c specverify.Candidate) bool { return c.ProductID == 9001 }) {
+	if slices.ContainsFunc(r.learner.got, func(c specverify.Candidate) bool { return refID(c.Ref) == 9001 }) {
 		t.Fatalf("learned the monitor")
 	}
 }
@@ -591,7 +594,7 @@ func TestCategoryMismatchFailsAttempt(t *testing.T) {
 func TestSuggestMapsFailures(t *testing.T) {
 	t.Run("search error", func(t *testing.T) {
 		r := newRig(baseParts())
-		r.prices.searchErr = pricing.ErrUnavailable
+		r.prices.searchErr = shop.ErrUnavailable
 		if _, err := r.run(t, needsFor(t, 60_000_000, true)); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("err %v", err)
 		}
@@ -640,11 +643,11 @@ func TestAlternativeNeedsEveryField(t *testing.T) {
 	r := newRig(nil)
 	price := int64(16_000_000)
 	cand := func(id int64) candidate {
-		return candidate{id: fmt.Sprintf("d:%d", id), category: builder.Graphics, product: pricing.Product{ID: id, Title: "card", PriceTomans: &price}}
+		return candidate{id: "p:" + dkRef(id).String(), category: builder.Graphics, product: shop.Listing{Ref: dkRef(id), Title: "card", PriceTomans: &price}}
 	}
 	run := &run{s: r.suggester(), reads: map[readKey]specRead{
-		{9001, builder.Graphics}: {result: specread.Result{Specs: builder.Specs{PowerWatts: 170}, MatchesCategory: true}, known: true},
-		{9002, builder.Graphics}: {result: specread.Result{MatchesCategory: true}, known: true}, // read, but no fields
+		{dkRef(9001), builder.Graphics}: {result: specread.Result{Specs: builder.Specs{PowerWatts: 170}, MatchesCategory: true}, known: true},
+		{dkRef(9002), builder.Graphics}: {result: specread.Result{MatchesCategory: true}, known: true}, // read, but no fields
 	}}
 	if _, ok := run.knownSelection(cand(9001)); !ok {
 		t.Fatal("fully read card not offered")
@@ -765,9 +768,8 @@ func TestRepairFixesBudget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The most over-target parts go first: graphics, then the motherboard.
-		if !res.Passing || res.TotalTomans > 43_000_000 || r.chat.count("Step: pick") != 1 ||
-			selectionFor(res, builder.Graphics).Digikala.ProductID != dkID("gpu-7600") {
+		// Cheaper parts bring the build within budget without another pick.
+		if !res.Passing || res.TotalTomans > 43_000_000 || r.chat.count("Step: pick") != 1 {
 			t.Fatalf("passing %v total %d failures %v", res.Passing, res.TotalTomans, res.Failures)
 		}
 	})
@@ -798,7 +800,7 @@ func TestRepairSkipsWrongCategory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := selectionFor(res, builder.Case); !res.Passing || c.Digikala.ProductID != dkID("case-a") {
+	if c := selectionFor(res, builder.Case); !res.Passing || offerID(c.Offer) != dkID("case-a") {
 		t.Fatalf("case %+v, result %+v", c, res)
 	}
 }
@@ -977,10 +979,16 @@ func TestPickAsksForLowEffortAndShortReasons(t *testing.T) {
 func TestPickPayloadIncludesKnownSpecs(t *testing.T) {
 	price := int64(1)
 	needs := needsFor(t, 60_000_000, true)
-	cpu := candidate{id: "d:101", category: builder.CPU, slot: builder.CPU, product: pricing.Product{ID: 101, Title: "CPU", PriceTomans: &price}}
+	cpu := candidate{id: "p:101", category: builder.CPU, slot: builder.CPU, product: shop.Listing{Ref: dkRef(101), Title: "CPU", PriceTomans: &price}}
 	r := &run{needs: needs, reads: map[readKey]specRead{}, cands: map[builder.Category][]candidate{builder.CPU: {cpu}}}
 	r.remember(cpu, specRead{known: true, result: specread.Result{Specs: builder.Specs{Socket: "AM5"}, MatchesCategory: true}})
 	if message := r.pickMessages()[1].Content; !strings.Contains(message, `"specs":{"socket":"AM5"}`) {
 		t.Fatalf("pick lacks stored CPU specs: %s", message)
 	}
+}
+
+// offerID is the numeric listing id of a selection's offer.
+func offerID(o *builder.Offer) int64 {
+	id, _ := strconv.ParseInt(o.ListingID, 10, 64)
+	return id
 }

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/pricing"
+	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 )
 
@@ -43,7 +43,7 @@ func (r *run) preload(ctx context.Context) {
 send:
 	for _, slot := range neededCategories(r.needs) {
 		for _, c := range r.cands[slot] {
-			key := readKey{c.product.ID, c.category}
+			key := readKey{c.product.Ref, c.category}
 			if seen[key] || !r.requiresRead(c) {
 				continue
 			}
@@ -81,7 +81,7 @@ func (r *run) pickSpec(c candidate) pickSpec {
 	if len(builder.PresentFields(specs)) > 0 || specs.IntegratedGraphics != nil {
 		item.specs = &specs
 	}
-	item.warning = r.pairWarnings[readKey{c.product.ID, c.category}]
+	item.warning = r.pairWarnings[readKey{c.product.Ref, c.category}]
 	return item
 }
 
@@ -99,7 +99,7 @@ func (r *run) markPairings() {
 		for _, c := range list {
 			for _, other := range pairingSlots[slot] {
 				if r.cannotPair(c, r.cands[other]) {
-					r.pairWarnings[readKey{c.product.ID, c.category}] = "no compatible " + string(other) + " in current shortlist"
+					r.pairWarnings[readKey{c.product.Ref, c.category}] = "no compatible " + string(other) + " in current shortlist"
 					break
 				}
 			}
@@ -108,7 +108,7 @@ func (r *run) markPairings() {
 	for slot, list := range r.cands {
 		var fitting []candidate
 		for _, c := range list {
-			if r.pairWarnings[readKey{c.product.ID, c.category}] == "" {
+			if r.pairWarnings[readKey{c.product.Ref, c.category}] == "" {
 				fitting = append(fitting, c)
 			}
 		}
@@ -142,23 +142,51 @@ func (r *run) cannotPair(c candidate, others []candidate) bool {
 	return true
 }
 
-func (r *run) observe(ctx context.Context, slot builder.Category, products []pricing.Product) {
+func (r *run) observe(ctx context.Context, slot builder.Category, products []shop.Listing) {
 	r.s.observe(ctx, r.needs, slot, products)
 }
 
-func (s *Suggester) observe(ctx context.Context, needs Needs, slot builder.Category, products []pricing.Product) {
+// checked keeps the products the AI confirmed are the slot's part. Products
+// it could not check are dropped too: only checked parts are stored or offered.
+// missed reports that the AI could not check some, so an empty result may
+// only mean the AI is slow.
+func (s *Suggester) checked(ctx context.Context, slot builder.Category, products []shop.Listing) (kept []shop.Listing, missed bool) {
+	if s.o.Check == nil || len(products) == 0 {
+		return products, false
+	}
+	kept, unchecked := s.o.Check.Filter(ctx, categoryOf(slot), products)
+	return kept, len(unchecked) > 0
+}
+
+// observedBrand is the maker stored with search results, when one was chosen.
+func observedBrand(n Needs, slot builder.Category) string {
+	if m, ok := slotMaker(n, slot); ok {
+		return m.id
+	}
+	return brandFor(n, slot)
+}
+
+func (s *Suggester) observe(ctx context.Context, needs Needs, slot builder.Category, products []shop.Listing) {
 	if s.o.Parts == nil || len(products) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	stored, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	if err := s.o.Parts.ObserveProducts(ctx, categoryOf(slot), brandFor(needs, slot), products); err != nil {
+	if err := s.o.Parts.ObserveProducts(stored, categoryOf(slot), observedBrand(needs, slot), products); err != nil {
 		log.Print("interview: could not store search results")
+		return
+	}
+	// The match call has its own time limit.
+	if s.o.Match != nil {
+		s.o.Match.Merge(ctx, categoryOf(slot), products)
+	}
+	if s.o.Fill != nil {
+		s.o.Fill.Enqueue(categoryOf(slot), products)
 	}
 }
 
 type previewReader interface {
-	Preview(context.Context, int64, builder.Category, func(context.Context) (pricing.ProductSpecs, error)) (specread.Result, error)
+	Preview(context.Context, shop.Ref, builder.Category, func(context.Context) (shop.ProductSpecs, error)) (specread.Result, error)
 }
 
 func (r *run) previewSpec(ctx context.Context, c candidate) (specread.Result, error) {
@@ -166,18 +194,18 @@ func (r *run) previewSpec(ctx context.Context, c candidate) (specread.Result, er
 		return read.result, nil
 	}
 	reader, ok := r.s.o.Reader.(previewReader)
-	if !ok || r.s.o.Tables == nil {
+	if !ok || r.s.o.Shops == nil {
 		return specread.Result{Specs: c.specs, MatchesCategory: true}, nil
 	}
-	res, err := reader.Preview(ctx, c.product.ID, c.category, func(ctx context.Context) (pricing.ProductSpecs, error) {
-		return r.s.o.Tables.Specs(ctx, c.product.ID)
+	res, err := reader.Preview(ctx, c.product.Ref, c.category, func(ctx context.Context) (shop.ProductSpecs, error) {
+		return r.s.o.Shops.Specs(ctx, c.product.Ref)
 	})
 	res.Specs = withTitleSpecs(res.Specs, c.specs)
 	return res, err
 }
 
 type webReader interface {
-	Enrich(context.Context, int64, builder.Category, string, specread.Result, func() bool) specread.Result
+	Enrich(context.Context, shop.Ref, builder.Category, string, specread.Result, func() bool) specread.Result
 }
 
 func (r *run) readWeb(ctx context.Context, c candidate) (specRead, error) {
@@ -190,7 +218,7 @@ func (r *run) readWeb(ctx context.Context, c candidate) (specRead, error) {
 		return read, nil
 	}
 	if reader, ok := r.s.o.Reader.(webReader); ok && r.markWebRead(c) {
-		read.result = reader.Enrich(ctx, c.product.ID, c.category, c.title(), read.result, r.calls.take)
+		read.result = reader.Enrich(ctx, c.product.Ref, c.category, c.title(), read.result, r.calls.take)
 		r.remember(c, read)
 	}
 	return read, nil
@@ -199,7 +227,7 @@ func (r *run) readWeb(ctx context.Context, c candidate) (specRead, error) {
 func (r *run) markWebRead(c candidate) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := readKey{c.product.ID, c.category}
+	key := readKey{c.product.Ref, c.category}
 	if r.webReads[key] {
 		return false
 	}
