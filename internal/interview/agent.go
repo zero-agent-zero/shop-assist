@@ -207,8 +207,16 @@ func (r *run) agentInitial() *attempt {
 	return r.check(a)
 }
 
+// betterAgentAttempt prefers parts that fit together over a build within
+// budget, then the one with fewer failures, then the later one.
 func betterAgentAttempt(best, next *attempt) *attempt {
-	if next != nil && (best == nil || len(next.failures) <= len(best.failures)) {
+	if next == nil {
+		return best
+	}
+	if best == nil {
+		return next
+	}
+	if c := cmp.Or(cmp.Compare(misfits(next), misfits(best)), cmp.Compare(len(next.failures), len(best.failures))); c <= 0 {
 		return next
 	}
 	return best
@@ -437,6 +445,7 @@ func (r *run) agentSearch(ctx context.Context, raw string) string {
 			break
 		}
 	}
+	list = r.s.joinOffers(ctx, list)
 	type preview struct {
 		result specread.Result
 		err    error

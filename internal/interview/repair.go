@@ -16,7 +16,7 @@ var repairOrder = []builder.Category{builder.CPU, builder.Motherboard, builder.M
 // repair fixes failed checks without another AI pick. For every category in
 // a mismatch (or the CPU for display_output), in repairOrder, it tries the
 // category's other candidates cheapest first and keeps the first that lowers
-// the failure count without adding a failure. Then, while over budget, it
+// the misfits without adding one, even when it costs more. Then, while over budget, it
 // takes the most over-target parts first and swaps in the cheapest candidate
 // that lowers the total without adding a failure. Reads of parts the AI did
 // not pick are capped at maxRepairReads; what cannot be repaired stays as a
@@ -27,7 +27,7 @@ func (r *run) repair(ctx context.Context, a *attempt) (*attempt, error) {
 			continue
 		}
 		better, err := r.swap(ctx, a, c, func(old, next *attempt) bool {
-			return len(next.failures) < len(old.failures) && addsNothing(old, next)
+			return misfits(next) < misfits(old) && addsNoMisfit(old, next)
 		})
 		if err != nil {
 			return nil, err
@@ -63,6 +63,16 @@ func failsFor(a *attempt, c builder.Category) bool {
 func addsNothing(old, next *attempt) bool {
 	for _, f := range next.failures {
 		if !slices.Contains(old.failures, f) {
+			return false
+		}
+	}
+	return true
+}
+
+// addsNoMisfit is addsNothing without the budget: parts that fit come first.
+func addsNoMisfit(old, next *attempt) bool {
+	for _, f := range next.failures {
+		if f != "budget" && !slices.Contains(old.failures, f) {
 			return false
 		}
 	}

@@ -809,12 +809,9 @@ func TestRepairOfficeWithoutIGPU(t *testing.T) {
 	parts := slices.DeleteFunc(baseParts(), func(p fixturePart) bool { return p.part.ID == "cpu-7600" })
 	r := newRig(parts)
 	r.chat.replies["Step: pick"] = []string{pickReply(with(goodPicks, "graphics", "", "cpu", dk("cpu-7500f")), nil)}
-	res, err := r.run(t, needsFor(t, 60_000_000, false))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Passing || !slices.Equal(res.Failures, []string{"display_output"}) || len(res.Selections) != 7 {
-		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
+	// No CPU on offer can drive a screen: a PC without a picture is not suggested.
+	if _, err := r.run(t, needsFor(t, 60_000_000, false)); !errors.Is(err, ErrNoCompatible) {
+		t.Fatalf("err %v", err)
 	}
 }
 
@@ -830,12 +827,12 @@ func TestRepairReadCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 7 picked parts with fields, then 3 repair reads of AM4 CPUs; the
-	// AM5 CPUs and other boards stay unread.
-	if n := r.reader.count(); n != 7+maxRepairReads {
-		t.Fatalf("%d reads", n)
+	// Repair stops after 3 reads of AM4 CPUs with the sockets still apart;
+	// the cheapest build that fits is found instead of returning that one.
+	if r.allowCount() > MaxAICalls {
+		t.Fatalf("%d AI calls", r.allowCount())
 	}
-	if res.Passing || !slices.Contains(res.Failures, builder.RuleCPUSocket) {
+	if !res.Passing || selectionFor(res, builder.CPU).Specs.Socket != selectionFor(res, builder.Motherboard).Specs.Socket {
 		t.Fatalf("passing %v total %d short %d failures %v", res.Passing, res.TotalTomans, res.ShortTomans, res.Failures)
 	}
 }

@@ -128,8 +128,10 @@ func (a *interviewAPI) suggestBuild(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 	case errors.As(err, &short):
-		// No build was made, so it does not count against the hourly builds.
-		a.builds.refund(ip)
+		// Told before the AI pick, it does not count against the hourly builds.
+		if !short.Built {
+			a.builds.refund(ip)
+		}
 		sendJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "budget_short", "minimumTomans": short.MinTomans})
 		return
 	case errors.Is(err, interview.ErrRateLimited):
@@ -140,6 +142,9 @@ func (a *interviewAPI) suggestBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, interview.ErrChoiceUnavailable):
 		apiError(w, http.StatusUnprocessableEntity, "choice_unavailable")
+		return
+	case errors.Is(err, interview.ErrNoCompatible):
+		apiError(w, http.StatusUnprocessableEntity, "no_compatible_build")
 		return
 	case errors.Is(err, interview.ErrAISlow):
 		log.Printf("interview suggest: %v", err)

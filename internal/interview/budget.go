@@ -15,8 +15,11 @@ import (
 const budgetMargin = 20
 
 // BudgetShortError means the cheapest parts that fit the visitor's choices
-// found cost clearly more than the budget; nothing was asked of the AI pick.
-type BudgetShortError struct{ MinTomans int64 }
+// found cost clearly more than the budget.
+type BudgetShortError struct {
+	MinTomans int64
+	Built     bool // known only after the AI pick: the suggestion was used up
+}
 
 func (e *BudgetShortError) Error() string {
 	return fmt.Sprintf("budget short: at least %d tomans", e.MinTomans)
@@ -46,7 +49,9 @@ func cheapest(list []candidate) int64 {
 func minimumTomans(lists map[builder.Category][]candidate) int64 {
 	var total int64
 	for _, list := range lists {
-		total += cheapest(list)
+		if len(list) > 0 {
+			total += cheapest(list)
+		}
 	}
 	return total
 }
@@ -129,21 +134,20 @@ func spread(list []candidate, target, ceiling int64) []candidate {
 
 func abs(v int64) int64 { return v * sign(v) }
 
-// pairedSlots hold the parts that must fit each other (socket, memory type,
-// form factor, cooler mount); the least a build costs is sought over them
-// together, the other slots at their cheapest.
-var pairedSlots = []builder.Category{builder.CPU, builder.Motherboard, builder.Memory, builder.Cooler, builder.Case}
+// fitOrder is the order cheapestFitting chooses slots in: parts that limit
+// each other come together, so a misfit is seen early.
+var fitOrder = []builder.Category{builder.Motherboard, builder.CPU, builder.Memory, builder.Cooler, builder.Case,
+	builder.Storage, SlotHDD, builder.Graphics, builder.Power}
 
-// maxPairedTries bounds the combinations tried; lists are a handful each.
-const maxPairedTries = 300_000
+// maxFitSteps bounds the part choices tried.
+const maxFitSteps = 300_000
 
-// minimumCompatible is the least a build of the shortlist can cost with its
-// CPU, motherboard, memory, cooler and case fitting each other as far as
-// their known specs tell (an unknown spec counts as fitting), and with a CPU
-// with built-in graphics when there is no graphics card. The cheapest of
-// each slot alone, as minimumTomans adds them, can be a DDR4 kit beside only
-// DDR5 boards, a build that cannot be made. With no fitting combination at
-// all it is minimumTomans: the build then fails its checks and says why.
+// minimumCompatible is the least a build can cost with its parts fitting each
+// other as far as their known specs tell (an unknown spec counts as fitting),
+// and with a CPU with built-in graphics when there is no graphics card. The
+// cheapest of each slot alone, as minimumTomans adds them, can be a DDR4 kit
+// beside only DDR5 boards, a build that cannot be made. With no fitting
+// combination at all it is minimumTomans; settle then refuses the build.
 func (r *run) minimumCompatible() int64 {
 	least, _ := r.cheapestFitting()
 	return least
@@ -155,87 +159,91 @@ func (r *run) minimumCompatible() int64 {
 // offered and the AI can only build dearer or not at all.
 func (r *run) widenShortlist() {
 	_, parts := r.cheapestFitting()
-	for _, c := range parts {
-		list := r.cands[c.slot]
-		if !slices.ContainsFunc(list, func(x candidate) bool { return x.id == c.id }) {
-			r.cands[c.slot] = append(list, c)
-		}
-	}
+	r.offer(parts)
 }
 
-// cheapestFitting is minimumCompatible with the paired parts it chose (none
-// when no combination fits).
-func (r *run) cheapestFitting() (int64, []candidate) {
-	// Every part the searches found, not only the shortlist around each
-	// price target: a fitting board can cost more than the target and still
-	// make the cheapest build. A slot the shortlist dropped stays dropped.
+// fitPool is every part the searches found, not only the shortlist around
+// each price target: a fitting board can cost more than the target and still
+// make the cheapest build. A slot the shortlist dropped stays dropped, and so
+// does a part read as not of its category.
+func (r *run) fitPool() map[builder.Category][]candidate {
 	pool := map[builder.Category][]candidate{}
 	for slot, list := range r.cands {
-		pool[slot] = list
-		if more := r.found[slot]; len(more) > 0 {
-			pool[slot] = more
+		all := slices.Clone(list)
+		for _, c := range r.found[slot] {
+			if _, ok := findCandidate(list, c.id); !ok {
+				all = append(all, c)
+			}
 		}
+		pool[slot] = slices.DeleteFunc(all, func(c candidate) bool {
+			read, ok := r.known(c)
+			return ok && read.known && !read.result.MatchesCategory
+		})
+		slices.SortStableFunc(pool[slot], func(a, b candidate) int { return int(sign(a.line() - b.line())) })
 	}
-	var rest int64
+	return pool
+}
+
+// cheapestFitting is minimumCompatible with the parts it chose, one per slot
+// (none when no combination fits).
+func (r *run) cheapestFitting() (int64, []candidate) {
+	pool := r.fitPool()
 	var slots []builder.Category
-	for slot, list := range pool {
-		if len(list) == 0 {
-			continue
-		}
-		if slices.Contains(pairedSlots, slot) {
+	for _, slot := range fitOrder {
+		if list, ok := pool[slot]; ok {
+			if len(list) == 0 {
+				return minimumTomans(pool), nil
+			}
 			slots = append(slots, slot)
-		} else {
-			rest += cheapest(list)
 		}
-	}
-	slices.Sort(slots)
-	lists := make([][]candidate, len(slots))
-	for i, slot := range slots {
-		lists[i] = slices.SortedFunc(slices.Values(pool[slot]), func(a, b candidate) int { return int(sign(a.line() - b.line())) })
 	}
 	needsIGPU := len(pool[builder.Graphics]) == 0 && !r.needs.NeedsGraphics
-	best, tries := int64(-1), 0
+	sels := make([][]builder.Selection, len(slots))
+	rest := make([]int64, len(slots)+1) // the least the slots from i on cost
+	for i := len(slots) - 1; i >= 0; i-- {
+		rest[i] = rest[i+1] + cheapest(pool[slots[i]])
+		for _, c := range pool[slots[i]] {
+			sel := builder.Selection{Category: c.category, Quantity: c.count()}
+			if specs := r.pickSpec(c).specs; specs != nil {
+				sel.Specs = *specs
+			}
+			sels[i] = append(sels[i], sel)
+		}
+	}
+	best, steps := int64(-1), 0
 	picked := make([]candidate, len(slots))
+	chosen := make([]builder.Selection, len(slots))
 	var bestParts []candidate
 	var walk func(i int, sum int64)
 	walk = func(i int, sum int64) {
-		if tries >= maxPairedTries {
-			return
-		}
 		if i == len(slots) {
-			tries++
-			if r.fits(picked, needsIGPU) {
-				best = sum
-				bestParts = slices.Clone(picked)
-			}
+			best, bestParts = sum, slices.Clone(picked)
 			return
 		}
-		for _, c := range lists[i] {
-			if best >= 0 && sum+c.line() >= best {
-				break // sorted: the rest are dearer
+		for j, c := range pool[slots[i]] {
+			if steps >= maxFitSteps || best >= 0 && sum+c.line()+rest[i+1] >= best {
+				return // sorted: the rest are dearer
 			}
-			picked[i] = c
-			walk(i+1, sum+c.line())
+			steps++
+			picked[i], chosen[i] = c, sels[i][j]
+			if fits(chosen[:i+1], needsIGPU) {
+				walk(i+1, sum+c.line())
+			}
 		}
 	}
 	walk(0, 0)
 	if best < 0 {
 		return minimumTomans(pool), nil
 	}
-	return rest + best, bestParts
+	return best, bestParts
 }
 
 // fits reports whether the parts pass every compatibility rule their known
 // specs can decide, and, when needsIGPU, the CPU is not known to lack
 // built-in graphics.
-func (r *run) fits(parts []candidate, needsIGPU bool) bool {
-	sels := make([]builder.Selection, len(parts))
-	for i, c := range parts {
-		sels[i] = builder.Selection{Category: c.category, Quantity: c.count()}
-		if specs := r.pickSpec(c).specs; specs != nil {
-			sels[i].Specs = *specs
-		}
-		if needsIGPU && c.category == builder.CPU && sels[i].Specs.IntegratedGraphics != nil && !*sels[i].Specs.IntegratedGraphics {
+func fits(sels []builder.Selection, needsIGPU bool) bool {
+	for _, sel := range sels {
+		if ig := sel.Specs.IntegratedGraphics; needsIGPU && sel.Category == builder.CPU && ig != nil && !*ig {
 			return false
 		}
 	}

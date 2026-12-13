@@ -164,7 +164,7 @@ export const errorCodes = [
   'internal_error', 'network',
   'invalid_query', 'invalid_quote', 'invalid_request', 'shop_unavailable', 'shops_disabled',
   'ai_disabled', 'ai_unavailable',
-  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'choice_unavailable', 'ai_slow', 'budget_short',
+  'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'choice_unavailable', 'ai_slow', 'budget_short', 'no_compatible_build',
   'reload_needed',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]

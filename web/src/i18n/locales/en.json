@@ -507,10 +507,12 @@
     "rateLimited": "You've used all your tries for now. Wait a while, then try again.",
     "otherShops": "Same part at other shops",
     "priceMore": "{{amount}} more",
+    "priceLess": "{{amount}} less",
     "samePrice": "Same price",
     "inStock": "In stock",
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
     "brandUnavailable": "No shop has an in-stock part that fits your brand choice. Change the brands you picked or excluded and try again.",
+    "noCompatible": "We found no in-stock parts for these choices that all fit together. Change a choice (a brand or the memory, say) and try again.",
     "tips": "Tips",
     "tier": "{{tier}} build",
     "tiers": {
@@ -523,8 +525,8 @@
       "left_over": "This build leaves part of your budget unspent."
     },
     "waitTime": "This may take up to about a minute and a half.",
-    "budgetShort": "The cheapest parts we found for these choices cost {{amount}}, more than your budget. Go back and raise the budget, or build anyway.",
-    "budgetShortMemory": "The cheapest parts we found for these choices cost {{amount}}, more than your budget. Go back to choose 16 GB of memory or raise the budget, or build anyway.",
+    "budgetShort": "The cheapest build that fits together for these choices costs {{amount}}, more than your budget. Go back and raise the budget, or build anyway.",
+    "budgetShortMemory": "The cheapest build that fits together for these choices costs {{amount}}, more than your budget. Go back to choose 16 GB of memory or raise the budget, or build anyway.",
     "buildAnyway": "Build anyway",
     "aiSlow": "The AI is slow right now. Try again in a minute.",
     "steps": {
@@ -636,6 +638,7 @@
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
     "brand_unavailable": "No shop has an in-stock part that fits your brand choice. Change the brands you picked or excluded and try again.",
     "choice_unavailable": "No shop has anything in stock that matches your brand, size or memory choice. Change one and try again.",
+    "no_compatible_build": "We found no in-stock parts for these choices that all fit together. Change a choice and try again.",
     "budget_short": "The cheapest parts we found for these choices cost more than your budget. Go back and raise the budget, or build anyway.",
     "ai_slow": "The AI is slow right now. Try again in a minute.",
     "reload_needed": "This build was changed by a newer version of the page. Reload the page, then save again."

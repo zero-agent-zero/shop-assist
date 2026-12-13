@@ -31,10 +31,10 @@ const hddSlot = 'storage#1'
 
 const maxNoteRunes = 300
 const progressKeys = ['interview.progressNeeds', 'interview.progressPrices', 'interview.progressPick', 'interview.progressCheck'] as const
-const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'errors.invalid_origin' | 'interview.brandUnavailable' | 'interview.aiSlow' | 'interview.budgetNeeded' | 'interview.choiceUnavailable'> = {
+const errorKeys: Record<string, 'interview.busy' | 'interview.rateLimited' | 'errors.invalid_origin' | 'interview.brandUnavailable' | 'interview.aiSlow' | 'interview.budgetNeeded' | 'interview.choiceUnavailable' | 'interview.noCompatible'> = {
   ai_busy: 'interview.busy', rate_limited: 'interview.rateLimited', invalid_origin: 'errors.invalid_origin',
   brand_unavailable: 'interview.brandUnavailable', ai_slow: 'interview.aiSlow', budget_needed: 'interview.budgetNeeded',
-  choice_unavailable: 'interview.choiceUnavailable',
+  choice_unavailable: 'interview.choiceUnavailable', no_compatible_build: 'interview.noCompatible',
 }
 const tipIds = ['upgrade_psu', 'left_over'] as const
 const brandNames: Record<string, string> = { intel: 'Intel', amd: 'AMD', nvidia: 'Nvidia' }
@@ -312,6 +312,44 @@ export function Interview({ catalog, onUse, onCancel }: {
     try { await onUse(value) } catch { setError(t('interview.unavailable')); setUsing(false) }
   }
 
+  /** Moves a pick to another shop that sells the same part for less, at that shop's live price. */
+  async function switchShop(slot: string, offer: Offer, others: Offer[], other: Offer) {
+    if (!result || checking) return
+    const picked = result.selections[slotsOf(result).indexOf(slot)]
+    if (!picked || offer.priceTomans === null) return
+    const refOf = (item: Offer) => `${item.shop}:${item.listingId}`
+    const id = ++swaps.current
+    setChecking(true)
+    setError('')
+    try {
+      const signed = (await api.shopQuote([{ ref: refOf(other) }])).quotes[0]
+      if (id !== swaps.current) return
+      if (!signed) { setError(t('errors.shop_unavailable')); return }
+      const live = signed.offer
+      const rest = others.filter(item => refOf(item) !== refOf(other))
+      if (!live.inStock || live.priceTomans === null || live.priceTomans >= offer.priceTomans) {
+        // No longer cheaper: the row shows the live price and the pick stays.
+        setResult({ ...result, otherOffers: { ...result.otherOffers, [refOf(offer)]: [...rest, live] } })
+        return
+      }
+      const selection: Selection = { ...picked, offer: live, offerToken: signed.token, priceTomans: live.priceTomans,
+        priceUpdatedAt: live.fetchedAt, partId: signed.partId ?? picked.partId }
+      const saved = (offer.priceTomans - live.priceTomans) * Math.max(picked.quantity ?? 1, 1)
+      const next = withAlternative(result, slot, { selection, deltaTomans: -saved })
+      const review = await api.review(next.selections)
+      if (id !== swaps.current) return
+      setResult({
+        ...next, review,
+        otherOffers: { ...next.otherOffers, [refOf(live)]: [offer, ...rest] },
+        alternatives: { ...next.alternatives, [slot]: (next.alternatives[slot] ?? []).map(option => ({ ...option, deltaTomans: option.deltaTomans + saved })) },
+      })
+    } catch {
+      if (id === swaps.current) setError(t('errors.shop_unavailable'))
+    } finally {
+      if (id === swaps.current) setChecking(false)
+    }
+  }
+
   async function swap(slot: string, index: number) {
     if (!result || checking) return
     const options = result.alternatives[slot] ?? []
@@ -351,7 +389,7 @@ export function Interview({ catalog, onUse, onCancel }: {
   }
 
   /** What other shops ask for the same part, each row a link to that shop. */
-  function otherShopPrices(offer: Offer, others: Offer[], count: number) {
+  function otherShopPrices(slot: string, offer: Offer, others: Offer[], count: number) {
     return <div className="interview-offers" data-testid="interview-offers">
       <span className="field-hint">{t('interview.otherShops')}</span>
       <ul>
@@ -365,11 +403,15 @@ export function Interview({ catalog, onUse, onCancel }: {
               <span className="interview-offer-price">
                 {priced
                   ? <><bdi>{formatToman(other.priceTomans! * count)}</bdi>
-                    <small className="muted">{more > 0 ? <bdi>{t('interview.priceMore', { amount: formatToman(more) })}</bdi> : t('interview.samePrice')}</small></>
+                    <small className={more < 0 ? 'is-less' : 'muted'}>{more === 0 ? t('interview.samePrice')
+                      : <bdi>{t(more > 0 ? 'interview.priceMore' : 'interview.priceLess', { amount: formatToman(Math.abs(more)) })}</bdi>}</small></>
                   : <span className="pill warn" data-testid="interview-offer-out">{t('builder.price.outOfStock')}</span>}
               </span>
               <span className="visually-hidden"> {t('common.opensNewTab')}</span>
             </a>
+            {more < 0 && <button type="button" className="button secondary interview-offer-switch" data-testid="interview-switch-shop"
+              disabled={checking} onClick={() => void switchShop(slot, offer, others, other)}>
+              {t('builder.price.switchTo', { shop: shopName(other.shop) })}</button>}
           </li>
         })}
       </ul>
@@ -493,7 +535,7 @@ export function Interview({ catalog, onUse, onCancel }: {
                   ? <span className="pill ok">{t('interview.inStock')}</span>
                   : <span className="pill warn">{t('builder.price.outOfStock')}</span>)}
               </div>
-              {offer && others.length > 0 && otherShopPrices(offer, others, count)}
+              {offer && others.length > 0 && otherShopPrices(slot, offer, others, count)}
               {why && <p className="interview-why" data-testid="interview-why"><span>{t('interview.why')}: </span>{why}</p>}
               {options.length > 0 && <div className="interview-alternatives">
                 <span className="field-hint">{t('interview.alternatives')}</span>

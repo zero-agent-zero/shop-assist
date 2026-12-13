@@ -364,6 +364,36 @@ test('a build that fails its checks says which ones and why', async ({ page }) =
   await fitsViewport(page)
 })
 
+test('a cheaper shop found later is shown as cheaper and can be switched to', async ({ page }) => {
+  const now = new Date().toISOString()
+  const offer = { shop: 'digikala', listingId: '570', title: 'منبع تغذیه تسکو TP 570N', url: 'https://www.digikala.com/product/dkp-570/', priceTomans: 6_570_300, inStock: true, fetchedAt: now, checkedAt: now }
+  const other = { ...offer, shop: 'technolife', listingId: 'TLP-570', url: 'https://www.technolife.com/product-570', priceTomans: 5_200_000 }
+  const review = (totalTomans: number) => ({ totalTomans, missingPrices: 0, prices: { manualTomans: 0, manualCount: 0, shops: {} }, checks: [] })
+  await page.route('**/api/interview/suggest', route => route.fulfill({ json: {
+    selections: [{ category: 'power', customName: offer.title, specs: { wattage: 570 }, priceTomans: offer.priceTomans, offer, offerToken: 'old' }],
+    slots: ['power'], why: {}, alternatives: {}, otherOffers: { 'digikala:570': [other] },
+    review: review(6_570_300), totalTomans: 6_570_300, budgetTomans: 70_000_000, shortTomans: 0, passing: true, tips: [],
+  } }))
+  await page.route('**/api/prices/quote', route => route.fulfill({ json: { quotes: [{ ref: 'technolife:TLP-570', offer: other, token: 'new' }], failed: [] } }))
+  let reviewed: { selections?: { offerToken?: string }[] } = {}
+  await page.route('**/api/compatibility', route => { reviewed = route.request().postDataJSON(); return route.fulfill({ json: review(5_200_000) }) })
+  await walkToBuild(page)
+  const part = page.getByTestId('interview-part-power')
+  const offers = part.getByTestId('interview-offers')
+  await expect(offers).toContainText('ارزان‌تر')
+  await expect(offers).not.toContainText(t.interview.samePrice)
+  await expect(part.getByTestId('cheapest-offer')).toHaveCount(0)
+  await fitsViewport(page)
+  await part.getByTestId('interview-switch-shop').click()
+  await expect(part.getByTestId('interview-price-source')).toContainText(fa.shops.technolife)
+  await expect(part.locator('.interview-part-meta .money')).toContainText('۵٬۲۰۰٬۰۰۰')
+  await expect(page.locator('#interview-title')).toContainText('۵٬۲۰۰٬۰۰۰')
+  await expect(offers).toContainText('گران‌تر')
+  await expect(part.getByTestId('cheapest-offer')).toBeVisible()
+  await expect(part.getByTestId('interview-switch-shop')).toHaveCount(0)
+  expect(reviewed.selections?.[0].offerToken).toBe('new')
+})
+
 test('an over-budget build reports the shortfall', async ({ page }) => {
   await openInterview(page)
   await choose(page, steps.use.office)
@@ -463,6 +493,7 @@ for (const [status, code, message] of [
   [503, 'ai_slow', t.interview.aiSlow],
   [422, 'brand_unavailable', t.interview.brandUnavailable],
   [422, 'choice_unavailable', t.interview.choiceUnavailable],
+  [422, 'no_compatible_build', t.interview.noCompatible],
 ] as const) {
   test(`interview explains ${code}`, async ({ page }) => {
     await page.route('**/api/interview/suggest', route => route.fulfill({ status, json: { error: code } }))

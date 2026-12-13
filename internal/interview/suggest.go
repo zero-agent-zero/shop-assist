@@ -253,13 +253,15 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	r := &run{s: s, needs: needs, cands: cands, found: found, calls: calls, reads: map[readKey]specRead{},
 		now: s.o.Now().UTC(), locale: locale}
 
+	r.joinShops(ctx)
 	if s.o.Parts != nil || s.o.Agent != nil {
 		r.preload(ctx)
 	}
+	r.previewCheapest(ctx)
 	// Priced only now: preload dropped the parts that pair with nothing (an
 	// old CPU with no board here), whose low prices would hide a short budget.
 	least := r.minimumCompatible()
-	if least > needs.BudgetTomans+needs.BudgetTomans/budgetMargin && !needs.AcceptOver {
+	if overMargin(least, needs.BudgetTomans) && !needs.AcceptOver {
 		return Result{}, &BudgetShortError{MinTomans: least}
 	}
 	r.widenShortlist()
@@ -267,6 +269,9 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	if s.o.Agent != nil {
 		a, err := r.agent(ctx, s.o.Agent)
 		if err == nil {
+			if a, err = r.settle(ctx, a); err != nil {
+				return Result{}, err
+			}
 			res := r.result(a)
 			s.huntPicks(res)
 			return res, nil
@@ -297,6 +302,9 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 		r.enrichSelected(ctx, a)
 	}
 	if a, err = r.repair(ctx, a); err != nil {
+		return Result{}, err
+	}
+	if a, err = r.settle(ctx, a); err != nil {
 		return Result{}, err
 	}
 	res := r.result(a)
