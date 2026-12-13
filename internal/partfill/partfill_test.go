@@ -323,3 +323,13 @@ func TestFillFindsThePersianTitleOfAPartWithAnEnglishOne(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// Production, 2026-12-13: the other shop's listing was found and thrown away
+// because it splits the model's code elsewhere, so nothing ever compared them.
+func TestFillKeepsAModelSplitElsewhere(t *testing.T) {
+	shops := &fakeShops{shops: map[string][]shop.Listing{"technolife": {tl("448447", "کیس کامپیوتر اوست مدل AQ-15TG-B"), tl("519011", "کیس کامپیوتر گیمینگ اوست مدل AQ17TG-B")}}}
+	got := New(Options{Shops: shops, Store: &fakeStore{}}).Fill(context.Background(), builder.Case, []shop.Listing{dk("21356335", "کیس کامپیوتر گیمینگ اوست مدل AQ15 TG B")}, 8)
+	if len(got) != 1 || got[0].Ref.ID != "448447" {
+		t.Fatalf("got %+v", got)
+	}
+}

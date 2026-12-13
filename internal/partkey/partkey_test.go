@@ -43,8 +43,8 @@ func TestKeyNeedsConfidence(t *testing.T) {
 	}
 }
 
-func TestKeyDropsNoiseAndColour(t *testing.T) {
-	a := Key("memory", "Kingston", "Kingston Fury Beast 16GB DDR5 5600MHz RAM Black", "")
+func TestKeyDropsNoise(t *testing.T) {
+	a := Key("memory", "Kingston", "Kingston Fury Beast 16GB DDR5 5600MHz RAM", "")
 	b := Key("memory", "", "Kingston FURY Beast DDR5 5600MHz 16 GB Memory", "")
 	if a == "" || a != b {
 		t.Fatalf("%q %q", a, b)
@@ -117,5 +117,85 @@ func TestSameTitle(t *testing.T) {
 		if got := SameTitle(tc.a, tc.b); got != tc.want {
 			t.Errorf("%q, %q: %v", tc.a, tc.b, got)
 		}
+	}
+}
+
+// Production, 2026-12-13: one case, written differently by each shop.
+func TestSameTitleWhereverTheCodeIsSplit(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"کیس کامپیوتر اوست مدل AQ-15TG-B", "کیس کامپیوتر گیمینگ اوست مدل AQ15 TG B", true},
+		{"کیس کامپیوتر گیمینگ اوست مدل  AQ5_TG ", "کیس کامپیوتر اوست مدل AQ5-TG", true},
+		{"  کیس گیمینگ اوستAQ8B", "کیس اوست مدل AQ-8 B", true},
+		{"کیس کامپیوتر اوست مدل AQ-15TG-B", "کیس کامپیوتر اوست مدل AQ-15TG-W", false},
+		{"کیس کامپیوتر اوست مدل AQ-15TG-B", "کیس کامپیوتر گیمینگ اوست مدل AQ17TG-B", false},
+		{"کیس کامپیوتر اوست مدل GT-AV312", "کیس کامپیوتر اوست مدل GT-AV312-MB", false},
+		{"کیس کامپیوتر اوست مدل H5 10", "کیس کامپیوتر اوست مدل H510", false},
+		{"کیس اوست مدل AQ15 TG مشکی", "کیس اوست مدل AQ15 TG سفید", false},
+		{"پمپ هوا آکواریوم سوبو مدل AQ-15", "کیس کامپیوتر اوست مدل AQ15", false},
+		{"کیس کامپیوتر گرین Green", "کیس کامپیوتر گرین Green", false},
+	} {
+		if got := SameTitle(tc.a, tc.b); got != tc.want {
+			t.Errorf("%q, %q: %v (%q, %q)", tc.a, tc.b, got, TitleKey(tc.a), TitleKey(tc.b))
+		}
+	}
+}
+
+func TestHoldsWordsSplitElsewhere(t *testing.T) {
+	a, b := "کیس کامپیوتر اوست مدل AQ-15TG-B", "کیس کامپیوتر گیمینگ اوست مدل AQ15 TG B"
+	if !Holds("", a, ModelWords("", b)) || !Holds("", b, ModelWords("", a)) {
+		t.Fatal("the same model is not a candidate")
+	}
+	if Holds("", a, ModelWords("", "کیس اوست مدل AQ17 TG B")) || Holds("", a, nil) {
+		t.Fatal("another model is a candidate")
+	}
+}
+
+func TestKeyNamesTheColour(t *testing.T) {
+	black := Key("case", "", "", "کیس کامپیوتر ان زد ایکس تی مدل H7 Flow مشکی")
+	white := Key("case", "", "NZXT H7 Flow White", "")
+	none := Key("case", "", "NZXT H7 Flow", "")
+	if black == "" || black != Key("case", "", "NZXT H7 Flow Black", "") || black == white || black == none || white == none {
+		t.Fatalf("black %q, white %q, none %q", black, white, none)
+	}
+}
+
+func TestColours(t *testing.T) {
+	for title, want := range map[string]string{
+		"کیس کامپیوتر گرین مدل Hiwa Plus":                      "",
+		"Green Hiwa Plus Case Black":                           "black",
+		"کیس ان زد ایکس تی H7 Flow سفید":                       "white",
+		"هارد اینترنال وسترن دیجیتال مدل Blue ظرفیت 1 ترابایت": "blue",
+		"منبع تغذیه کامپیوتر گرین مدل GP650B 80 Plus White":    "",
+		"Corsair RM850e 80 Plus Gold Power Supply White":       "white",
+		"خنک کننده آبی پردازنده دیپ کول مدل LS720":             "",
+		"رم کورسیر مدل Vengeance نقره‌ای":                      "silver",
+		"Lian Li O11 Dynamic Black/White":                      "black+white",
+	} {
+		if got := strings.Join(Colours(title), "+"); got != want {
+			t.Errorf("%q: %q, want %q", title, got, want)
+		}
+	}
+	if !ColoursDiffer([]string{"black"}, []string{"white"}) || ColoursDiffer([]string{"black"}, nil) || ColoursDiffer([]string{"black"}, []string{"black", "white"}) {
+		t.Fatal("wrong colour rule")
+	}
+}
+
+func TestPersianColours(t *testing.T) {
+	for word, want := range map[string]string{
+		"مشکی": "black", "مشكي": "black", "مشکی‌رنگ": "black", "سیاه": "black", "رنگ سفید": "white", "سفيد": "white",
+		"سفیدرنگ": "white", "نقره‌ای": "silver", "نقره ای": "silver", "طوسی": "gray", "آبی": "blue", "سرمه‌ای": "blue",
+		"قرمز": "red", "نارنجی": "orange", "زرد": "yellow", "بنفش": "purple", "قهوه‌ای": "brown", "کرم": "beige", "صورتی": "pink",
+	} {
+		for _, title := range []string{"کیس ان زد ایکس تی مدل H7 Flow " + word, "کیس ان زد ایکس تی مدل H7 Flow" + word, "کیس ان زد ایکس تی مدل H7 Flow (" + word + ")"} {
+			if got := strings.Join(Colours(title), "+"); got != want {
+				t.Errorf("%q: %q, want %q", title, got, want)
+			}
+		}
+	}
+	if a, b := Key("case", "", "", "کیس مدل H7 Flow بنفش"), Key("case", "", "", "کیس مدل H7 Flow Purple"); a == "" || a != b {
+		t.Fatalf("%q vs %q", a, b)
 	}
 }

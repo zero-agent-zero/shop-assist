@@ -40,7 +40,8 @@ var technolifeItems = []technolifeItem{
 	// list them, only their own names do, as on the real site.
 	{
 		code: "TLP-40000011", match: "lancool 216",
-		name:  "کیس گیمینگ لیان لی مدل Lancool 216",
+		// Digikala writes "کیس گیمینگ … Lancool 216": one model, split elsewhere.
+		name:  "کیس کامپیوتر لیان لی مدل LANCOOL-216",
 		price: 3_200_000,
 		specs: [][2]string{{"فرم فاکتور", "ATX"}},
 	},

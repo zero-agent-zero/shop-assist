@@ -318,3 +318,52 @@ func TestMergeListingPartsJoinsOffersUnlessSpecsConflict(t *testing.T) {
 		t.Fatalf("matches = %v, %v", got, err)
 	}
 }
+
+func TestColoursAreSeparateParts(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	list := func(shopCode, id, title string) shop.Listing {
+		price := int64(6_000_000)
+		return shop.Listing{Ref: shop.Ref{Shop: shopCode, ID: id}, Title: title, URL: "https://example.test/" + id, PriceTomans: &price, InStock: true}
+	}
+	black, white := list("digikala", "71", "NZXT H7 Flow Black"), list("technolife", "72", "NZXT H7 Flow White")
+	again := list("technolife", "73", "کیس NZXT H7 Flow مشکی")
+	all := []shop.Listing{black, white, again}
+	if err := db.ObserveProducts(ctx, builder.Case, "", all); err != nil {
+		t.Fatal(err)
+	}
+	refs := []shop.Ref{black.Ref, white.Ref, again.Ref}
+	ids, err := db.PartIDs(ctx, refs)
+	if err != nil || ids[black.Ref] == ids[white.Ref] || ids[black.Ref] != ids[again.Ref] {
+		t.Fatalf("ids %v, %v", ids, err)
+	}
+	if joined, err := db.MergeListingParts(ctx, black.Ref, white.Ref); err != nil || joined {
+		t.Fatalf("joined %v, %v", joined, err)
+	}
+	// As joined before colours counted: the other colour is neither offered nor
+	// called cheaper, and the next search splits them, specs kept.
+	if err := db.ExecForTest(ctx, `UPDATE offers SET part_id=$1, price_tomans=1 WHERE listing_id='72'`, ids[black.Ref]); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ExecForTest(ctx, `UPDATE parts SET specs='{"formFactor":"ATX"}', parser_version=4 WHERE id=$1`, ids[black.Ref]); err != nil {
+		t.Fatal(err)
+	}
+	offers, err := db.PartOffers(ctx, black.Ref)
+	if err != nil || len(offers) != 2 {
+		t.Fatalf("offers %+v, %v", offers, err)
+	}
+	if other, _, ok, err := db.CheapestOther(ctx, ids[black.Ref], black.Ref); err != nil || !ok || other != again.Ref {
+		t.Fatalf("cheapest other %v %v %v", other, ok, err)
+	}
+	if err := db.ObserveProducts(ctx, builder.Case, "", all); err != nil {
+		t.Fatal(err)
+	}
+	ids, err = db.PartIDs(ctx, refs)
+	if err != nil || ids[black.Ref] == ids[white.Ref] || ids[black.Ref] != ids[again.Ref] {
+		t.Fatalf("after split %v, %v", ids, err)
+	}
+	summaries, err := db.PartSummaries(ctx, []int64{ids[black.Ref], ids[white.Ref]})
+	if err != nil || summaries[ids[black.Ref]].Specs.FormFactor != "ATX" || summaries[ids[white.Ref]].Specs.FormFactor != "ATX" {
+		t.Fatalf("summaries %+v, %v", summaries, err)
+	}
+}

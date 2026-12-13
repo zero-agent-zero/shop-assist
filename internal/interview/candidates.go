@@ -257,6 +257,7 @@ func sign(v int64) int64 {
 // partGroup is one part's sellable offers from the shops, cheapest first.
 type partGroup struct {
 	id     string
+	stored int64 // the stored part's id, 0 when none of its listings is stored
 	offers []shop.Listing
 }
 
@@ -291,6 +292,7 @@ func (s *Suggester) groupParts(ctx context.Context, slot builder.Category, listi
 	var groups []*partGroup
 	byID := map[int64]*partGroup{}
 	byKey := map[string]*partGroup{}
+	byTitle := map[string]*partGroup{}
 	for _, l := range listings {
 		key := partkey.Key(string(categoryOf(slot)), "", l.TitleEn, l.Title)
 		var g *partGroup
@@ -300,16 +302,26 @@ func (s *Suggester) groupParts(ctx context.Context, slot builder.Category, listi
 		if g == nil && key != "" {
 			g = byKey[key]
 		}
+		title := partkey.TitleKey(l.Title)
+		if twin := byTitle[title]; g == nil && title != "" && twin != nil && (twin.stored == 0 || ids[l.Ref] == 0) {
+			// Two stored parts with one title were kept apart by the matcher:
+			// their specs disagree.
+			g = twin
+		}
 		if g == nil {
 			g = &partGroup{}
 			groups = append(groups, g)
 		}
 		if id := ids[l.Ref]; id != 0 {
 			byID[id] = g
+			g.stored = id
 			g.id = "p:" + strconv.FormatInt(id, 10)
 		}
 		if key != "" {
 			byKey[key] = g
+		}
+		if title != "" {
+			byTitle[title] = g
 		}
 		if !slices.ContainsFunc(g.offers, func(o shop.Listing) bool { return o.Ref == l.Ref }) {
 			g.offers = append(g.offers, l)

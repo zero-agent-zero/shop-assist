@@ -72,7 +72,7 @@ func (s *Store) SaveListingMatches(ctx context.Context, verdicts map[MatchPair]b
 // MergeListingParts joins the parts holding the two listings into one, so
 // their offers are compared. It does nothing when a listing is not stored,
 // both already share a part, the parts are of different categories, or their
-// stored specs disagree (a wrong merge is worse than a missed one). It
+// stored specs or colours disagree (a wrong merge is worse than a missed one). It
 // reports whether the parts were joined.
 func (s *Store) MergeListingParts(ctx context.Context, a, b shop.Ref) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -106,6 +106,9 @@ func (s *Store) MergeListingParts(ctx context.Context, a, b shop.Ref) (bool, err
 	if x.id == y.id || x.category != y.category || partkey.Conflict(x.specs, y.specs) {
 		return false, nil
 	}
+	if differ, err := partsDifferInColour(ctx, tx, x.id, y.id); err != nil || differ {
+		return false, err
+	}
 	// Keep the part that holds a spec read, else the older one.
 	winner, loser := x, y
 	if (y.parser > 0 && x.parser == 0) || (y.parser == x.parser && y.id < x.id) {
@@ -129,4 +132,80 @@ func (s *Store) MergeListingParts(ctx context.Context, a, b shop.Ref) (bool, err
 		return false, err
 	}
 	return true, tx.Commit(ctx)
+}
+
+// partsDifferInColour reports whether some listing of part a names another
+// colour than some listing of part b.
+func partsDifferInColour(ctx context.Context, tx pgx.Tx, a, b int64) (bool, error) {
+	rows, err := tx.Query(ctx, `SELECT part_id, title FROM offers WHERE part_id IN ($1,$2)
+		UNION ALL SELECT id, title_en FROM parts WHERE id IN ($1,$2)`, a, b)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	named := map[int64][][]string{}
+	for rows.Next() {
+		var id int64
+		var title string
+		if err := rows.Scan(&id, &title); err != nil {
+			return false, err
+		}
+		named[id] = append(named[id], partkey.Colours(title))
+	}
+	for _, x := range named[a] {
+		for _, y := range named[b] {
+			if partkey.ColoursDiffer(x, y) {
+				return true, rows.Err()
+			}
+		}
+	}
+	return false, rows.Err()
+}
+
+// splitByColour moves a listing out of a part that holds another colour,
+// joined before colours counted. The new part keeps the specs, which a colour
+// does not change, and the saved builds that chose this listing. It returns
+// the part that now holds the listing.
+func splitByColour(ctx context.Context, tx pgx.Tx, id int64, l shop.Listing) (int64, error) {
+	own := partkey.Colours(l.Title, l.TitleEn)
+	if len(own) == 0 {
+		return id, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT title FROM offers WHERE part_id=$1 AND NOT (shop=$2 AND listing_id=$3)
+		ORDER BY shop, listing_id`, id, l.Ref.Shop, l.Ref.ID)
+	if err != nil {
+		return 0, err
+	}
+	others, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	other := ""
+	for _, title := range others {
+		if partkey.ColoursDiffer(own, partkey.Colours(title)) {
+			other = title
+			break
+		}
+	}
+	if other == "" {
+		return id, nil
+	}
+	var created int64
+	if err := tx.QueryRow(ctx, `INSERT INTO parts(category,brand,title,title_en,specs,field_sources,source_url,ai_fields,
+			matches_category,model,parser_version,read_at,table_read_at,web_miss_at,web_miss_key)
+		SELECT category,brand,$2,$3,specs,field_sources,source_url,ai_fields,
+			matches_category,model,parser_version,read_at,table_read_at,web_miss_at,web_miss_key
+		FROM parts WHERE id=$1 RETURNING id`, id, l.Title, l.TitleEn).Scan(&created); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE offers SET part_id=$3 WHERE shop=$1 AND listing_id=$2`, l.Ref.Shop, l.Ref.ID, created); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE build_selections SET part_id=$4
+		WHERE part_id=$1 AND offer->>'shop'=$2 AND offer->>'listingId'=$3`, id, l.Ref.Shop, l.Ref.ID, created); err != nil {
+		return 0, err
+	}
+	// The old part's names and key may be this listing's.
+	_, err = tx.Exec(ctx, `UPDATE parts SET title=$2, title_en='', model_key=NULL WHERE id=$1`, id, other)
+	return created, err
 }

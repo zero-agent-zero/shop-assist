@@ -65,7 +65,8 @@ type PartChecker interface {
 // PartMatcher joins the stored parts of listings from different shops that
 // are the same product (partmatch.Matcher).
 type PartMatcher interface {
-	Merge(ctx context.Context, category builder.Category, listings []shop.Listing)
+	// Decide is false when some pair could not be decided now.
+	Decide(ctx context.Context, category builder.Category, listings []shop.Listing) bool
 }
 
 // PartFiller finds the shown parts' listings in the shops that did not show
@@ -74,6 +75,8 @@ type PartFiller interface {
 	Fill(ctx context.Context, category builder.Category, shown []shop.Listing, limit int) []shop.Listing
 	// Enqueue leaves the rest to the background.
 	Enqueue(category builder.Category, listings []shop.Listing)
+	// Later compares the listings again in a few minutes.
+	Later(category builder.Category, listings []shop.Listing)
 }
 
 // fillParts bounds the parts a search looks up in other shops while the user waits.
@@ -204,8 +207,8 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 			p.fill.Enqueue(category, kept)
 		}
 		kept = append(kept, added...)
-		if p.match != nil {
-			p.match.Merge(r.Context(), category, kept)
+		if p.match != nil && !p.match.Decide(r.Context(), category, kept) && p.fill != nil {
+			p.fill.Later(category, kept)
 		}
 		p.refreshKnown(r.Context(), unchecked)
 		found = append(keepOrder(found, kept, unchecked), added...)

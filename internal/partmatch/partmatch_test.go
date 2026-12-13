@@ -3,6 +3,7 @@ package partmatch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -238,5 +239,42 @@ func TestSameTitlesJoinWithoutTheModel(t *testing.T) {
 		if !New(o).Decide(context.Background(), builder.Case, list) || len(store.merged) != 1 || !store.matches[postgres.OrderedPair(dk, tl)] {
 			t.Fatalf("merged %+v, stored %+v", store.merged, store.matches)
 		}
+	}
+}
+
+// A call reads maxListings titles; the ones still without a twin go first.
+func TestAskReadsListingsWithoutATwinFirst(t *testing.T) {
+	var list []shop.Listing
+	var refs []shop.Ref
+	add := func(l shop.Listing) { list, refs = append(list, l), append(refs, l.Ref) }
+	for i := range maxListings / 2 {
+		title := fmt.Sprintf("کیس کامپیوتر اوست مدل AQ%d TG", 100+i)
+		add(listing("digikala", fmt.Sprint(i), title))
+		add(listing("technolife", fmt.Sprint(i), title))
+	}
+	add(listing("digikala", "900", "کیس گرین Ava"))
+	add(listing("technolife", "901", "کیس گرین مدل آوا"))
+	chat := &fakeChat{reply: `{"groups":[[1,2]]}`}
+	store := newStore(refs...)
+	if New(Options{Chat: chat, Store: store}).Decide(context.Background(), builder.Case, list); !store.matches[postgres.OrderedPair(ref("digikala", "900"), ref("technolife", "901"))] {
+		t.Fatal("the pair found last was not asked about")
+	}
+}
+
+// Two colours stay apart whatever the model or an older verdict says; a title
+// that names none is the model's to judge, but never joins both.
+func TestColoursKeepListingsApart(t *testing.T) {
+	black, white := listing("digikala", "1", "کیس NZXT H7 Flow مشکی"), listing("technolife", "2", "کیس NZXT H7 Flow White")
+	plain := listing("technolife", "3", "کیس NZXT H7 Flow")
+	store := newStore(black.Ref, white.Ref, plain.Ref)
+	store.matches[postgres.OrderedPair(black.Ref, white.Ref)] = true
+	New(Options{Chat: &fakeChat{reply: `{"groups":[[1,2,3]]}`}, Store: store}).Decide(context.Background(), builder.Case, []shop.Listing{black, white, plain})
+	if len(store.merged) != 0 {
+		t.Fatalf("merged %+v", store.merged)
+	}
+	store = newStore(black.Ref, plain.Ref)
+	New(Options{Chat: &fakeChat{reply: `{"groups":[[1,2]]}`}, Store: store}).Decide(context.Background(), builder.Case, []shop.Listing{black, plain})
+	if len(store.merged) != 1 {
+		t.Fatalf("the model's match was not used: %+v", store.merged)
 	}
 }

@@ -126,6 +126,16 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 		log.Print("partmatch: could not load verdicts")
 		return false
 	}
+	// Two colours are two products, whatever the titles or the model say.
+	colours := make(map[shop.Ref][]string, len(stored))
+	for _, l := range stored {
+		colours[l.Ref] = partkey.Colours(l.Title, l.TitleEn)
+	}
+	for _, p := range pairs {
+		if partkey.ColoursDiffer(colours[p.A], colours[p.B]) {
+			known[p] = false
+		}
+	}
 	// The same title is the same product: joined at once, whatever the model
 	// said or whether it can be asked.
 	titles := make(map[shop.Ref]string, len(stored))
@@ -134,7 +144,7 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 	}
 	same := map[postgres.MatchPair]bool{}
 	for _, p := range pairs {
-		if partkey.SameTitle(titles[p.A], titles[p.B]) {
+		if partkey.SameTitle(titles[p.A], titles[p.B]) && !partkey.ColoursDiffer(colours[p.A], colours[p.B]) {
 			known[p], same[p] = true, true
 			if _, err := m.o.Store.MergeListingParts(ctx, p.A, p.B); err != nil {
 				log.Print("partmatch: could not join parts")
@@ -154,7 +164,7 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 		}
 	}
 	if unknown && !m.o.StoredOnly {
-		if got := m.ask(ctx, category, stored, ids, known); got != nil {
+		if got := m.ask(ctx, category, openFirst(stored, ids, same), ids, known); got != nil {
 			for p, same := range got {
 				known[p] = same
 			}
@@ -176,6 +186,35 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 		}
 	}
 	return decided
+}
+
+// openFirst puts the listings that have no twin in another shop yet before
+// those that have one: a call reads only maxListings titles, and what a search
+// found in the other shops comes last.
+func openFirst(listings []shop.Listing, ids map[shop.Ref]int64, same map[postgres.MatchPair]bool) []shop.Listing {
+	if len(listings) <= maxListings {
+		return listings
+	}
+	twin := map[shop.Ref]bool{}
+	for p := range same {
+		twin[p.A], twin[p.B] = true, true
+	}
+	for i, a := range listings {
+		for _, b := range listings[i+1:] {
+			if a.Ref.Shop != b.Ref.Shop && ids[a.Ref] == ids[b.Ref] {
+				twin[a.Ref], twin[b.Ref] = true, true
+			}
+		}
+	}
+	out := make([]shop.Listing, 0, len(listings))
+	for _, want := range []bool{false, true} {
+		for _, l := range listings {
+			if twin[l.Ref] == want {
+				out = append(out, l)
+			}
+		}
+	}
+	return out
 }
 
 // ask has the model group the listings and returns a verdict for every
@@ -202,6 +241,11 @@ func (m *Matcher) ask(ctx context.Context, category builder.Category, listings [
 	}
 	group := make([]int, len(listings)) // 0: no twin
 	for g, members := range groups {
+		if mixesColours(listings, members) {
+			// The model cannot have read these well; a title without a colour
+			// would otherwise join the black one to the white one.
+			continue
+		}
 		for _, i := range members {
 			group[i] = g + 1
 		}
@@ -224,6 +268,17 @@ func (m *Matcher) ask(ctx context.Context, category builder.Category, listings [
 		log.Print("partmatch: could not save verdicts")
 	}
 	return out
+}
+
+func mixesColours(listings []shop.Listing, members []int) bool {
+	for i, a := range members {
+		for _, b := range members[i+1:] {
+			if partkey.ColoursDiffer(partkey.Colours(listings[a].Title, listings[a].TitleEn), partkey.Colours(listings[b].Title, listings[b].TitleEn)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *Matcher) backedOff() bool {

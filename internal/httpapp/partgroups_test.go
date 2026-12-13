@@ -46,3 +46,21 @@ func TestGroupPartsKeepsStoredPartTogether(t *testing.T) {
 		t.Fatalf("%+v", parts)
 	}
 }
+
+func TestGroupPartsJoinsAModelSplitElsewhere(t *testing.T) {
+	listings := []shop.Listing{
+		{Ref: shop.Ref{Shop: "digikala", ID: "21356335"}, Title: "کیس کامپیوتر گیمینگ اوست مدل AQ15 TG B"},
+		{Ref: shop.Ref{Shop: "technolife", ID: "448447"}, Title: "کیس کامپیوتر اوست مدل AQ-15TG-B"},
+	}
+	offers := []signedOffer{{Ref: listings[0].Ref}, {Ref: listings[1].Ref}}
+	ids := map[shop.Ref]int64{listings[0].Ref: 9, listings[1].Ref: 353}
+	known := map[int64]builder.PartSummary{9: {}, 353: {}}
+	if parts := groupParts(listings, offers, ids, known); len(parts) != 1 || len(parts[0].Offers) != 2 {
+		t.Fatalf("%+v", parts)
+	}
+	// Stored specs that disagree keep them apart.
+	known[9], known[353] = builder.PartSummary{Specs: builder.Specs{FormFactor: "ATX"}}, builder.PartSummary{Specs: builder.Specs{FormFactor: "MATX"}}
+	if parts := groupParts(listings, offers, ids, known); len(parts) != 2 {
+		t.Fatalf("%+v", parts)
+	}
+}

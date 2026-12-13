@@ -40,12 +40,13 @@ type partResult struct {
 
 // groupParts folds search results into parts. Listings already stored under
 // one part share it; the rest join a group when their model key (read from
-// the titles alone) matches, else stand alone. Offers are sorted cheapest
+// the titles alone) or their title matches, else stand alone. Offers are sorted cheapest
 // in-stock first, and so are the parts.
 func groupParts(listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]int64, known map[int64]builder.PartSummary) []partResult {
 	var parts []*partResult
 	byID := map[int64]*partResult{}
 	byKey := map[string]*partResult{}
+	byTitle := map[string]*partResult{}
 	for i, l := range listings {
 		offer := offers[i]
 		key := partkey.Key("search", "", l.TitleEn, l.Title)
@@ -55,6 +56,13 @@ func groupParts(listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]
 		}
 		if part == nil && key != "" {
 			part = byKey[key]
+		}
+		title := partkey.TitleKey(l.Title)
+		if part == nil && title != "" {
+			// Parts stored apart because their specs disagree stay apart.
+			if twin := byTitle[title]; twin != nil && !specsConflict(twin.Specs, known[ids[l.Ref]].Specs) {
+				part = twin
+			}
 		}
 		if part == nil {
 			part = &partResult{PartID: ids[l.Ref], Title: l.Title, TitleEn: l.TitleEn, Offers: []partOffer{}}
@@ -73,6 +81,9 @@ func groupParts(listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]
 		if key != "" {
 			byKey[key] = part
 		}
+		if title != "" {
+			byTitle[title] = part
+		}
 		o := offer.Offer
 		part.Offers = append(part.Offers, partOffer{signedOffer: offer, Shop: o.Shop, Title: o.Title, URL: o.URL,
 			Image: o.Image, PriceTomans: o.PriceTomans, InStock: o.InStock})
@@ -89,6 +100,10 @@ func groupParts(listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]
 		return comparePrice(a.CheapestTomans, a.CheapestTomans != nil, b.CheapestTomans, b.CheapestTomans != nil)
 	})
 	return out
+}
+
+func specsConflict(a *builder.Specs, b builder.Specs) bool {
+	return a != nil && partkey.Conflict(*a, b)
 }
 
 // comparePrice orders sellable in-stock prices first, cheapest first.

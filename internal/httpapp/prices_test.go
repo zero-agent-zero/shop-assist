@@ -345,3 +345,25 @@ func TestSearchShowsTheShopsKnownToSellAPart(t *testing.T) {
 		t.Fatalf("offers %+v", o)
 	}
 }
+
+type undecided struct{ later int }
+
+func (*undecided) Filter(_ context.Context, _ builder.Category, l []shop.Listing) (kept, unchecked []shop.Listing) {
+	return l, nil
+}
+func (*undecided) Decide(context.Context, builder.Category, []shop.Listing) bool { return false }
+func (*undecided) Fill(context.Context, builder.Category, []shop.Listing, int) []shop.Listing {
+	return []shop.Listing{{Ref: dkRef(70), Title: "found"}}
+}
+func (*undecided) Enqueue(builder.Category, []shop.Listing)     {}
+func (u *undecided) Later(_ builder.Category, l []shop.Listing) { u.later += len(l) }
+
+func TestSearchComparesLaterWhatItCouldNotDecide(t *testing.T) {
+	fake := &fakeSource{results: []shop.Listing{{Ref: shop.Ref{Shop: "technolife", ID: "7"}, Title: "shown"}}}
+	u := &undecided{}
+	mux := http.NewServeMux()
+	RegisterCheckedPrices(mux, fake, testSigner, testOrigin, &knownParts{}, u, u, u)
+	if w := priceCall(mux, "GET", searchPath("case")+"&category=case", "", ""); w.Code != 200 || u.later != 2 {
+		t.Fatalf("status %d, %d left for later", w.Code, u.later)
+	}
+}

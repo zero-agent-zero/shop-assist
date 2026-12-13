@@ -412,6 +412,16 @@ func (f *Filler) decide(ctx context.Context, category builder.Category, listings
 	f.later(category, listings, tries)
 }
 
+// Later compares the listings again in a few minutes: for a search whose
+// matcher could not decide them while the user waited. The shops are not
+// searched again for the same part for a while, so without this what Fill
+// found would stay apart until then.
+func (f *Filler) Later(category builder.Category, listings []shop.Listing) {
+	if f != nil && len(listings) > 1 {
+		f.later(category, slices.Clone(listings), 0)
+	}
+}
+
 // later queues an undecided comparison to be made again in a few minutes.
 func (f *Filler) later(category builder.Category, listings []shop.Listing, tries int) {
 	if tries+1 >= compareTries {
@@ -588,25 +598,16 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 }
 
 // mayBe reports whether a found listing may be the part: its title holds all
-// of the part's model words. One shop may give an English title ("Lian Li
-// Lancool 216 Gaming Case") and the other only a Persian one that names the
-// model alone, so the Persian titles are compared by themselves too.
+// of the part's model words, however the shop splits them. One shop may give
+// an English title ("Lian Li Lancool 216 Gaming Case") and the other only a
+// Persian one that names the model alone, so the Persian titles are compared
+// by themselves too.
 func mayBe(l shop.Listing, t *target) bool {
-	if containsAll(partkey.ModelWords(l.TitleEn, l.Title), t.words) {
+	if partkey.SameTitle(t.from.Title, l.Title) || partkey.Holds(l.TitleEn, l.Title, t.words) {
 		return true
 	}
 	want := partkey.ModelWords("", t.from.Title)
-	return len(want) > 0 && (len(want) > 1 || len(want[0]) >= 3) && containsAll(partkey.ModelWords("", l.Title), want)
-}
-
-// containsAll reports whether every word of want is in words (both sorted).
-func containsAll(words, want []string) bool {
-	for _, w := range want {
-		if _, found := slices.BinarySearch(words, w); !found {
-			return false
-		}
-	}
-	return true
+	return (len(want) > 1 || len(want) == 1 && len(want[0]) >= 3) && partkey.Holds("", l.Title, want)
 }
 
 func (f *Filler) due(code string, words []string) bool {

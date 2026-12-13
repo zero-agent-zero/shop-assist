@@ -56,6 +56,9 @@ func matchPart(ctx context.Context, tx pgx.Tx, id int64, makerModel string) erro
 			id, k+"|"+strings.Join(diffs, ","), category)
 		return err
 	}
+	if differ, err := partsDifferInColour(ctx, tx, otherID, id); err != nil || differ {
+		return err
+	}
 	// Keep the part that holds a spec read; if only this one has one, it wins.
 	winner, loser := otherID, id
 	if otherParser == 0 && parser > 0 {

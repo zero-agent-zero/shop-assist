@@ -20,7 +20,8 @@ var noise = map[string]bool{
 	"supply": true, "psu": true, "case": true, "cooler": true, "cooling": true, "memory": true,
 	"ram": true, "module": true, "internal": true, "drive": true, "original": true, "genuine": true,
 	"black": true, "white": true, "red": true, "blue": true, "silver": true, "gray": true, "grey": true,
-	"green": true, "pink": true, "gold": true, "and": true, "with": true, "for": true, "series": true,
+	"green": true, "pink": true, "gold": true,
+	"orange": true, "yellow": true, "purple": true, "brown": true, "beige": true, "and": true, "with": true, "for": true, "series": true,
 	"model": true, "nvidia": true, "geforce": true, "edition": true,
 }
 
@@ -35,7 +36,8 @@ var brands = []struct{ fa, en string }{
 	{"پاورمستر", "powermaster"}, {"تی فورس", "teamgroup"}, {"کراشیال", "crucial"},
 }
 
-// Key returns "category|brand|model" for a listing, or "" when no confident
+// Key returns "category|brand|model", and the colour when the titles name one
+// ("case|nzxt|flowh7|black"), for a listing, or "" when no confident
 // maker model can be read. The model comes from the English title, else the
 // Latin text of the Persian title; brand is a fallback maker, used when the
 // titles name none, and may be empty.
@@ -75,7 +77,13 @@ func Key(category, brand, titleEn, title string) string {
 	if len(model) < 2 || len(joined) < 6 || !hasDigit(joined) {
 		return ""
 	}
-	return category + "|" + maker + "|" + joined
+	key := category + "|" + maker + "|" + joined
+	// A colour named by one shop only leaves the keys apart: it may be another
+	// product, which is for the model to say.
+	if c := Colours(title, titleEn); len(c) > 0 {
+		key += "|" + strings.Join(c, "+")
+	}
+	return key
 }
 
 // ModelWords returns the Latin words of a title that name its model, without
@@ -83,6 +91,13 @@ func Key(category, brand, titleEn, title string) string {
 // it also answers for a short name such as "Ava"; it only suggests candidates,
 // it never says two titles are the same product.
 func ModelWords(titleEn, title string) []string {
+	out := modelTokens(titleEn, title)
+	sort.Strings(out)
+	return slices.Compact(out)
+}
+
+// modelTokens is ModelWords in the order written, repeats included.
+func modelTokens(titleEn, title string) []string {
 	title, _ = persianSizes(title)
 	text := titleEn
 	if strings.TrimSpace(text) == "" {
@@ -93,39 +108,98 @@ func ModelWords(titleEn, title string) []string {
 	if maker == "" && len(tokens) > 0 && knownBrand[tokens[0]] {
 		maker = tokens[0]
 	}
-	seen := map[string]bool{}
 	var out []string
 	for _, t := range tokens {
-		if t != maker && !noise[t] && !seen[t] {
-			seen[t] = true
+		if t != maker && !noise[t] {
 			out = append(out, t)
 		}
 	}
-	sort.Strings(out)
 	return out
 }
 
 // fillers are the words of a Persian title that say nothing of the product.
-var fillers = map[string]bool{"کامپیوتر": true, "مدل": true}
+var fillers = map[string]bool{"کامپیوتر": true, "مدل": true, "گیمینگ": true}
 
 var sameLetters = strings.NewReplacer("ي", "ی", "ك", "ک", "ۀ", "ه", "أ", "ا", "\u200c", " ", "\u200f", " ", "\u200e", " ")
 
-// SameTitle reports whether two shops' listings have the same title, apart
-// from case, spacing, punctuation, letter forms and filler words, and the
-// title names a model. That is the same product even when the model has no
-// number for a Key ("Hiwa Plus").
+// SameTitle reports whether two shops' listings have the same title, however
+// each spells it: case, spacing, punctuation, letter forms, filler words and
+// where the model's code is split do not count ("AQ-15TG-B" is "AQ15 TG B").
+// That is the same product even when a Key cannot tell.
 func SameTitle(titleA, titleB string) bool {
-	a := titleWords(titleA)
-	if len(a) < 3 || !slices.Equal(a, titleWords(titleB)) {
-		return false
-	}
-	return slices.ContainsFunc(ModelWords("", titleA), func(w string) bool { return len(w) >= 3 })
+	key := TitleKey(titleA)
+	return key != "" && key == TitleKey(titleB)
 }
 
-func titleWords(title string) []string {
-	s, _ := persianSizes(sameLetters.Replace(title))
-	words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '+' })
-	return slices.DeleteFunc(words, func(w string) bool { return fillers[w] })
+// TitleKey returns what SameTitle compares: the title's Persian words, then
+// its Latin text run together in the order written. It is "" when the title
+// names no model.
+func TitleKey(title string) string {
+	s, ok := persianSizes(sameLetters.Replace(title))
+	if !ok {
+		return ""
+	}
+	var words, codes []string
+	var run []rune
+	latin := false
+	flush := func() {
+		if w := string(run); w != "" && latin {
+			codes = append(codes, w)
+		} else if w != "" && !fillers[w] {
+			words = append(words, w)
+		}
+		run = nil
+	}
+	for _, r := range strings.ToLower(s) {
+		isLatin := r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) || r == '+'
+		if !isLatin && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			flush()
+			continue
+		}
+		// Shops also write the model right against the maker ("اوستAQ8B").
+		if isLatin != latin {
+			flush()
+			latin = isLatin
+		}
+		run = append(run, r)
+	}
+	flush()
+	if len(strings.Join(ModelWords("", title), "")) < 3 || (len(words) < 2 && len(codes) < 3) {
+		return ""
+	}
+	return strings.Join(words, " ") + "|" + joinCode(codes)
+}
+
+// joinCode runs the parts of a model's code together. Two numbers side by
+// side stay apart: "H5 10" is not "H510".
+func joinCode(parts []string) string {
+	var b strings.Builder
+	for _, p := range parts {
+		if s := b.String(); s != "" && p != "" && isDigit(s[len(s)-1]) && isDigit(p[0]) {
+			b.WriteByte('|')
+		}
+		b.WriteString(p)
+	}
+	return b.String()
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// Holds reports whether a title holds all the model words, however it splits
+// them: "AQ-15TG-B" holds "aq15", "tg" and "b". Like ModelWords it only
+// suggests candidates.
+func Holds(titleEn, title string, words []string) bool {
+	if len(words) == 0 {
+		return false
+	}
+	have := modelTokens(titleEn, title)
+	code := joinCode(have)
+	for _, w := range words {
+		if !slices.Contains(have, w) && !strings.Contains(code, w) {
+			return false
+		}
+	}
+	return true
 }
 
 var knownBrand = func() map[string]bool {
