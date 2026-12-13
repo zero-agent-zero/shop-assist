@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,6 +31,14 @@ type Shops interface {
 	Listing(ctx context.Context, ref shop.Ref) (shop.Listing, error)
 	Specs(ctx context.Context, ref shop.Ref) (shop.ProductSpecs, error)
 }
+
+// pagedShops is implemented by a source whose searches have more pages.
+type pagedShops interface {
+	SearchPage(ctx context.Context, query string, page int) (found []shop.Listing, failed []string, more bool)
+}
+
+// maxSearchPage bounds how far one search is followed.
+const maxSearchPage = 10
 
 type productRefresher interface {
 	ObserveProducts(ctx context.Context, category builder.Category, brand string, listings []shop.Listing) error
@@ -185,9 +194,18 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
+	page := 1
+	if value := r.URL.Query().Get("page"); value != "" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 1 || n > maxSearchPage {
+			apiError(w, http.StatusBadRequest, "invalid_query")
+			return
+		}
+		page = n
+	}
 	// Comparing the shops can pass the server's default write deadline.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(searchWrite))
-	found, failed := p.source.Search(r.Context(), query)
+	found, failed, more := p.searchPage(r.Context(), query, page)
 	if len(found) == 0 && len(failed) > 0 {
 		apiError(w, http.StatusBadGateway, "shop_unavailable")
 		return
@@ -211,7 +229,18 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 			p.fill.Later(category, kept)
 		}
 		p.refreshKnown(r.Context(), unchecked)
-		found = append(keepOrder(found, kept, unchecked), added...)
+		found = keepOrder(found, kept, unchecked)
+		// What the fill found may be an unchecked result already shown.
+		shown := make(map[shop.Ref]bool, len(found))
+		for _, l := range found {
+			shown[l.Ref] = true
+		}
+		for _, l := range added {
+			if !shown[l.Ref] {
+				shown[l.Ref] = true
+				found = append(found, l)
+			}
+		}
 	} else {
 		p.refreshKnown(r.Context(), found)
 	}
@@ -232,7 +261,21 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, http.StatusOK, struct {
 		Parts       []partResult `json:"parts"`
 		FailedShops []string     `json:"failedShops"`
-	}{groupParts(found, signed, ids, p.describe(r.Context(), ids)), failed})
+		HasMore     bool         `json:"hasMore,omitempty"`
+	}{groupParts(found, signed, ids, p.describe(r.Context(), ids)), failed, more && page < maxSearchPage})
+}
+
+// searchPage asks the shops for one page of results; a source that cannot
+// page has only the first.
+func (p *prices) searchPage(ctx context.Context, query string, page int) ([]shop.Listing, []string, bool) {
+	if paged, ok := p.source.(pagedShops); ok {
+		return paged.SearchPage(ctx, query, page)
+	}
+	if page > 1 {
+		return nil, nil, false
+	}
+	found, failed := p.source.Search(ctx, query)
+	return found, failed, false
 }
 
 // knownOffers prices the shown parts in the shops known to sell them that

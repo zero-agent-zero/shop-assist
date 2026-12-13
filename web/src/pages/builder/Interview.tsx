@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
 import { ShopMark } from '../../components/Shop'
 import { useLaterOffers } from '../../components/OtherOffers'
+import { BuyLink, OfferLine } from '../../components/Offers'
+import { ProductImage } from './ShopPicker'
 import { BrandChips, type Brand } from './BrandChips'
 import { SpecSourceLink, StatusIcon } from '../../components/Checks'
 import { useI18n } from '../../i18n'
@@ -390,32 +392,22 @@ export function Interview({ catalog, onUse, onCancel }: {
 
   /** What other shops ask for the same part, each row a link to that shop. */
   function otherShopPrices(slot: string, offer: Offer, others: Offer[], count: number) {
-    return <div className="interview-offers" data-testid="interview-offers">
-      <span className="field-hint">{t('interview.otherShops')}</span>
-      <ul>
+    return <section className="interview-offers" data-testid="interview-offers">
+      <h3 className="offers-title">{t('interview.otherShops')}</h3>
+      <ul className="offer-list">
         {others.map(other => {
           // A shop that lists the part with no price now is shown as out of stock.
           const priced = other.priceTomans !== null && other.inStock
-          const more = !priced || offer.priceTomans === null ? 0 : (other.priceTomans! - offer.priceTomans) * count
-          return <li key={`${other.shop}:${other.listingId}`}>
-            <a className="interview-offer" href={other.url} target="_blank" rel="noopener noreferrer" data-shop={other.shop}>
-              <span className="interview-offer-shop"><ShopMark code={other.shop} />{shopName(other.shop)}<Icon name="external" size="sm" /></span>
-              <span className="interview-offer-price">
-                {priced
-                  ? <><bdi>{formatToman(other.priceTomans! * count)}</bdi>
-                    <small className={more < 0 ? 'is-less' : 'muted'}>{more === 0 ? t('interview.samePrice')
-                      : <bdi>{t(more > 0 ? 'interview.priceMore' : 'interview.priceLess', { amount: formatToman(Math.abs(more)) })}</bdi>}</small></>
-                  : <span className="pill warn" data-testid="interview-offer-out">{t('builder.price.outOfStock')}</span>}
-              </span>
-              <span className="visually-hidden"> {t('common.opensNewTab')}</span>
-            </a>
-            {more < 0 && <button type="button" className="button secondary interview-offer-switch" data-testid="interview-switch-shop"
+          const more = !priced || offer.priceTomans === null ? null : (other.priceTomans! - offer.priceTomans) * count
+          return <OfferLine key={`${other.shop}:${other.listingId}`} shop={other.shop} url={other.url} title={other.title}
+            priceTomans={priced ? other.priceTomans! * count : null} inStock={priced} difference={more} outTestId="interview-offer-out">
+            {more !== null && more < 0 && <button type="button" className="button primary small" data-testid="interview-switch-shop"
               disabled={checking} onClick={() => void switchShop(slot, offer, others, other)}>
               {t('builder.price.switchTo', { shop: shopName(other.shop) })}</button>}
-          </li>
+          </OfferLine>
         })}
       </ul>
-    </div>
+    </section>
   }
 
   function delta(amount: number) {
@@ -490,7 +482,8 @@ export function Interview({ catalog, onUse, onCancel }: {
 
   if (result) {
     return <section className="container page interview" aria-labelledby="interview-title">
-      <div className="interview-result card" data-testid="interview-result">
+      <div className="interview-result" data-testid="interview-result">
+        <header className="interview-summary card">
         <h1 id="interview-title" className="interview-result-title">
           {t('interview.resultTitle', { total: formatToman(result.totalTomans), budget: formatToman(result.budgetTomans) })}
         </h1>
@@ -505,6 +498,7 @@ export function Interview({ catalog, onUse, onCancel }: {
           {(Object.keys(brandFields) as BrandGroup[]).filter(group => asked.excludedBrands[group]?.length)
             .map(group => <span key={`except-${group}`}> · <bdi>{exceptText(group, asked.excludedBrands[group])}</bdi></span>)}
         </p>}
+        </header>
         <ul className="interview-parts">
           {result.selections.map((selection, i) => {
             const slot = slotsOf(result)[i]
@@ -517,34 +511,49 @@ export function Interview({ catalog, onUse, onCancel }: {
             const others = offer ? (result.otherOffers?.[ref]?.length ? result.otherOffers[ref] : laterOffers[ref] ?? []) : []
             return <li key={slot} className="interview-part" data-testid={`interview-part-${slot}`}>
               <div className="interview-part-head">
-                <span className="interview-part-category">{slot === hddSlot ? t('interview.steps.hdd') : t(`categories.${selection.category}.name`)}</span>
-                <strong className="interview-part-name"><bdi>{nameOf(selection)}</bdi></strong>
-                {count > 1 && <span className="pill" data-testid="interview-quantity">{t('summary.times', { n: formatNumber(count) })}</span>}
-                {selection.aiFields?.length ? <span className="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span> : null}
+                <ProductImage src={offer?.image} size={72} />
+                <div>
+                  <span className="interview-part-category">{slot === hddSlot ? t('interview.steps.hdd') : t(`categories.${selection.category}.name`)}</span>
+                  <strong className="interview-part-name"><bdi>{nameOf(selection)}</bdi></strong>
+                  <span className="interview-part-tags">
+                    {count > 1 && <span className="pill" data-testid="interview-quantity">{t('summary.times', { n: formatNumber(count) })}</span>}
+                    {offer && (offer.inStock
+                      ? <span className="pill ok">{t('interview.inStock')}</span>
+                      : <span className="pill warn">{t('builder.price.outOfStock')}</span>)}
+                    {selection.aiFields?.length ? <span className="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span> : null}
+                    <SpecSourceLink sourceUrl={selection.sourceUrl} fieldSources={selection.fieldSources} />
+                  </span>
+                </div>
               </div>
               <div className="interview-part-meta">
                 {price !== null && price !== undefined ? <span className="money"><bdi>{formatToman(price * count)}</bdi></span> : <span className="muted">{t('builder.price.unavailable')}</span>}
-                {offer && <a className="dk-link" data-testid="interview-price-source" href={offer.url} target="_blank" rel="noopener noreferrer">
-                  <ShopMark code={offer.shop} />{t('builder.price.soldBy', { shop: shopName(offer.shop) })}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
-                </a>}
                 {offer?.priceTomans != null && others.some(other => other.priceTomans !== null && other.inStock)
                   && others.every(other => other.priceTomans === null || !other.inStock || other.priceTomans > offer.priceTomans!)
                   && <span className="pill ok" data-testid="cheapest-offer">{t('builder.price.cheapest')}</span>}
-                <SpecSourceLink sourceUrl={selection.sourceUrl} fieldSources={selection.fieldSources} />
-                {selection.offer && (selection.offer.inStock
-                  ? <span className="pill ok">{t('interview.inStock')}</span>
-                  : <span className="pill warn">{t('builder.price.outOfStock')}</span>)}
+                {offer && <BuyLink testId="interview-price-source" shop={offer.shop} url={offer.url} available={offer.inStock && offer.priceTomans !== null} strong productName={nameOf(selection)}>
+                  <ShopMark code={offer.shop} />
+                </BuyLink>}
               </div>
               {offer && others.length > 0 && otherShopPrices(slot, offer, others, count)}
-              {why && <p className="interview-why" data-testid="interview-why"><span>{t('interview.why')}: </span>{why}</p>}
-              {options.length > 0 && <div className="interview-alternatives">
-                <span className="field-hint">{t('interview.alternatives')}</span>
-                {options.map((option, index) => <button key={index} type="button" className="button secondary interview-alternative"
-                  data-testid="interview-alternative" disabled={checking} onClick={() => void swap(slot, index)}>
-                  {option.selection.offer && <ShopMark code={option.selection.offer.shop} labelled />}
-                  <bdi>{nameOf(option.selection)}</bdi> <small>{delta(option.deltaTomans)}</small>
-                </button>)}
-              </div>}
+              {why && <p className="interview-why" data-testid="interview-why"><span>{t('interview.why')}</span>{why}</p>}
+              {options.length > 0 && <section className="interview-alternatives">
+                <h3 className="offers-title">{t('interview.alternatives')}</h3>
+                <ul>
+                  {options.map((option, index) => {
+                    const other = option.selection.offer
+                    return <li key={index}>
+                      <button type="button" className="interview-alternative"
+                        data-testid="interview-alternative" disabled={checking} onClick={() => void swap(slot, index)}>
+                        <span className="interview-alternative-name"><bdi>{nameOf(option.selection)}</bdi><small>{delta(option.deltaTomans)}</small></span>
+                        <span className="part-choose">{t('interview.swap')}</span>
+                      </button>
+                      {other && <BuyLink shop={other.shop} url={other.url} available={other.inStock && other.priceTomans !== null} productName={nameOf(option.selection)}>
+                        <ShopMark code={other.shop} />
+                      </BuyLink>}
+                    </li>
+                  })}
+                </ul>
+              </section>}
             </li>
           })}
         </ul>

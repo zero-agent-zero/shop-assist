@@ -28,7 +28,6 @@ const (
 	maxInFlight = 4
 	// maxRetryWait caps how long a 429 is waited out before the one retry.
 	maxRetryWait  = 2 * time.Second
-	maxResults    = 12
 	maxCacheItems = 500
 )
 
@@ -296,14 +295,31 @@ func (b searchBody) items() []item {
 	return out
 }
 
-// Search returns up to 12 products matching query.
+// Search returns the first page of products matching query.
 func (c *Client) Search(ctx context.Context, query string) ([]shop.Listing, error) {
-	key := "s:" + query
+	ps, _, err := c.SearchPage(ctx, query, 1)
+	return ps, err
+}
+
+// SearchPage returns one page of products matching query.
+func (c *Client) SearchPage(ctx context.Context, query string, page int) ([]shop.Listing, bool, error) {
+	all, err := c.searchSite(ctx, query, shop.SitePage(page))
+	if err != nil {
+		return nil, false, err
+	}
+	ps, more := shop.PageOf(all, page)
+	return ps, more, nil
+}
+
+// searchSite returns every product of one of Digikala's own result pages.
+func (c *Client) searchSite(ctx context.Context, query string, page int) ([]shop.Listing, error) {
+	number := strconv.Itoa(page)
+	key := "s:" + number + ":" + query
 	if ps, ok := c.cached(key); ok {
 		return ps, nil
 	}
 	var body searchBody
-	q := url.Values{"q": {query}, "page": {"1"}}
+	q := url.Values{"q": {query}, "page": {number}}
 	if err := c.get(ctx, searchPath+"?"+q.Encode(), &body); err != nil {
 		if errors.Is(err, shop.ErrNotFound) {
 			return nil, fmt.Errorf("%w: search endpoint missing", shop.ErrUnavailable)
@@ -316,9 +332,6 @@ func (c *Client) Search(ctx context.Context, query string) ([]shop.Listing, erro
 			continue
 		}
 		out = append(out, it.toProduct())
-		if len(out) == maxResults {
-			break
-		}
 	}
 	c.store(key, out)
 	return out, nil

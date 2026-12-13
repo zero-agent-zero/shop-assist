@@ -367,3 +367,22 @@ func TestSearchComparesLaterWhatItCouldNotDecide(t *testing.T) {
 		t.Fatalf("status %d, %d left for later", w.Code, u.later)
 	}
 }
+
+// uncheckedDigikala is a check that fails for Digikala's results.
+type uncheckedDigikala struct{ undecided }
+
+func (*uncheckedDigikala) Filter(_ context.Context, _ builder.Category, l []shop.Listing) (kept, unchecked []shop.Listing) {
+	return l[:1], l[1:]
+}
+
+func TestSearchShowsAnOfferFoundTwiceOnce(t *testing.T) {
+	fake := &fakeSource{results: []shop.Listing{{Ref: shop.Ref{Shop: "technolife", ID: "7"}, Title: "shown"}, {Ref: dkRef(70), Title: "found"}}}
+	u := &uncheckedDigikala{}
+	mux := http.NewServeMux()
+	RegisterCheckedPrices(mux, fake, testSigner, testOrigin, &knownParts{}, u, u, u)
+	w := priceCall(mux, "GET", searchPath("case")+"&category=case", "", "")
+	var body struct{ Parts []partResult }
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Parts) != 1 || len(body.Parts[0].Offers) != 2 {
+		t.Fatalf("body %s, %v", w.Body, err)
+	}
+}

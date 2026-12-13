@@ -166,23 +166,33 @@ func observedBrand(n Needs, slot builder.Category) string {
 	return brandFor(n, slot)
 }
 
+// observe stores search results, and has the filler look for them in the
+// shops that did not show them.
 func (s *Suggester) observe(ctx context.Context, needs Needs, slot builder.Category, products []shop.Listing) {
-	if s.o.Parts == nil || len(products) == 0 {
-		return
+	if s.store(ctx, needs, slot, products) && s.o.Fill != nil {
+		s.o.Fill.Enqueue(categoryOf(slot), products)
 	}
-	stored, cancel := context.WithTimeout(ctx, time.Second)
+}
+
+// storeTimeout bounds storing one search's results, up to about 100 listings.
+const storeTimeout = 4 * time.Second
+
+// store keeps search results and joins those known to be one part.
+func (s *Suggester) store(ctx context.Context, needs Needs, slot builder.Category, products []shop.Listing) bool {
+	if s.o.Parts == nil || len(products) == 0 {
+		return false
+	}
+	stored, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
 	if err := s.o.Parts.ObserveProducts(stored, categoryOf(slot), observedBrand(needs, slot), products); err != nil {
 		log.Print("interview: could not store search results")
-		return
+		return false
 	}
 	// The match call has its own time limit.
 	if s.o.Match != nil {
 		s.o.Match.Merge(ctx, categoryOf(slot), products)
 	}
-	if s.o.Fill != nil {
-		s.o.Fill.Enqueue(categoryOf(slot), products)
-	}
+	return true
 }
 
 type previewReader interface {

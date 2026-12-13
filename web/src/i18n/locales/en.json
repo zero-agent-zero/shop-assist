@@ -43,56 +43,67 @@
     "next": "Next",
     "unknown": "Unknown",
     "manufacturerSpec": "Manufacturer specs",
-    "opensNewTab": "(opens in a new tab)"
+    "opensNewTab": "(opens in a new tab)",
+    "loadingMore": "Loading more…",
+    "showMore": "Show more",
+    "shownOf": "{{shown}} of {{total}} shown"
   },
   "categories": {
     "case": {
       "name": "Case",
       "tag": "CASE",
       "prompt": "Choose a case",
-      "hint": "The case decides which motherboard sizes fit."
+      "hint": "The case decides which motherboard sizes fit.",
+      "searchExample": "Brand or model, e.g. H5 Flow"
     },
     "motherboard": {
       "name": "Motherboard",
       "tag": "MB",
       "prompt": "Choose a motherboard",
-      "hint": "Its socket and memory slots set the rules for the CPU and RAM."
+      "hint": "Its socket and memory slots set the rules for the CPU and RAM.",
+      "searchExample": "Brand or model, e.g. B650"
     },
     "cpu": {
       "name": "Processor",
       "tag": "CPU",
       "prompt": "Choose a processor",
-      "hint": "Must use the same socket as the motherboard."
+      "hint": "Must use the same socket as the motherboard.",
+      "searchExample": "Model, e.g. Ryzen 5 7600"
     },
     "cooler": {
       "name": "CPU cooler",
       "tag": "COOL",
       "prompt": "Choose a CPU cooler",
-      "hint": "Skip this if your processor comes with a boxed cooler."
+      "hint": "Skip this if your processor comes with a boxed cooler.",
+      "searchExample": "Brand or model, e.g. AK400"
     },
     "memory": {
       "name": "Memory",
       "tag": "RAM",
       "prompt": "Choose memory",
-      "hint": "DDR4 and DDR5 are not interchangeable — match the motherboard."
+      "hint": "DDR4 and DDR5 are not interchangeable — match the motherboard.",
+      "searchExample": "Brand or type, e.g. DDR5 32GB"
     },
     "storage": {
       "name": "Storage",
       "tag": "SSD",
       "prompt": "Choose storage",
-      "hint": "An NVMe SSD is the fastest way to boot and load games."
+      "hint": "An NVMe SSD is the fastest way to boot and load games.",
+      "searchExample": "Brand or size, e.g. SSD 1TB"
     },
     "graphics": {
       "name": "Graphics card",
       "tag": "GPU",
       "prompt": "Choose a graphics card",
-      "hint": "Skip this only if your processor has integrated graphics."
+      "hint": "Skip this only if your processor has integrated graphics.",
+      "searchExample": "Model, e.g. RTX 4060"
     },
     "power": {
       "name": "Power supply",
       "tag": "PSU",
       "prompt": "Choose a power supply",
-      "hint": "We compare its wattage with your CPU and graphics card."
+      "hint": "We compare its wattage with your CPU and graphics card.",
+      "searchExample": "Brand or wattage, e.g. 650W"
     }
   },
   "specs": {
@@ -280,8 +291,8 @@
       "namePlaceholder": "Brand and model",
       "add": "Add part",
       "update": "Update part",
-      "byYou": "Specs entered by you",
-      "intro": "Specs are optional, but they let us check this part against the rest of your build."
+      "intro": "Specs are optional, but they let us check this part against the rest of your build.",
+      "edit": "Edit name and specs"
     },
     "price": {
       "label": "Price",
@@ -292,13 +303,12 @@
       "manual": "Enter it myself",
       "shop": "From a shop",
       "searchShops": "Find in shops",
-      "searchPlaceholder": "Search the shops",
+      "searchPlaceholder": "Product name or model",
       "noResults": "No products found. Try other words.",
-      "pick": "Use this price",
       "update": "Update price",
       "updateAll": "Update shop prices",
       "updating": "Updating…",
-      "changeProduct": "Change product",
+      "changeProduct": "Choose another product",
       "fetchedAt": "Shop price from {{date}}",
       "unavailable": "No price at this shop",
       "checkedAt": "Checked {{date}}",
@@ -317,10 +327,11 @@
       "cheaperAt": "Cheaper at {{shop}}: {{price}}",
       "switchTo": "Switch to {{shop}}",
       "switching": "Switching…",
-      "soldBy": "Sold by {{shop}}",
       "failedShops": "Could not reach: {{shops}}. Results may be incomplete.",
-      "offerCount_one": "{{count}} shop",
-      "offerCount_other": "{{count}} shops"
+      "buyAt": "Buy at {{shop}}",
+      "atShops": "Price at each shop",
+      "amount": "Price in tomans",
+      "listedAs": "Listed as"
     },
     "caseLabel": "{{count}} of {{total}} parts installed",
     "caseComplete": "All parts installed",
@@ -346,7 +357,7 @@
     "readyBody": "Every required part is in and nothing conflicts. Add prices to see the full total.",
     "notChosen": "Not chosen",
     "ai": {
-      "find": "Find in shops",
+      "find": "Search the shops",
       "reading": "Reading specs…",
       "mark": "Read by AI, please check",
       "legend": "✨ Read by AI, please check",
@@ -362,7 +373,30 @@
     "lineTotal": "Line total: {{amount}}",
     "drive": "Drive {{n}}",
     "addDrive": "Add another drive",
-    "removeDrive": "Remove drive {{n}}"
+    "removeDrive": "Remove drive {{n}}",
+    "yourChoice": "Your choice",
+    "options": "Choose one",
+    "otherOptions": "Other options",
+    "noOthers": "No other parts are stored here yet. Search the shops to compare more.",
+    "continueTo": "Next: {{name}}",
+    "partsTitle": "Parts and where to buy them",
+    "reviewHint": "Check the parts, buy each one at its shop, then save or share the list.",
+    "startEmptyCta": "Choose parts",
+    "picker": {
+      "addTitle": "Find a part: {{category}}",
+      "changeTitle": "Replace your part: {{category}}",
+      "priceTitle": "Find a shop price",
+      "current": "In your build now:",
+      "pricing": "Price for:",
+      "searchLabel": "Search the shops: {{category}}",
+      "ideas": "Try:",
+      "searching": "Searching the shops…",
+      "resultsFor": "Results for “{{query}}”",
+      "browsing": "From all shops: {{category}}. Search to narrow it down.",
+      "addPick": "Add to build",
+      "changePick": "Use this part",
+      "pricePick": "Use this price"
+    }
   },
   "shops": {
     "digikala": "Digikala",
@@ -506,8 +540,6 @@
     "busy": "Help me choose is busy right now. Try again later.",
     "rateLimited": "You've used all your tries for now. Wait a while, then try again.",
     "otherShops": "Same part at other shops",
-    "priceMore": "{{amount}} more",
-    "priceLess": "{{amount}} less",
     "samePrice": "Same price",
     "inStock": "In stock",
     "unavailable": "We couldn't put a build together right now. Try again in a few minutes.",
@@ -610,7 +642,9 @@
       "build": "Build my PC",
       "progress": "Step {{current}} of {{total}}"
     },
-    "choiceUnavailable": "No shop has anything in stock that matches your brand, size or memory choice. Change one and try again."
+    "choiceUnavailable": "No shop has anything in stock that matches your brand, size or memory choice. Change one and try again.",
+    "startCta": "Answer the questions",
+    "swap": "Use this instead"
   },
   "errors": {
     "invalid_phone": "Enter an Iranian mobile number, like 0912 123 4567.",

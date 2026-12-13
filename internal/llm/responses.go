@@ -1,7 +1,6 @@
 package llm
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -114,15 +113,7 @@ func (c *Client) respond(ctx context.Context, req responsesRequest) (_ Reply, er
 		return Reply{}, fmt.Errorf("%w: encode responses request", ErrUnavailable)
 	}
 	endpoint := strings.TrimSuffix(c.endpoint, "/chat/completions") + "/responses"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
-	if err != nil {
-		return Reply{}, fmt.Errorf("%w: build responses request", ErrUnavailable)
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.key)
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("User-Agent", userAgent)
-	resp, err := c.http.Do(httpReq)
+	resp, err := c.post(ctx, endpoint, data)
 	if err != nil {
 		if ctx.Err() != nil {
 			return Reply{}, fmt.Errorf("%w: %w", ErrUnavailable, ctx.Err())

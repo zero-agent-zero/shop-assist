@@ -35,7 +35,9 @@ func TestWebFieldsPersistAndAreReused(t *testing.T) {
 	})
 	var loads counter
 	ctx := context.Background()
-	got, err := reader.ReadWithWeb(ctx, dk(22), builder.CPU, loads.load(ryzenSpecs, nil), func() bool { return true })
+	unnamed := ryzenSpecs
+	unnamed.Title = "AMD processor" // a title that names the model fixes its graphics
+	got, err := reader.ReadWithWeb(ctx, dk(22), builder.CPU, loads.load(unnamed, nil), func() bool { return true })
 	if err != nil || got.SourceURL != source || !reflect.DeepEqual(got.FieldSources,
 		map[string]string{"socket": "parsed", "powerWatts": "table", "integratedGraphics": "web"}) {
 		t.Fatalf("read = %+v, %v", got, err)

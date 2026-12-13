@@ -53,7 +53,8 @@ export type Part = {
   /** The part's best listing ("shop:id"): in stock and cheapest first. */
   ref?: string
   /** Every shop's last known offer, cheapest in-stock first. */
-  offers?: { shop: string; priceTomans: number | null; inStock: boolean }[]
+  offers?: { shop: string; title?: string; url?: string; priceTomans: number | null; inStock: boolean }[]
+  image?: string
   aiFields?: SpecField[]
   fieldSources?: FieldSources
 }
@@ -92,6 +93,7 @@ export type PartResult = {
   offers: PartOffer[]
   cheapestTomans: number | null
 }
+export type ShopSearch = { parts: PartResult[]; failedShops: string[]; hasMore?: boolean }
 export type ShopTotal = { tomans: number; count: number; oldestAt?: string }
 export type PriceBreakdown = {
   manualTomans: number
@@ -306,10 +308,13 @@ export const api = {
   share: (buildId: string) => request<{ shareToken: string }>('/builds/' + id(buildId) + '/share', 'POST'),
   unshare: (buildId: string) => request('/builds/' + id(buildId) + '/share', 'DELETE'),
   features: (signal?: AbortSignal) => request<Features>('/features', 'GET', undefined, signal),
-  /** Searches every shop; a category lets the server store what it finds, so other shops' offers can be offered later. */
-  shopSearch: (query: string, category?: Category, signal?: AbortSignal) =>
-    request<{ parts: PartResult[]; failedShops: string[] }>('/prices/search?q=' + encodeURIComponent(query)
-      + (category ? '&category=' + category : ''), 'GET', undefined, signal),
+  /**
+   * Searches every shop, a page (from 1) at a time; a category lets the server store what it finds, so other shops'
+   * offers can be offered later.
+   */
+  shopSearch: (query: string, category: Category, page: number, signal?: AbortSignal) =>
+    request<ShopSearch>(`/prices/search?q=${encodeURIComponent(query)}&category=${category}${page > 1 ? '&page=' + page : ''}`,
+      'GET', undefined, signal),
   /** Every shop's last known offer of the part that holds the listing "shop:id". */
   partOffers: (ref: string, signal?: AbortSignal) =>
     request<{ offers: Offer[] }>('/prices/offers?ref=' + encodeURIComponent(ref), 'GET', undefined, signal),

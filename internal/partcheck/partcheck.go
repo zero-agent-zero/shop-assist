@@ -10,7 +10,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -64,6 +67,9 @@ const maxBatch = 40
 
 const maxTitleRunes = 160
 
+// maxTries bounds the calls made for one batch.
+const maxTries = 3
+
 // Filter splits listings, in their order, into those that are the
 // category's part and those that could not be checked (the model failed or
 // the budget said no); listings that are not the part are dropped. Stored
@@ -94,22 +100,26 @@ func (c *Checker) Filter(ctx context.Context, category builder.Category, listing
 			unknown = append(unknown, l)
 		}
 	}
-	for start := 0; start < len(unknown); start += maxBatch {
-		batch := unknown[start:min(start+maxBatch, len(unknown))]
-		got, err := c.ask(ctx, category, batch)
-		if err != nil {
-			log.Printf("partcheck: %s check failed: %v", category, err)
-			break
-		}
-		for ref, ok := range got {
-			verdicts[ref] = ok
-		}
-		if c.o.Store != nil {
-			if err := c.o.Store.SaveListingVerdicts(ctx, category, got); err != nil {
-				log.Print("partcheck: could not save verdicts")
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for batch := range slices.Chunk(unknown, maxBatch) {
+		wg.Go(func() {
+			got, err := c.ask(ctx, category, batch)
+			if err != nil {
+				log.Printf("partcheck: %s check failed: %v", category, err)
+				return
 			}
-		}
+			mu.Lock()
+			maps.Copy(verdicts, got)
+			mu.Unlock()
+			if c.o.Store != nil {
+				if err := c.o.Store.SaveListingVerdicts(ctx, category, got); err != nil {
+					log.Print("partcheck: could not save verdicts")
+				}
+			}
+		})
 	}
+	wg.Wait()
 	for _, l := range listings {
 		ok, checked := verdicts[l.Ref]
 		switch {
@@ -138,8 +148,8 @@ func (c *Checker) ask(ctx context.Context, category builder.Category, batch []sh
 	return out, nil
 }
 
-// chat sends the messages, and once more when the first call stalls or
-// fails; the first answer wins. Each call takes from the AI budget.
+// chat sends the messages, and again, up to maxTries times, while a call
+// stalls or fails; the first answer wins. Each call takes from the AI budget.
 func (c *Checker) chat(ctx context.Context, msgs []llm.Message) (string, error) {
 	if !c.o.Allow() {
 		return "", fmt.Errorf("ai budget used")
@@ -150,7 +160,7 @@ func (c *Checker) chat(ctx context.Context, msgs []llm.Message) (string, error) 
 		reply string
 		err   error
 	}
-	results := make(chan outcome, 2)
+	results := make(chan outcome, maxTries)
 	launch := func() {
 		go func() {
 			callCtx, done := context.WithTimeout(ctx, c.o.Timeout)
@@ -160,28 +170,28 @@ func (c *Checker) chat(ctx context.Context, msgs []llm.Message) (string, error) 
 		}()
 	}
 	launch()
-	running, twin := 1, false
-	startTwin := func() {
-		if !twin && ctx.Err() == nil && c.o.Allow() {
+	running, tries := 1, 1
+	again := func() {
+		if tries < maxTries && ctx.Err() == nil && c.o.Allow() {
 			launch()
 			running++
 		}
-		twin = true
+		tries++
 	}
-	timer := time.NewTimer(c.o.HedgeDelay)
+	timer := time.NewTicker(c.o.HedgeDelay)
 	defer timer.Stop()
 	var failure error
 	for running > 0 {
 		select {
 		case <-timer.C:
-			startTwin()
+			again()
 		case out := <-results:
 			running--
 			if out.err == nil {
 				return out.reply, nil
 			}
 			failure = out.err
-			startTwin()
+			again()
 		}
 	}
 	return "", failure

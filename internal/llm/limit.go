@@ -5,11 +5,11 @@ import (
 	"fmt"
 )
 
-// maxInFlight caps relay calls in flight across the process: the dev relay
-// hangs one call for about 35 s whenever more than 4 are in flight
-// (2026-12-10), and a live interview on 2026-12-11 saw one of 4 calls sent
-// together hang until its limit while the other 3 answered in 5 s.
-const maxInFlight = 3
+// maxInFlight caps relay calls in flight across the process. The hangs that
+// once set it to 3 came from large plain bodies (see post), not from parallel
+// calls: compressed, 36 of 36 calls answered in 5-11 s with 4, 6 and 8 in
+// flight (2026-12-13).
+const maxInFlight = 6
 
 var inFlight = make(chan struct{}, maxInFlight)
 

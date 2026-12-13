@@ -7,7 +7,7 @@
 //
 // A search whose query names a part category the interview searches for (see
 // searchWords) returns search_<category>.json; every other search returns
-// search.json. /product/v1/products/{id}/ returns the product*.json fixture with that
+// search.json. A second page of results is empty, except for lazyListSearch. /product/v1/products/{id}/ returns the product*.json fixture with that
 // id, or a product from a search_<category>.json fixture, 404 for unknown ids
 // and 500 for id 999, so failures can be tested.
 //
@@ -136,7 +136,17 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /discovery/api/v2/search", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, f.searchFor(r.URL.Query().Get("q")))
+		query, page := r.URL.Query().Get("q"), max(1, atoi(r.URL.Query().Get("page")))
+		switch {
+		case strings.Contains(query, lazyListSearch):
+			writeJSON(w, lazyListPage(page))
+		case page == 1 && strings.Contains(strings.ToLower(query), whiteCaseSearch):
+			writeJSON(w, whiteCasePage())
+		case page > 1: // every fixture is one page long
+			writeJSON(w, []byte(`{"status":200,"data":{"widgets":[]}}`))
+		default:
+			writeJSON(w, f.searchFor(query))
+		}
 	})
 	mux.HandleFunc("GET /product/v1/products/{id}/", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -279,6 +289,49 @@ func load(dir string) (*fixtures, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+// whiteCaseSearch finds one white case, which the fake Technolife sells under
+// a title that names no colour.
+const whiteCaseSearch = "starker air"
+
+func whiteCasePage() []byte {
+	body, _ := json.Marshal(map[string]any{"status": 200, "data": map[string]any{"widgets": []any{
+		map[string]any{"type": "vertical_product_listing", "data": map[string]any{"total_hits": 1, "widgets": []any{
+			map[string]any{"type": "product", "data": map[string]any{
+				"id": 17807892, "title_fa": "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C WHITE", "status": "marketable",
+				"url":             map[string]any{"uri": "/product/dkp-17807892/"},
+				"default_variant": map[string]any{"price": map[string]any{"selling_price": 279_900_000}},
+			}},
+		}}},
+	}}})
+	return body
+}
+
+// lazyListSearch is a search word with two pages of results: 20 cases, then 5.
+const lazyListSearch = "lazy-list"
+
+func lazyListPage(page int) []byte {
+	const perPage, total = 20, 25
+	items := []any{}
+	for n := (page-1)*perPage + 1; n <= min(page*perPage, total); n++ {
+		id := 50000000 + n
+		items = append(items, map[string]any{"type": "product", "data": map[string]any{
+			"id": id, "title_fa": fmt.Sprintf("کیس آزمایشی شماره %d مدل LZ-%d", n, 100+n), "status": "marketable",
+			"url":             map[string]any{"uri": fmt.Sprintf("/product/dkp-%d/", id)},
+			"default_variant": map[string]any{"price": map[string]any{"selling_price": 10_000_000 + n*100_000}},
+		}})
+	}
+	body, _ := json.Marshal(map[string]any{"status": 200, "data": map[string]any{"widgets": []any{
+		map[string]any{"type": "vertical_product_listing", "data": map[string]any{"total_hits": total, "widgets": items}},
+	}}})
+	return body
+}
+
+// atoi reads a number from a query string; anything else is 0.
+func atoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
 }
 
 func (f *fixtures) searchFor(query string) []byte {

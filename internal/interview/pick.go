@@ -27,6 +27,7 @@ const pickPrompt = `Step: pick
 You choose parts for a desktop PC for a visitor in Iran, from candidate lists priced by Iranian online shops.
 Pick exactly one candidate id from each category's list, using only ids from that list. Prefer parts that fit the visitor's use, the category's "want" and the visitorNote if there is one; stay within the total budget.
 The parts must work together: the CPU socket matches the motherboard socket, the memory type matches the motherboard, the case supports the motherboard size, the cooler supports the CPU socket, and the power supply covers the CPU and graphics card power plus 80 W with about 30% headroom.
+Spend the budget where the use needs it: for gaming the graphics card first, then the CPU; for creative work the CPU, memory and graphics card; for office work the CPU and the drive. A category's "targetTomans" is a guide, not a limit: save on the case, cooler, board and drive when that buys a clearly faster main part, but keep a power supply of a known maker. Judge parts by their real performance, not their price: an older or weaker chip can cost more than a better one. Do not leave much of the budget unused while a clearly faster main part still fits it, unless the tier is economy.
 Give a short reason per pick (at most 10 words), and up to two alternative ids per category from the same list.
 Reply with one JSON object only, no prose:
 {"picks": {"<category>": "<id>"}, "why": {"<category>": "short reason"}, "alternatives": {"<category>": ["<id>", "<id>"]}}
@@ -126,6 +127,7 @@ type run struct {
 	// found is every candidate the searches gave, before the shortlist
 	// around each slot's price target; the budget check looks at all of them.
 	found        map[builder.Category][]candidate
+	candMu       sync.Mutex // guards cands while an agent turn's tools run
 	calls        *aiBudget
 	mu           sync.Mutex
 	reads        map[readKey]specRead
@@ -407,6 +409,9 @@ func withTitleSpecs(specs, title builder.Specs) builder.Specs {
 	}
 	if specs.Memory == "" {
 		specs.Memory = title.Memory
+	}
+	if specs.Socket == "" {
+		specs.Socket = title.Socket
 	}
 	if specs.IntegratedGraphics == nil {
 		specs.IntegratedGraphics = title.IntegratedGraphics

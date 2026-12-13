@@ -208,7 +208,7 @@ func TestBackgroundLetsTheModelSearchWhenTheTitleFindsNothing(t *testing.T) {
 	}
 	f.huntAll(context.Background(), builder.Power, []shop.Listing{from})
 
-	if len(shops.asked) != 2 || shops.asked[1] != "technolife: Green GP400A" {
+	if len(shops.asked) != 3 || shops.asked[2] != "technolife: Green GP400A" {
 		t.Fatalf("asked %q", shops.asked)
 	}
 	// The search's results reach the model; an id no search returned is dropped.

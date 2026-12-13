@@ -7,15 +7,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/partkey"
 	"shop-assist/internal/shop"
+	"shop-assist/internal/specparse"
 )
 
 const (
 	maxPerSource  = 6 // candidates per category
+	minPerSlot    = 8 // candidates below which a slot's next query runs too
 	maxTitleRunes = 100
 )
 
@@ -69,69 +72,108 @@ func unavailable(what string, err error) error {
 // specs: compatibility is checked after the pick. Every needed slot gets at
 // least one candidate, or the suggestion is unavailable.
 func (s *Suggester) candidates(ctx context.Context, needs Needs) (map[builder.Category][]candidate, error) {
+	lists := make([][]candidate, len(slotOrder))
+	errs := make([]error, len(slotOrder))
+	// The slots are searched at once; two drives, of one category, in turn, so
+	// they never store the same listings at the same time.
+	byCategory := map[builder.Category][]int{}
+	for i, slot := range slotOrder {
+		if _, ok := needs.Parts[slot]; ok {
+			byCategory[categoryOf(slot)] = append(byCategory[categoryOf(slot)], i)
+		}
+	}
+	var wg sync.WaitGroup
+	for _, slots := range byCategory {
+		wg.Go(func() {
+			for _, i := range slots {
+				lists[i], errs[i] = s.slotCandidates(ctx, needs, slotOrder[i])
+			}
+		})
+	}
+	wg.Wait()
 	out := map[builder.Category][]candidate{}
-	for _, slot := range slotOrder {
-		need, ok := needs.Parts[slot]
-		if !ok {
-			continue
+	for i, slot := range slotOrder {
+		if errs[i] != nil {
+			return nil, errs[i]
 		}
-		brand := brandFor(needs, slot)
-		queries := []string{slotQuery(needs, slot, need.Query)}
-		if word := sizeWord(needs, slot); word != "" {
-			queries = append(queries, slotQuery(needs, slot, need.Query+" "+word))
+		if lists[i] != nil {
+			out[slot] = lists[i]
 		}
-		queries = append(queries, allowedQueries(needs, slot, need.Query)...)
-		var list []candidate
-		unchecked := false
-		for _, query := range queries {
-			if len(list) > 0 {
-				break
-			}
-			found, err := s.search(ctx, query)
-			if err != nil {
-				return nil, unavailable("shop search", err)
-			}
-			var observed []shop.Listing
-			for _, product := range found {
-				text := titleText(product)
-				if sellable(product) && matchesSlot(needs, slot, product.Title+" "+product.TitleEn) && fitsSlot(slot, text) {
-					observed = append(observed, product)
-				}
-			}
-			var missed bool
-			observed, missed = s.checked(ctx, slot, observed)
-			unchecked = unchecked || missed
-			s.observe(ctx, needs, slot, observed)
-			for _, group := range s.groupParts(ctx, slot, observed) {
-				if _, dup := findCandidate(list, group.id); dup {
-					continue
-				}
-				cand, ok := fitNeed(needs, group.candidate(slot), titleText(group.offers[0]))
-				if ok {
-					list = append(list, cand)
-				}
-			}
-		}
-		if m, ok := slotMaker(needs, slot); ok {
-			brand = strings.TrimSpace(brand + " " + m.id) // for the error below
-		}
-		switch {
-		case len(list) == 0 && unchecked:
-			// Not the shops' lack: say so, rather than blame the choice.
-			return nil, fmt.Errorf("%w: %s results not checked", ErrAISlow, slot)
-		case len(list) == 0 && sized(needs, slot):
-			return nil, fmt.Errorf("%w: no %s %s of the chosen size", ErrChoiceUnavailable, brand, slot)
-		case len(list) == 0 && (brand != "" || len(excludedFor(needs, slot)) > 0):
-			return nil, fmt.Errorf("%w: no %s %s candidates", ErrBrandUnavailable, brand, slot)
-		case len(list) == 0:
-			return nil, fmt.Errorf("%w: no %s candidates", ErrUnavailable, slot)
-		}
-		if slot == builder.Graphics {
-			list = withoutDisplayOnly(list)
-		}
-		out[slot] = list
 	}
 	return out, nil
+}
+
+// slotSitePages is how many of each shop's result pages a slot's first search
+// reads: about 40 to 60 listings a shop, so the shortlist is chosen from the
+// shop's range and not from the dozen it happens to list first.
+const slotSitePages = 2
+
+// slotCandidates is candidates for one slot.
+func (s *Suggester) slotCandidates(ctx context.Context, needs Needs, slot builder.Category) ([]candidate, error) {
+	need := needs.Parts[slot]
+	brand := brandFor(needs, slot)
+	queries := []string{slotQuery(needs, slot, need.Query)}
+	if word := sizeWord(needs, slot); word != "" {
+		// Most of a plain search is of other sizes, so the size is named first.
+		queries = slices.Insert(queries, 0, slotQuery(needs, slot, need.Query+" "+word))
+	}
+	enough := 1 // queries that run whatever they find
+	if slot == builder.Motherboard && slices.Contains(needs.Priorities, PriorityWifi) {
+		// A plain search shows few boards with Wi-Fi, and one for Wi-Fi alone
+		// would hide the cheaper boards a tight budget needs.
+		queries = slices.Insert(queries, 0, slotQuery(needs, slot, need.Query+" WIFI"))
+		enough = 2
+	}
+	queries = append(queries, allowedQueries(needs, slot, need.Query)...)
+	var list []candidate
+	unchecked := false
+	for i, query := range queries {
+		if i >= enough && len(list) >= minPerSlot {
+			break
+		}
+		found, _, err := s.searchDeep(ctx, query, slotSitePages)
+		if err != nil {
+			return nil, unavailable("shop search", err)
+		}
+		var observed []shop.Listing
+		for _, product := range found {
+			text := titleText(product)
+			if sellable(product) && matchesSlot(needs, slot, product.Title+" "+product.TitleEn) && fitsSlot(slot, text) {
+				observed = append(observed, product)
+			}
+		}
+		var missed bool
+		observed, missed = s.checked(ctx, slot, observed)
+		unchecked = unchecked || missed
+		s.store(ctx, needs, slot, observed)
+		for _, group := range s.groupParts(ctx, slot, observed) {
+			if _, dup := findCandidate(list, group.id); dup {
+				continue
+			}
+			cand, ok := fitNeed(needs, group.candidate(slot), titleText(group.offers[0]))
+			if ok {
+				list = append(list, cand)
+			}
+		}
+	}
+	if m, ok := slotMaker(needs, slot); ok {
+		brand = strings.TrimSpace(brand + " " + m.id) // for the error below
+	}
+	switch {
+	case len(list) == 0 && unchecked:
+		// Not the shops' lack: say so, rather than blame the choice.
+		return nil, fmt.Errorf("%w: %s results not checked", ErrAISlow, slot)
+	case len(list) == 0 && sized(needs, slot):
+		return nil, fmt.Errorf("%w: no %s %s of the chosen size", ErrChoiceUnavailable, brand, slot)
+	case len(list) == 0 && (brand != "" || len(excludedFor(needs, slot)) > 0):
+		return nil, fmt.Errorf("%w: no %s %s candidates", ErrBrandUnavailable, brand, slot)
+	case len(list) == 0:
+		return nil, fmt.Errorf("%w: no %s candidates", ErrUnavailable, slot)
+	}
+	if slot == builder.Graphics {
+		list = withoutDisplayOnly(list)
+	}
+	return list, nil
 }
 
 // sized reports whether the visitor chose a size for the slot's part.
@@ -224,8 +266,12 @@ func fitNeed(needs Needs, c candidate, text string) (candidate, bool) {
 		c.specs = builder.Specs{StickGB: stickGB, Sticks: sticks, Memory: memoryTypeOf(text, false)}
 		return c, c.units <= builder.MaxMemoryCount
 	case builder.Motherboard:
-		c.specs.Memory = memoryTypeOf(text, true)
+		c.specs = specparse.FromTitle(builder.Motherboard, text)
+		if named := memoryTypeOf(text, true); named != "" {
+			c.specs.Memory = named
+		}
 	case builder.CPU:
+		c.specs = specparse.FromTitle(builder.CPU, text)
 		if intelWithoutGraphics(text) {
 			no := false
 			c.specs.IntegratedGraphics = &no

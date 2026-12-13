@@ -30,11 +30,18 @@ async function closeFinder(page: Page, copy: typeof en = t) {
 
 async function addCustom(page: Page, name: string, copy: typeof en = t) {
   await closeFinder(page, copy)
-  const toggle = page.getByRole('button', { name: copy.builder.custom.toggle })
-  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
-  await page.getByLabel(copy.builder.custom.name).fill(name)
-  await page.getByRole('button', { name: copy.builder.custom.add, exact: true })
-    .or(page.getByRole('button', { name: copy.builder.custom.update, exact: true })).click()
+  const box = page.getByTestId('custom-box')
+  await box.getByRole('button', { name: copy.builder.custom.toggle }).click()
+  await box.getByLabel(copy.builder.custom.name).fill(name)
+  await box.getByRole('button', { name: copy.builder.custom.add, exact: true }).click()
+  await expect(page.getByTestId('selected-part')).toContainText(name)
+}
+
+/** The chosen custom part's form; it is folded unless its specs could not be read. */
+async function openEdit(page: Page) {
+  const form = page.getByTestId('edit-part')
+  if (!await form.isVisible()) await page.getByTestId('edit-toggle').click()
+  return form
 }
 
 for (const [locale, copy, dir] of [['fa', fa, 'rtl'], ['en', en, 'ltr']] as const) {
@@ -184,8 +191,8 @@ test('price a part from Digikala, update it and see the split total', async ({ p
     await expect(picker.getByRole('searchbox')).toHaveValue(model)
     const results = picker.getByTestId('digikala-result')
     await expect(results).toHaveCount(2)
-    await expect(results.nth(1).getByRole('button', { name: dk.pick })).toBeDisabled()
-    await results.first().getByRole('button', { name: dk.pick }).click()
+    await expect(results.nth(1).getByTestId('pick-offer')).toBeDisabled()
+    await results.first().getByTestId('pick-offer').click()
     await expect(picker).toHaveCount(0)
     const card = page.getByTestId('digikala-card')
     await expect(card).toContainText(toman(fixturePrice))
@@ -279,6 +286,7 @@ test('price a part from Digikala, update it and see the split total', async ({ p
   await rail.nth(6).click()
   await addCustom(page, 'My GPU', en)
   await pickFromDigikala('My GPU')
+  await openEdit(page)
   await page.getByLabel(en.specs.powerWatts).fill('250')
   await page.getByRole('button', { name: en.builder.custom.update }).click()
   await expect(page.getByLabel(en.specs.powerWatts)).toHaveValue('250')
@@ -311,6 +319,21 @@ test.describe('several shops', () => {
     return picker
   }
 
+  test('a colour named by one shop only does not split a part', async ({ page }) => {
+    const picker = await openPicker(page, 6, 'STARKER AIR C')
+    const part = picker.getByTestId('digikala-result').filter({ hasText: 'STARKER AIR C' })
+    await expect(part).toHaveCount(1)
+    const offers = part.getByTestId('shop-offer')
+    await expect(offers).toHaveCount(2)
+    await expect(offers.nth(0)).toHaveAttribute('data-shop', 'technolife')
+    await expect(offers.nth(0)).toContainText(toman(27_790_000))
+    await expect(offers.nth(1)).toHaveAttribute('data-shop', 'digikala')
+    await expect(offers.nth(1)).toContainText(toman(27_990_000))
+    // Each row has its shop's own title, the only place the colour is named.
+    await expect(offers.nth(0).getByTestId('offer-title')).toHaveText(/STARKER AIR C$/)
+    await expect(offers.nth(1).getByTestId('offer-title')).toHaveText(/STARKER AIR C WHITE$/)
+  })
+
   test('a part shows both shops\' offers and marks the cheaper one', async ({ page }) => {
     const picker = await openPicker(page, 6, 'Dual GeForce RTX 4060')
     const part = picker.getByTestId('digikala-result').filter({ hasText: 'Dual GeForce RTX 4060 OC' })
@@ -333,7 +356,7 @@ test.describe('several shops', () => {
     await expect(caseOffers).toHaveAttribute('data-shop', 'technolife')
 
     await picker.getByRole('searchbox').fill('Dual GeForce RTX 4060')
-    await part.getByTestId('shop-offer').nth(0).getByRole('button', { name: dk.pick }).click()
+    await part.getByTestId('shop-offer').nth(0).getByTestId('pick-offer').click()
     await expect(picker).toHaveCount(0)
     await expect(card(page)).toContainText(toman(23_000_000))
     await expect(page.getByTestId('shop-tag')).toContainText('Technolife')
@@ -344,19 +367,19 @@ test.describe('several shops', () => {
     await expect(picker.getByTestId('digikala-result')).toHaveCount(2)
     await expect(picker.locator('[data-shop="technolife"]')).toHaveCount(0)
     await expect(picker.getByText(dk.failedShops.replace('{{shops}}', 'Technolife'))).toBeVisible()
-    await picker.getByTestId('digikala-result').first().getByRole('button', { name: dk.pick }).click()
+    await picker.getByTestId('digikala-result').first().getByTestId('pick-offer').click()
     await expect(card(page)).toContainText(toman(10_500_000))
   })
 
   test('the total splits by shop, and a refresh offers the cheaper shop', async ({ page }) => {
     const picker = await openPicker(page, 2, 'AMD Ryzen 5 7600')
-    await picker.getByTestId('digikala-result').first().getByRole('button', { name: dk.pick }).click()
+    await picker.getByTestId('digikala-result').first().getByTestId('pick-offer').click()
     await expect(card(page)).toContainText(toman(10_500_000))
 
     // Technolife's offer is stored once picked; then the card moves to Digikala's, which costs 25,000,000.
     const gpu = await openPicker(page, 6, 'Dual GeForce RTX 4060')
     const gpuPart = gpu.getByTestId('digikala-result').filter({ hasText: 'Dual GeForce RTX 4060 OC' })
-    await gpuPart.locator('[data-shop="technolife"]').getByRole('button', { name: dk.pick }).click()
+    await gpuPart.locator('[data-shop="technolife"]').getByTestId('pick-offer').click()
     await expect(card(page)).toContainText(toman(23_000_000))
     // The builder shows the part's other shop and how its price differs.
     const other = page.getByTestId('other-offer')
@@ -365,7 +388,10 @@ test.describe('several shops', () => {
     await expect(other).toContainText(toman(25_000_000))
     await expect(other).toContainText(toman(2_000_000))
     await page.getByRole('button', { name: dk.changeProduct }).click()
-    await gpuPart.locator('[data-shop="digikala"]').getByRole('button', { name: dk.pick }).click()
+    // Another product is wanted, so the old name is not searched again.
+    await expect(gpu.getByRole('searchbox')).toHaveValue('')
+    await gpu.getByRole('searchbox').fill('Dual GeForce RTX 4060')
+    await gpuPart.locator('[data-shop="digikala"]').getByTestId('pick-offer').click()
     await expect(card(page)).toContainText(toman(25_000_000))
     await expect(page.getByTestId('cheaper-hint')).toHaveCount(0)
 
@@ -388,12 +414,90 @@ test.describe('several shops', () => {
     // The part list shows every shop's price and marks the cheapest.
     await page.reload()
     await rail(page).nth(6).click()
+    // The chosen part stands above the list, so it is listed again only once removed.
+    await page.getByTestId('selected-part').getByRole('button', { name: en.builder.remove }).click()
     const shops = page.getByTestId('part-shops').first()
     await expect(shops.getByTestId('part-shop')).toHaveCount(2)
     await expect(shops.getByTestId('part-shop').nth(0)).toHaveAttribute('data-shop', 'technolife')
     await expect(shops).toContainText(toman(25_000_000))
     await expect(shops.getByTestId('part-cheapest')).toHaveCount(1)
     await expect(shops.getByTestId('part-shop').nth(0).getByTestId('part-cheapest')).toBeVisible()
+    await expect(shops.getByTestId('offer-title')).toContainText(['Dual GeForce RTX 4060', 'Dual GeForce RTX 4060'])
+  })
+})
+
+test.describe('choosing and buying a part', () => {
+  const cases = Array.from({ length: 30 }, (_, index) => ({
+    id: `case-${index + 1}`, category: 'case', manufacturer: 'Fractal', model: `Test Case ${String(index + 1).padStart(2, '0')}`, specs: {},
+    offers: [
+      { shop: 'technolife', priceTomans: 3_000_000, inStock: true, url: `https://www.technolife.com/product-${index + 1}` },
+      { shop: 'digikala', priceTomans: 3_500_000, inStock: true, url: `https://www.digikala.com/product/dkp-${index + 1}/` },
+    ],
+  }))
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('shop-assist:locale', 'en'))
+    await page.setViewportSize({ width: 390, height: 844 })
+  })
+
+  test('the chosen part moves above the others, every shop price has a buy link and the list loads as it is scrolled', async ({ page }) => {
+    await page.route('**/api/catalog', route => route.fulfill({ json: cases }))
+    await page.goto('/builder?start=1')
+    const options = page.locator('.part-option')
+    await expect(options).toHaveCount(12)
+    const links = page.locator('.part-card').first().getByTestId('buy-link')
+    await expect(links).toHaveCount(2)
+    await expect(links.nth(0)).toHaveAttribute('href', 'https://www.technolife.com/product-1')
+    await expect(links.nth(0)).toContainText(en.builder.price.buyAt.replace('{{shop}}', 'Technolife'))
+    await expect(links.nth(1)).toHaveAttribute('href', 'https://www.digikala.com/product/dkp-1/')
+    await expect(links.nth(1)).toHaveAttribute('rel', /noopener/)
+
+    await page.getByTestId('load-more').scrollIntoViewIfNeeded()
+    await expect(options).toHaveCount(24)
+    await page.getByTestId('load-more').scrollIntoViewIfNeeded()
+    await expect(options).toHaveCount(30)
+    await expect(page.getByTestId('load-more')).toHaveCount(0)
+
+    await options.filter({ hasText: 'Test Case 20' }).click()
+    const chosen = page.getByTestId('selected-part')
+    await expect(chosen).toContainText('Test Case 20')
+    await expect(chosen).toBeInViewport()
+    await expect(options.filter({ hasText: 'Test Case 20' })).toHaveCount(0)
+    const chosenTop = (await chosen.boundingBox())!.y
+    expect((await options.first().boundingBox())!.y).toBeGreaterThan(chosenTop)
+    await fitsViewport(page)
+  })
+
+  test('a new search starts empty, offers ideas and loads more results', async ({ page }) => {
+    await page.route('**/api/catalog', route => route.fulfill({ json: cases.slice(0, 2) }))
+    await page.goto('/builder?start=1')
+    await page.locator('.part-option').first().click()
+    await page.getByTestId('selected-part').getByRole('button', { name: en.builder.price.changeProduct }).click()
+    const picker = page.getByTestId('digikala-picker')
+    const search = picker.getByRole('searchbox')
+    await expect(search).toHaveValue('')
+    await expect(picker).toContainText('Test Case 01')
+    const results = picker.getByTestId('digikala-result')
+    await expect(results.first()).toBeVisible()
+
+    const idea = picker.getByTestId('search-idea').first()
+    await idea.click()
+    await expect(search).not.toHaveValue('')
+    await expect(idea).toHaveAttribute('aria-pressed', 'true')
+
+    await search.fill('lazy-list')
+    await expect(results).toHaveCount(12)
+    await expect(results.first().getByTestId('buy-link')).toHaveAttribute('href', /dkp-50000001/)
+    for (const count of [20, 25]) {
+      await picker.getByTestId('load-more').scrollIntoViewIfNeeded()
+      await expect(results).toHaveCount(count)
+    }
+    await expect(picker.getByTestId('load-more')).toHaveCount(0)
+    await fitsViewport(page)
+
+    await results.last().getByTestId('pick-offer').click()
+    await expect(page.getByTestId('selected-part')).toContainText('LZ-125')
+    await expect(page.getByTestId('digikala-card').getByTestId('buy-link')).toHaveAttribute('href', /dkp-50000025/)
   })
 })
 
@@ -409,11 +513,11 @@ test.describe('AI spec reading', () => {
     await page.setViewportSize({ width: 1440, height: 1000 })
   })
 
-  async function findAndPick(page: Page, category: keyof typeof en.categories) {
+  async function findAndPick(page: Page) {
     const picker = page.getByTestId('digikala-picker')
     if (!await picker.isVisible()) await page.getByTestId('find-on-digikala').click()
-    await expect(picker.getByRole('searchbox')).toHaveValue(en.categories[category].name)
-    await picker.getByTestId('digikala-result').first().getByRole('button', { name: dk.pick }).click()
+    await expect(picker.getByRole('searchbox')).toHaveValue('')
+    await picker.getByTestId('digikala-result').first().getByTestId('pick-offer').click()
     await expect(picker).toHaveCount(0)
   }
 
@@ -421,13 +525,14 @@ test.describe('AI spec reading', () => {
     await page.goto('/builder?start=1')
     await closeFinder(page, en)
     await rail(page).nth(2).click()
-    await findAndPick(page, 'cpu')
+    await findAndPick(page)
 
     const specs = page.getByTestId('part-specs')
     await expect(specs).toContainText('AM5')
     await expect(specs).toContainText('88')
     await expect(specs.getByTestId('ai-mark')).toHaveCount(1)
     await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))
+    await openEdit(page)
     const power = page.getByLabel(en.specs.powerWatts)
     await expect(power).toHaveValue('88')
     await expect(page.getByTestId('ai-field-mark')).toHaveCount(1)
@@ -464,6 +569,7 @@ test.describe('AI spec reading', () => {
     await visitor.close()
 
     await rail(page).nth(2).click()
+    await openEdit(page)
     await power.fill('95')
     await page.getByRole('button', { name: en.builder.custom.update }).click()
     await expect(specs.getByTestId('ai-mark')).toHaveCount(0)
@@ -496,9 +602,9 @@ test.describe('AI spec reading', () => {
 
     // Nothing gives the card's specs: the part is added, with a note and an empty, editable form.
     await rail(page).nth(6).click()
-    await findAndPick(page, 'graphics')
+    await findAndPick(page)
     await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))
-    await expect(page.getByTestId('digikala-card')).toContainText('Ryzen 5 7600')
+    await expect(page.getByTestId('selected-part')).toContainText('Ryzen 5 7600')
     await expect(page.getByTestId('spec-note')).toHaveText(en.builder.ai.failed)
     await expect(page.getByTestId('ai-mark')).toHaveCount(0)
     const power = page.getByLabel(en.specs.powerWatts)
@@ -507,19 +613,18 @@ test.describe('AI spec reading', () => {
 
     // The product is not memory: the note names the category.
     await rail(page).nth(4).click()
-    await findAndPick(page, 'memory')
+    await findAndPick(page)
     await expect(page.getByTestId('digikala-card')).toContainText(toman(10_500_000))
     await expect(page.getByTestId('spec-note')).toHaveText(en.builder.ai.mismatch.replace('{{category}}', en.categories.memory.name))
     await expect(page.getByTestId('ai-mark')).toHaveCount(0)
 
     // Choosing a stored part while a read is running discards the old read.
     await rail(page).nth(1).click()
-    await findAndPick(page, 'motherboard')
-    const first = page.locator('.part-option').first()
-    await first.click()
-    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await findAndPick(page)
+    await page.locator('.part-option', { hasText: 'B650M Pro RS' }).click()
+    await expect(page.getByTestId('selected-part')).toContainText('B650M Pro RS')
     await page.waitForTimeout(2500)
-    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('selected-part')).toContainText('B650M Pro RS')
     await expect(page.getByTestId('part-specs')).toContainText('AM5')
     await expect(page.getByTestId('part-specs')).not.toContainText('DDR5')
   })

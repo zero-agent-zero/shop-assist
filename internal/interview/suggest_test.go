@@ -424,7 +424,7 @@ func TestCandidatesFilterAndKeepNearest(t *testing.T) {
 	}
 	_, cands = priceTargets(needs, cands)
 	g := cands[builder.Graphics]
-	if len(g) != maxPerSource {
+	if len(g) > maxMainParts {
 		t.Fatalf("%d graphics candidates", len(g))
 	}
 	seen := map[string]bool{}

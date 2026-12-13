@@ -14,23 +14,19 @@ export function StartScreen({ interview, onEmpty, onInterview }: {
       <p className="lede">{t('builder.startBody')}</p>
     </header>
 
-    <button type="button" className="start-empty card" onClick={onEmpty}>
-      <span className="start-empty-icon"><Icon name="plus" size="lg" /></span>
-      <span className="start-empty-text">
-        <strong>{t('builder.startEmpty')}</strong>
-        <span>{t('builder.startEmptyBody')}</span>
-      </span>
-      <Icon name="arrow" />
-    </button>
-
-    {interview && <button type="button" className="start-empty card" data-testid="interview-start" onClick={onInterview}>
-      <span className="start-empty-icon"><span aria-hidden="true">✨</span></span>
-      <span className="start-empty-text">
+    <div className="start-options">
+      {interview && <button type="button" className="start-option card is-main" data-testid="interview-start" onClick={onInterview}>
+        <span className="start-option-icon"><Icon name="sparkle" size="lg" /></span>
         <strong>{t('interview.startTitle')}</strong>
         <span>{t('interview.startBody')}</span>
-      </span>
-      <Icon name="arrow" />
-    </button>}
-
+        <span className="button primary start-option-cta">{t('interview.startCta')}<Icon name="arrow" size="sm" /></span>
+      </button>}
+      <button type="button" className={'start-option card' + (interview ? '' : ' is-main')} onClick={onEmpty}>
+        <span className="start-option-icon"><Icon name="wrench" size="lg" /></span>
+        <strong>{t('builder.startEmpty')}</strong>
+        <span>{t('builder.startEmptyBody')}</span>
+        <span className={'button start-option-cta ' + (interview ? 'secondary' : 'primary')}>{t('builder.startEmptyCta')}<Icon name="arrow" size="sm" /></span>
+      </button>
+    </div>
   </section>
 }

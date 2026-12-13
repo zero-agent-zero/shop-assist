@@ -1,6 +1,8 @@
 package partkey
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -133,7 +135,9 @@ func TestSameTitleWhereverTheCodeIsSplit(t *testing.T) {
 		{"کیس کامپیوتر اوست مدل AQ-15TG-B", "کیس کامپیوتر گیمینگ اوست مدل AQ17TG-B", false},
 		{"کیس کامپیوتر اوست مدل GT-AV312", "کیس کامپیوتر اوست مدل GT-AV312-MB", false},
 		{"کیس کامپیوتر اوست مدل H5 10", "کیس کامپیوتر اوست مدل H510", false},
-		{"کیس اوست مدل AQ15 TG مشکی", "کیس اوست مدل AQ15 TG سفید", false},
+		{"کیس اوست مدل AQ15 TG مشکی", "کیس اوست مدل AQ15 TG سفید", true},
+		{"کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C", "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C WHITE", true},
+		{"کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C", "کیس کامپیوتر گیمینگ ای دیتا ایکس پی جی مدل STARKER AIR BTF", false},
 		{"پمپ هوا آکواریوم سوبو مدل AQ-15", "کیس کامپیوتر اوست مدل AQ15", false},
 		{"کیس کامپیوتر گرین Green", "کیس کامپیوتر گرین Green", false},
 	} {
@@ -153,49 +157,56 @@ func TestHoldsWordsSplitElsewhere(t *testing.T) {
 	}
 }
 
-func TestKeyNamesTheColour(t *testing.T) {
-	black := Key("case", "", "", "کیس کامپیوتر ان زد ایکس تی مدل H7 Flow مشکی")
-	white := Key("case", "", "NZXT H7 Flow White", "")
-	none := Key("case", "", "NZXT H7 Flow", "")
-	if black == "" || black != Key("case", "", "NZXT H7 Flow Black", "") || black == white || black == none || white == none {
-		t.Fatalf("black %q, white %q, none %q", black, white, none)
-	}
-}
-
-func TestColours(t *testing.T) {
-	for title, want := range map[string]string{
-		"کیس کامپیوتر گرین مدل Hiwa Plus":                      "",
-		"Green Hiwa Plus Case Black":                           "black",
-		"کیس ان زد ایکس تی H7 Flow سفید":                       "white",
-		"هارد اینترنال وسترن دیجیتال مدل Blue ظرفیت 1 ترابایت": "blue",
-		"منبع تغذیه کامپیوتر گرین مدل GP650B 80 Plus White":    "",
-		"Corsair RM850e 80 Plus Gold Power Supply White":       "white",
-		"خنک کننده آبی پردازنده دیپ کول مدل LS720":             "",
-		"رم کورسیر مدل Vengeance نقره‌ای":                      "silver",
-		"Lian Li O11 Dynamic Black/White":                      "black+white",
-	} {
-		if got := strings.Join(Colours(title), "+"); got != want {
+// A colour never makes another part, named by both shops or by one.
+func TestKeyIgnoresTheColour(t *testing.T) {
+	want := Key("case", "", "NZXT H7 Flow", "")
+	for _, title := range []string{"NZXT H7 Flow Black", "NZXT H7 Flow White", "NZXT H7 Flow Purple"} {
+		if got := Key("case", "", title, ""); want == "" || got != want {
 			t.Errorf("%q: %q, want %q", title, got, want)
 		}
 	}
-	if !ColoursDiffer([]string{"black"}, []string{"white"}) || ColoursDiffer([]string{"black"}, nil) || ColoursDiffer([]string{"black"}, []string{"black", "white"}) {
-		t.Fatal("wrong colour rule")
+	if black, white := Key("case", "", "", "کیس ان زد ایکس تی مدل H7 Flow مشکی"), Key("case", "", "", "کیس ان زد ایکس تی مدل H7 Flow سفید"); black == "" || black != white {
+		t.Errorf("black %q, white %q", black, white)
 	}
 }
 
-func TestPersianColours(t *testing.T) {
-	for word, want := range map[string]string{
-		"مشکی": "black", "مشكي": "black", "مشکی‌رنگ": "black", "سیاه": "black", "رنگ سفید": "white", "سفيد": "white",
-		"سفیدرنگ": "white", "نقره‌ای": "silver", "نقره ای": "silver", "طوسی": "gray", "آبی": "blue", "سرمه‌ای": "blue",
-		"قرمز": "red", "نارنجی": "orange", "زرد": "yellow", "بنفش": "purple", "قهوه‌ای": "brown", "کرم": "beige", "صورتی": "pink",
+// WD names its drive lines by colour: they are different drives.
+func TestDriveLinesAreNotColours(t *testing.T) {
+	blue, green := "WD Blue SATA SSD 1TB", "WD Green SATA SSD 1TB"
+	if a, b := Key("storage", "", blue, ""), Key("storage", "", green, ""); a == "" || a == b {
+		t.Errorf("keys %q, %q", a, b)
+	}
+	fa := "اس اس دی اینترنال وسترن دیجیتال مدل %s SATA ظرفیت 1 ترابایت"
+	if SameTitle(strings.Replace(fa, "%s", "BLUE", 1), strings.Replace(fa, "%s", "GREEN", 1)) {
+		t.Error("two drive lines have the same title")
+	}
+}
+
+func TestColourWords(t *testing.T) {
+	for title, want := range map[string]string{
+		"کیس کامپیوتر گرین مدل Hiwa Plus":                      "",
+		"Green Hiwa Plus Case Black":                           "black",
+		"کیس ان زد ایکس تی H7 Flow سفید":                       "سفید",
+		"هارد اینترنال وسترن دیجیتال مدل Blue ظرفیت 1 ترابایت": "",
+		"منبع تغذیه کامپیوتر گرین مدل GP650B 80 Plus White":    "",
+		"Corsair RM850e 80 Plus Gold Power Supply White":       "white",
+		"خنک کننده آبی پردازنده دیپ کول مدل LS720":             "",
+		"Lian Li O11 Dynamic Black/White":                      "black+white",
 	} {
-		for _, title := range []string{"کیس ان زد ایکس تی مدل H7 Flow " + word, "کیس ان زد ایکس تی مدل H7 Flow" + word, "کیس ان زد ایکس تی مدل H7 Flow (" + word + ")"} {
-			if got := strings.Join(Colours(title), "+"); got != want {
-				t.Errorf("%q: %q, want %q", title, got, want)
-			}
+		if got := strings.Join(slices.Sorted(maps.Keys(colourWords(title))), "+"); got != want {
+			t.Errorf("%q: %q, want %q", title, got, want)
 		}
 	}
-	if a, b := Key("case", "", "", "کیس مدل H7 Flow بنفش"), Key("case", "", "", "کیس مدل H7 Flow Purple"); a == "" || a != b {
-		t.Fatalf("%q vs %q", a, b)
+}
+
+func TestPersianColoursAreIgnored(t *testing.T) {
+	plain := "کیس ان زد ایکس تی مدل H7 Flow"
+	for _, word := range []string{"مشکی", "مشكي", "مشکی‌رنگ", "سیاه", "رنگ سفید", "سفيد", "سفیدرنگ", "نقره‌ای", "نقره ای", "طوسی", "آبی",
+		"سرمه‌ای", "قرمز", "نارنجی", "زرد", "بنفش", "قهوه‌ای", "کرم", "صورتی"} {
+		for _, title := range []string{plain + " " + word, plain + word, plain + " (" + word + ")"} {
+			if !SameTitle(plain, title) {
+				t.Errorf("%q: %q, want %q", title, TitleKey(title), TitleKey(plain))
+			}
+		}
 	}
 }

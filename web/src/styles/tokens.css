@@ -1,22 +1,22 @@
 /* Shop Assist design tokens — "Workbench".
    A shopping assistant has to feel trustworthy and calm, so the interface is a
    clean, light workbench (dark when the system asks for it). Blue is the one
-   action colour; green, amber and red are reserved for compatibility status
-   and money. The case render is the only "lit" element and keeps its own dark
+   action colour inside the app and green the colour of buying (a link out to a
+   shop); green, amber and red also carry compatibility status. The case render is the only "lit" element and keeps its own dark
    showcase panel in both themes. See docs/design-system.md. */
 :root {
   color-scheme: light;
   /* Surfaces */
-  --bg: #f4f6f9;
+  --bg: #eceff5;
   --surface: #ffffff;
-  --surface-2: #eef1f6;
-  --surface-sunken: #e7ebf2;
-  --line: #dde2ea;
-  --line-strong: #c6cdd9;
+  --surface-2: #f3f5f9;
+  --surface-sunken: #dfe5ee;
+  --line: #d0d7e3;
+  --line-strong: #a3afc2;
   /* Text */
   --ink: #0f172a;
   --ink-soft: #334155;
-  --muted: #5b677c;
+  --muted: #4f5b70;
   /* Action */
   --primary: #1d4ed8;
   --primary-hover: #1e40af;
@@ -26,7 +26,9 @@
   /* Status (text-safe on surface, ≥ 4.5:1) */
   --ok: #047857;
   --ok-soft: #e3f5ec;
-  --warn: #a16207;
+  --ok-hover: #065f46;
+  --on-ok: #ffffff;
+  --warn: #8a5300;
   --warn-soft: #fdf3d8;
   --bad: #c81e1e;
   --bad-soft: #fde8e8;
@@ -43,8 +45,8 @@
 
   --font: 'Vazirmatn Variable', 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
   /* Type scale, ratio 1.2 with a fluid display size */
-  --text-xs: .8125rem;
-  --text-sm: .875rem;
+  --text-xs: .84375rem;
+  --text-sm: .9375rem;
   --text-md: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
@@ -69,14 +71,14 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg: #0b0f17;
-  --surface: #121826;
-  --surface-2: #182032;
+  --surface: #141b2a;
+  --surface-2: #1c2538;
   --surface-sunken: #0e131e;
-  --line: #253046;
-  --line-strong: #34405a;
+  --line: #303d58;
+  --line-strong: #4b5a78;
   --ink: #e9edf5;
   --ink-soft: #c3cbd9;
-  --muted: #98a3b8;
+  --muted: #a6b1c5;
   --primary: #7b9bff;
   --primary-hover: #a1b8ff;
   --primary-soft: #1b2645;
@@ -84,6 +86,8 @@
   --focus: #8fb0ff;
   --ok: #4ade9b;
   --ok-soft: #10281f;
+  --ok-hover: #86efc0;
+  --on-ok: #06210f;
   --warn: #fbbf24;
   --warn-soft: #2b2310;
   --bad: #ff7a7a;

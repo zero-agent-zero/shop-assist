@@ -2,16 +2,13 @@ package postgres
 
 import (
 	"context"
-	"slices"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/partkey"
 	"shop-assist/internal/shop"
 )
 
 // PartOffers returns every stored offer of the part that holds the listing,
 // cheapest in-stock first. Prices are as last seen, not live.
-// An offer in another colour, joined before colours counted, is left out.
 func (s *Store) PartOffers(ctx context.Context, ref shop.Ref) ([]builder.Offer, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT shop, listing_id, title, url, image, price_tomans, in_stock, coalesce(fetched_at, checked_at), checked_at
@@ -30,16 +27,7 @@ func (s *Store) PartOffers(ctx context.Context, ref shop.Ref) ([]builder.Offer, 
 		}
 		out = append(out, o)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	var own []string
-	for _, o := range out {
-		if o.Shop == ref.Shop && o.ListingID == ref.ID {
-			own = partkey.Colours(o.Title)
-		}
-	}
-	return slices.DeleteFunc(out, func(o builder.Offer) bool { return partkey.ColoursDiffer(own, partkey.Colours(o.Title)) }), nil
+	return out, rows.Err()
 }
 
 // PartShops lists, for each stored listing, the shops that sell its part.

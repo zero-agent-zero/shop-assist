@@ -261,20 +261,16 @@ func TestAskReadsListingsWithoutATwinFirst(t *testing.T) {
 	}
 }
 
-// Two colours stay apart whatever the model or an older verdict says; a title
-// that names none is the model's to judge, but never joins both.
-func TestColoursKeepListingsApart(t *testing.T) {
-	black, white := listing("digikala", "1", "کیس NZXT H7 Flow مشکی"), listing("technolife", "2", "کیس NZXT H7 Flow White")
-	plain := listing("technolife", "3", "کیس NZXT H7 Flow")
-	store := newStore(black.Ref, white.Ref, plain.Ref)
-	store.matches[postgres.OrderedPair(black.Ref, white.Ref)] = true
-	New(Options{Chat: &fakeChat{reply: `{"groups":[[1,2,3]]}`}, Store: store}).Decide(context.Background(), builder.Case, []shop.Listing{black, white, plain})
-	if len(store.merged) != 0 {
+// Colour does not count: the same title in another colour joins without the
+// model, over an older "not the same".
+func TestColourDoesNotKeepListingsApart(t *testing.T) {
+	plain := listing("technolife", "81967", "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C")
+	white := listing("digikala", "17807892", "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C WHITE")
+	black := listing("digikala", "17807796", "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C مشکی")
+	store := newStore(plain.Ref, white.Ref, black.Ref)
+	store.matches[postgres.OrderedPair(plain.Ref, white.Ref)] = false
+	New(Options{StoredOnly: true, Store: store}).Decide(context.Background(), builder.Case, []shop.Listing{plain, white, black})
+	if len(store.merged) != 2 {
 		t.Fatalf("merged %+v", store.merged)
-	}
-	store = newStore(black.Ref, plain.Ref)
-	New(Options{Chat: &fakeChat{reply: `{"groups":[[1,2]]}`}, Store: store}).Decide(context.Background(), builder.Case, []shop.Listing{black, plain})
-	if len(store.merged) != 1 {
-		t.Fatalf("the model's match was not used: %+v", store.merged)
 	}
 }

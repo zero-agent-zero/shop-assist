@@ -1,14 +1,18 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { SpecChips, SpecSourceLink, StatusIcon } from '../../components/Checks'
 import { Icon } from '../../components/Icon'
-import { ShopBadge, ShopMark, shopOfRef } from '../../components/Shop'
-import { useI18n } from '../../i18n'
-import { categoryFields, countFields, driveTypes, requiredCategories, type Category, type Cheaper, type Part, type SignedOffer, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
-import { amountValue, categoryOf, maxMemoryCount, slotId, unitsOf, type DraftPart, type Slot } from '../../lib/draft'
+import { LoadMore, useLazyList } from '../../components/LoadMore'
+import { BuyLink, OfferLine } from '../../components/Offers'
 import { OtherOffers } from '../../components/OtherOffers'
-import { ShopPicker, ProductImage } from './ShopPicker'
+import { ShopBadge, ShopMark } from '../../components/Shop'
+import { useI18n } from '../../i18n'
+import { categoryFields, countFields, driveTypes, requiredCategories, type Category, type Cheaper, type Offer, type Part, type SignedOffer, type SpecField, type Specs, type Status, type Suggestion } from '../../lib/api'
+import { amountValue, maxMemoryCount, slotId, unitsOf, type DraftPart, type Slot } from '../../lib/draft'
+import { ShopPicker, ProductImage, type PickerPurpose } from './ShopPicker'
 import { AmountField } from './fields'
 
+/** Stored parts shown at first, and added each time the end of the list is reached. */
+const partsPerPage = 12
 const memoryOptions = ['DDR4', 'DDR5', 'DDR3']
 const formFactorOptions = ['EATX', 'ATX', 'MATX', 'ITX']
 /** Options that fit come first; conflicts sink to the bottom under their own heading. */
@@ -38,6 +42,7 @@ function withSpec(specs: Specs, field: SpecField, raw: string): Specs {
   return next
 }
 
+/** The name and specs of a part the user describes: the chosen one when `current` is given, else a new one. */
 function CustomPartForm({ category, current, reading, onSave }: {
   category: Category
   current?: DraftPart
@@ -92,8 +97,8 @@ function CustomPartForm({ category, current, reading, onSave }: {
             onChange={event => setSpecs(withSpec(specs, field, event.target.value))} />}
       </div>)}
     </div>}
-    <button className="button secondary" type="submit" disabled={reading || !name.trim()}>
-      <Icon name="plus" size="sm" />{editing ? t('builder.custom.update') : t('builder.custom.add')}
+    <button className={'button ' + (editing ? 'secondary' : 'primary')} type="submit" disabled={reading || !name.trim()}>
+      <Icon name={editing ? 'check' : 'plus'} size="sm" />{editing ? t('builder.custom.update') : t('builder.custom.add')}
     </button>
   </form>
 }
@@ -124,21 +129,20 @@ function PartSpecs({ category, selected, reading }: { category: Category; select
   </div>
 }
 
-/** Each shop's price of a stored part, with the cheapest marked when more than one shop sells it. */
-function PartShops({ part }: { part: Part }) {
-  const { t, formatToman } = useI18n()
-  const offers = part.offers?.length ? part.offers : part.ref ? [{ shop: shopOfRef(part.ref), priceTomans: null, inStock: true }] : []
+/** Each shop's price of a stored part with its buy link; the cheapest is marked when more than one shop sells it. */
+function PartShops({ part, name }: { part: Part; name: string }) {
+  const { t } = useI18n()
+  const offers = part.offers ?? []
   if (offers.length === 0) return null
   const sellable = (offer: { priceTomans: number | null; inStock: boolean }) => offer.inStock && offer.priceTomans !== null
   const cheapest = offers.filter(sellable).length > 1 ? offers.find(sellable) : undefined
-  return <ul className="part-shops" data-testid="part-shops">
-    {offers.map((offer, index) => <li key={`${offer.shop}-${index}`} data-shop={offer.shop} data-testid="part-shop">
-      <ShopBadge code={offer.shop} />
-      {offer.priceTomans !== null && <strong className="money small"><bdi>{formatToman(offer.priceTomans)}</bdi></strong>}
-      {!offer.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
-      {offer === cheapest && <span className="pill ok" data-testid="part-cheapest">{t('builder.price.cheapest')}</span>}
-    </li>)}
-  </ul>
+  return <div className="part-offers">
+    <h4 className="offers-title">{t('builder.price.atShops')}</h4>
+    <ul className="offer-list" data-testid="part-shops">
+      {offers.map((offer, index) => <OfferLine key={`${offer.shop}-${index}`} testId="part-shop" cheapestTestId="part-cheapest" shop={offer.shop} url={offer.url}
+        priceTomans={offer.priceTomans} inStock={offer.inStock} cheapest={offer === cheapest} title={offer.title || name} />)}
+    </ul>
+  </div>
 }
 
 /** What the builder can do with shop prices. When disabled, existing shop prices still show. */
@@ -181,31 +185,22 @@ export function CheaperHint({ slot, actions, name }: { slot: Slot; actions: Shop
   </div>
 }
 
-function ShopCard({ signed, cardRef, actions }: {
-  signed: SignedOffer
-  cardRef: RefObject<HTMLDivElement | null>
-  actions?: ReactNode
-}) {
-  const { t, formatToman, formatDate, shopName } = useI18n()
-  const titleId = useId()
-  const quote = signed.offer
-  return <div className="dk-card" data-testid="digikala-card" ref={cardRef} tabIndex={-1} role="group" aria-labelledby={titleId}>
-    <ProductImage src={quote.image} size={72} />
-    <div className="dk-info">
-      <a id={titleId} className="dk-title" href={quote.url} target="_blank" rel="noopener noreferrer">
-        <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
-      </a>
-      <ShopBadge code={quote.shop} label={t('builder.price.soldBy', { shop: shopName(quote.shop) })} testId="shop-tag" />
-      <div className="dk-meta" aria-live="polite">
-        {quote.priceTomans !== null
-          ? <strong className="money small">{formatToman(quote.priceTomans)}</strong>
-          : <span className="muted">{t('builder.price.unavailable')}</span>}
-        {!quote.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
-        {quote.priceTomans !== null && <span className="field-hint">{t('builder.price.fetchedAt', { date: formatDate(quote.fetchedAt) })}</span>}
-        {!quote.inStock && <span className="field-hint">{t('builder.price.checkedAt', { date: formatDate(quote.checkedAt) })}</span>}
-      </div>
+/** The shop offer that prices the chosen part: the price, when it was read, and the link to buy it. */
+function ShopCard({ offer, partName }: { offer: Offer; partName: string }) {
+  const { t, formatToman, formatDate } = useI18n()
+  const sold = offer.inStock && offer.priceTomans !== null
+  return <div className="shop-card" data-testid="digikala-card">
+    <div className="shop-card-price" aria-live="polite">
+      <ShopBadge code={offer.shop} testId="shop-tag" />
+      {offer.priceTomans !== null
+        ? <strong className="price">{formatToman(offer.priceTomans)}</strong>
+        : <span className="muted">{t('builder.price.unavailable')}</span>}
+      {!offer.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+      {offer.priceTomans !== null && <span className="field-hint">{t('builder.price.fetchedAt', { date: formatDate(offer.fetchedAt) })}</span>}
+      {!offer.inStock && <span className="field-hint">{t('builder.price.checkedAt', { date: formatDate(offer.checkedAt) })}</span>}
     </div>
-    {actions && <div className="dk-actions">{actions}</div>}
+    <BuyLink shop={offer.shop} url={offer.url} available={sold} strong productName={partName} />
+    {offer.title.trim() !== partName.trim() && <p className="shop-card-title"><span>{t('builder.price.listedAs')}</span> <bdi>{offer.title}</bdi></p>}
   </div>
 }
 
@@ -230,13 +225,14 @@ function MemoryCount({ selected, onQuantity }: { selected: DraftPart; onQuantity
   </div>
 }
 
-function PricePanel({ slot, label, selected, shopActions, onPrice, onRemove, onQuantity }: {
+/** The chosen part's price: from a shop, with the link to buy it and what other shops ask, or typed by the user. */
+function PricePanel({ slot, selected, shopActions, onPrice, onFindPrice, onQuantity }: {
   slot: Slot
-  label: string
   selected: DraftPart
   shopActions: ShopActions
   onPrice: (price: string) => void
-  onRemove: () => void
+  /** Opens the shop search for this part's price. */
+  onFindPrice: () => void
   /** Memory only: changes the count. */
   onQuantity?: (quantity: number) => void
 }) {
@@ -244,10 +240,8 @@ function PricePanel({ slot, label, selected, shopActions, onPrice, onRemove, onQ
   const base = useId()
   const signed = selected.signed
   const [wantShop, setWantShop] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const card = useRef<HTMLDivElement>(null)
   const mode = signed || (shopActions.enabled && wantShop) ? 'shop' : 'manual'
 
   function chooseManual() {
@@ -260,14 +254,7 @@ function PricePanel({ slot, label, selected, shopActions, onPrice, onRemove, onQ
   function chooseShop() {
     setWantShop(true)
     setMessage('')
-    if (!signed) setPickerOpen(true)
-  }
-
-  function pick(quote: SignedOffer) {
-    shopActions.onPick(slot, quote)
-    setPickerOpen(false)
-    setMessage('')
-    window.requestAnimationFrame(() => card.current?.focus())
+    if (!signed) onFindPrice()
   }
 
   async function update() {
@@ -280,58 +267,115 @@ function PricePanel({ slot, label, selected, shopActions, onPrice, onRemove, onQ
     }
   }
 
-  return <div className="price-panel">
-    {selected.source === 'custom' && <p className="byline"><Icon name="user" size="sm" />{t('builder.custom.byYou')}: <bdi>{selected.name}</bdi></p>}
-    {shopActions.enabled && <fieldset className="segmented">
-      <legend>{t('builder.price.source')}</legend>
-      <div className="segmented-options">
-        <label data-testid="price-source-manual">
-          <input type="radio" name={base + '-source'} value="manual" checked={mode === 'manual'} onChange={chooseManual} />
-          <span>{t('builder.price.manual')}</span>
-        </label>
-        <label data-testid="price-source-digikala">
-          <input type="radio" name={base + '-source'} value="shop" checked={mode === 'shop'}
-            onChange={chooseShop} />
-          <span>{t('builder.price.shop')}</span>
-        </label>
+  return <>
+    <section className="chosen-section">
+      <div className="chosen-section-head">
+        <h4>{t('builder.price.label')}</h4>
+        {shopActions.enabled && <fieldset className="segmented">
+          <legend className="visually-hidden">{t('builder.price.source')}</legend>
+          <div className="segmented-options">
+            <label data-testid="price-source-digikala">
+              <input type="radio" name={base + '-source'} value="shop" checked={mode === 'shop'} onChange={chooseShop} />
+              <span>{t('builder.price.shop')}</span>
+            </label>
+            <label data-testid="price-source-manual">
+              <input type="radio" name={base + '-source'} value="manual" checked={mode === 'manual'} onChange={chooseManual} />
+              <span>{t('builder.price.manual')}</span>
+            </label>
+          </div>
+        </fieldset>}
       </div>
-    </fieldset>}
-
-    {mode === 'manual'
-      ? <AmountField label={t('builder.price.label')} hint={t('builder.price.hint')} value={selected.price} onChange={onPrice}
-        id={slotId(slot) + '-price'}
-        note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
-      : signed
-        ? <ShopCard signed={signed} cardRef={card} actions={shopActions.enabled ? <>
-          <button type="button" className="button secondary small" data-testid="digikala-update" disabled={busy} onClick={update}>
-            {busy ? t('builder.price.updating') : t('builder.price.update')}
-          </button>
-          <button type="button" className="button ghost small" disabled={busy} onClick={() => setPickerOpen(true)}>{t('builder.price.changeProduct')}</button>
-        </> : <button type="button" className="text-button" onClick={chooseManual}>{t('builder.price.useManual')}</button>} />
-        : <>
-          {/* Until a product is picked the part is still priced manually, so that price stays visible and editable. */}
-          <button type="button" className="button secondary dk-search" aria-haspopup="dialog" onClick={() => setPickerOpen(true)}>
-            <Icon name="search" size="sm" />{t('builder.price.searchShops')}
-          </button>
-          <AmountField label={t('builder.price.label')} hint={t('builder.price.manualUntilPicked')} value={selected.price} onChange={onPrice}
-            id={slotId(slot) + '-price'} />
-        </>}
-    {signed && <CheaperHint slot={slot} actions={shopActions} />}
+      {mode === 'manual'
+        ? <AmountField label={t('builder.price.amount')} hint={t('builder.price.hint')} value={selected.price} onChange={onPrice}
+          id={slotId(slot) + '-price'}
+          note={selected.priceUpdatedAt ? t('builder.price.updated', { date: formatDate(selected.priceUpdatedAt) }) : undefined} />
+        : signed
+          ? <>
+            <ShopCard offer={signed.offer} partName={selected.name} />
+            {shopActions.enabled
+              ? <button type="button" className="text-button" data-testid="digikala-update" disabled={busy} onClick={update}>
+                <Icon name="refresh" size="sm" />{busy ? t('builder.price.updating') : t('builder.price.update')}
+              </button>
+              : <button type="button" className="text-button" onClick={chooseManual}>{t('builder.price.useManual')}</button>}
+          </>
+          : <>
+            {/* Until a product is picked the part is still priced manually, so that price stays visible and editable. */}
+            <button type="button" className="button primary dk-search" aria-haspopup="dialog" onClick={onFindPrice}>
+              <Icon name="search" size="sm" />{t('builder.price.searchShops')}
+            </button>
+            <AmountField label={t('builder.price.amount')} hint={t('builder.price.manualUntilPicked')} value={selected.price} onChange={onPrice}
+              id={slotId(slot) + '-price'} />
+          </>}
+      <p className={message ? 'field-error' : 'visually-hidden'} role="status">{message}</p>
+      {signed && <CheaperHint slot={slot} actions={shopActions} />}
+      {onQuantity && <MemoryCount selected={selected} onQuantity={onQuantity} />}
+    </section>
     {signed && <OtherOffers current={signed.offer} />}
-    <p className={message ? 'field-error' : 'visually-hidden'} role="status">{message}</p>
-
-    {pickerOpen && <ShopPicker open initialQuery={label} category={categoryOf(slot)} onPick={pick} onClose={() => setPickerOpen(false)} />}
-    {onQuantity && <MemoryCount selected={selected} onQuantity={onQuantity} />}
-    <button type="button" className="text-button danger" onClick={onRemove}><Icon name="trash" size="sm" />{t('builder.remove')}</button>
-  </div>
+  </>
 }
 
-export function PartStep({ category, slot = category, parts, selected, suggestions, stepLabel, nextLabel, shopActions, ai, onChoose, onCustom, onRemove, onPrice, onQuantity, onBack, onNext, isFirst, children }: {
+/** The part in the build, shown above every other option: what it is, its price and what can be changed. */
+function ChosenPart({ category, slot, selected, image, status, reading, shopActions, panel, onEdit, onPrice, onFindPrice, onChange, onRemove, onQuantity }: {
+  category: Category
+  slot: Slot
+  selected: DraftPart
+  image?: string
+  /** How it fits the rest of the build, when that can be told. */
+  status?: Status
+  reading: boolean
+  shopActions: ShopActions
+  panel: RefObject<HTMLElement | null>
+  onEdit: (name: string, specs: Specs) => void
+  onPrice: (price: string) => void
+  onFindPrice: () => void
+  onChange: () => void
+  onRemove: () => void
+  onQuantity?: (quantity: number) => void
+}) {
+  const { t } = useI18n()
+  const custom = selected.source === 'custom'
+  // Specs that could not be read have to be typed, so their form opens by itself.
+  const needsSpecs = Boolean(selected.specNote) && !reading
+  const [editing, setEditing] = useState(needsSpecs)
+  useEffect(() => { if (needsSpecs) setEditing(true) }, [needsSpecs])
+  return <section className={'chosen' + (status === 'mismatch' ? ' is-conflict' : '')} data-testid="selected-part" ref={panel} tabIndex={-1} aria-labelledby="chosen-title">
+    <header className="chosen-head">
+      <h3 id="chosen-title"><Icon name="check" size="sm" />{t('builder.yourChoice')}</h3>
+      {status && status !== 'insufficient' && <span className={'chosen-fit fit-' + status}><StatusIcon status={status} />{t(`builder.fit.${status}`)}</span>}
+    </header>
+    <div className="chosen-product">
+      <ProductImage src={selected.signed?.offer.image || image} size={88} />
+      <div>
+        <bdi className="chosen-name">{selected.name}</bdi>
+        {custom ? <PartSpecs category={category} selected={selected} reading={reading} /> : <SpecChips category={category} specs={selected.specs} />}
+      </div>
+    </div>
+    <PricePanel slot={slot} selected={selected} shopActions={shopActions} onPrice={onPrice} onFindPrice={onFindPrice} onQuantity={onQuantity} />
+    {custom && editing && <section className="chosen-section" data-testid="edit-part">
+      <h4>{t('builder.custom.edit')}</h4>
+      {/* Remount when the part changes from outside (a picked product or a finished read) so the form shows it. */}
+      <CustomPartForm key={selected.name + JSON.stringify(selected.specs)} category={category} current={selected} reading={reading} onSave={onEdit} />
+    </section>}
+    <footer className="chosen-actions">
+      {shopActions.enabled && <button type="button" className="button secondary small" aria-haspopup="dialog" onClick={onChange}>
+        <Icon name="swap" size="sm" />{t('builder.price.changeProduct')}
+      </button>}
+      {custom && <button type="button" className="button ghost small" data-testid="edit-toggle" aria-expanded={editing} onClick={() => setEditing(open => !open)}>
+        <Icon name="edit" size="sm" />{t('builder.custom.edit')}
+      </button>}
+      <button type="button" className="text-button danger" onClick={onRemove}><Icon name="trash" size="sm" />{t('builder.remove')}</button>
+    </footer>
+  </section>
+}
+
+export function PartStep({ category, slot = category, parts, selected, status, suggestions, stepLabel, nextLabel, shopActions, ai, onChoose, onCustom, onRemove, onPrice, onQuantity, onBack, onNext, isFirst, children }: {
   category: Category
   /** The slot this step edits; a drive slot on the storage step. Defaults to the category. */
   slot?: Slot
   parts: Part[]
   selected?: DraftPart
+  /** How the selected part fits the rest of the build. */
+  status?: Status
   suggestions?: Suggestion[]
   stepLabel: string
   nextLabel: string
@@ -351,27 +395,61 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
 }) {
   const { t, tp, locale } = useI18n()
   const [query, setQuery] = useState('')
-  const [customOpen, setCustomOpen] = useState(selected?.source === 'custom')
-  const [findOpen, setFindOpen] = useState(false)
+  const [customOpen, setCustomOpen] = useState(false)
+  const [picker, setPicker] = useState<PickerPurpose>()
   const searchId = useId()
-  useEffect(() => setCustomOpen(selected?.source === 'custom'), [category, selected?.source])
+  const chosen = useRef<HTMLElement>(null)
 
+  const isSelected = (part: Part) => Boolean(selected) && (selected!.source === part.id || selected!.storedPartId === part.id
+    || (Boolean(part.ref) && selected!.signed?.ref === part.ref))
+  const stored = parts.find(isSelected)
+  // The chosen part is shown above the list, so the list holds only the others.
+  const others = parts.filter(part => !isSelected(part))
   const fit = new Map(suggestions?.map(suggestion => [suggestion.partId, suggestion.status]))
   const needle = query.trim().toLowerCase()
-  const visible = parts
+  const matching = others
     .filter(part => !needle || `${part.manufacturer} ${part.model} ${part.modelEn ?? ''}`.toLowerCase().includes(needle))
     .map((part, index) => ({ part, index, status: fit.get(part.id) }))
     .sort((a, b) => (fitOrder[a.status ?? 'insufficient'] - fitOrder[b.status ?? 'insufficient']) || a.index - b.index)
-  const firstConflict = visible.findIndex(item => item.status === 'mismatch')
-  const conflictCount = visible.length - (firstConflict < 0 ? visible.length : firstConflict)
-  const fitCount = visible.filter(item => item.status === 'match' || item.status === 'warning').length
+  const firstConflict = matching.findIndex(item => item.status === 'mismatch')
+  const conflictCount = matching.length - (firstConflict < 0 ? matching.length : firstConflict)
+  const fitCount = matching.filter(item => item.status === 'match' || item.status === 'warning').length
+  const { visible, hasMore, showMore } = useLazyList(matching, partsPerPage, needle)
   const optional = !requiredCategories.includes(category)
 
-  function find(quote: SignedOffer) {
-    setFindOpen(false)
-    setCustomOpen(true)
-    ai.onFind(quote)
+  /** Brings the chosen part, at the top of the step, into view after a pick made further down. */
+  function showChosen() {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      const element = chosen.current
+      if (!element) return
+      element.focus({ preventScroll: true })
+      const offset = parseFloat(getComputedStyle(element).scrollMarginBlockStart) || 0
+      const top = element.getBoundingClientRect().top - offset
+      // Scroll the window only vertically: scrollIntoView would also shift an RTL page sideways.
+      if (top < 0 || top > window.innerHeight / 2) window.scrollTo({ top: Math.max(0, window.scrollY + top), behavior: 'smooth' })
+    }))
   }
+
+  function pick(quote: SignedOffer) {
+    // Another shop's offer of the same part only moves its price; anything else is a new part with its own specs.
+    const samePart = Boolean(selected?.partId) && quote.partId === selected!.partId
+    if (picker === 'price' || samePart) shopActions.onPick(slot, quote)
+    else ai.onFind(quote)
+    setPicker(undefined)
+    setCustomOpen(false)
+    showChosen()
+  }
+
+  function choose(part: Part) {
+    onChoose(part)
+    setCustomOpen(false)
+    showChosen()
+  }
+
+  const findButton = (primary: boolean) => <button type="button" className={'button ' + (primary ? 'primary' : 'secondary')} data-testid="find-on-digikala"
+    aria-haspopup="dialog" onClick={() => setPicker(selected ? 'change' : 'add')}>
+    <Icon name="search" size="sm" />{t('builder.ai.find')}
+  </button>
 
   return <section className="part-step" aria-labelledby="step-title">
     <header className="step-head">
@@ -381,81 +459,70 @@ export function PartStep({ category, slot = category, parts, selected, suggestio
     </header>
     {children}
 
-    <div className="step-toolbar">
-      {parts.length > 4 && <div className="field search-field">
+    {selected && <ChosenPart category={category} slot={slot} selected={selected} image={stored?.image} status={status} reading={ai.reading} shopActions={shopActions} panel={chosen}
+      onEdit={onCustom} onPrice={onPrice} onFindPrice={() => setPicker('price')} onChange={() => setPicker('change')} onRemove={onRemove} onQuantity={onQuantity} />}
+
+    <section className="options" aria-labelledby="options-title">
+      <header className="options-head">
+        <div>
+          <h3 id="options-title">{selected ? t('builder.otherOptions') : t('builder.options')}</h3>
+          {suggestions && matching.length > 0 && (conflictCount > 0 || fitCount === matching.length) && <p className="fit-summary" role="status">
+            <StatusIcon status={conflictCount ? 'warning' : 'match'} />
+            {conflictCount ? tp('builder.fitSummaryConflicts', conflictCount, { fit: fitCount }) : t('builder.fitSummaryAll')}
+          </p>}
+        </div>
+        {ai.enabled && others.length > 0 && findButton(!selected)}
+      </header>
+      {others.length > 4 && <div className="field search-field">
         <label htmlFor={searchId} className="visually-hidden">{t('builder.search')}</label>
         <Icon name="search" />
         <input id={searchId} type="search" value={query} placeholder={t('builder.search')} onChange={event => setQuery(event.target.value)} />
       </div>}
-      {suggestions && visible.length > 0 && <p className="fit-summary" role="status">
-        <StatusIcon status={conflictCount ? 'warning' : 'match'} />
-        {conflictCount ? tp('builder.fitSummaryConflicts', conflictCount, { fit: fitCount }) : t('builder.fitSummaryAll')}
-      </p>}
-    </div>
 
-    <ul className="part-list">
-      {visible.map(({ part, status }, index) => {
-        const isSelected = selected?.source === part.id || selected?.storedPartId === part.id || (Boolean(part.ref) && selected?.signed?.ref === part.ref)
-        return <li key={part.id} className={isSelected ? 'is-selected' : undefined}>
-          {index === firstConflict && <h3 className="part-divider">{t('builder.conflictGroup')}</h3>}
-          <div className="part-card">
-            <button type="button" className={'part-option' + (isSelected ? ' is-selected' : '') + (status ? ' fit-' + status : '')}
-              aria-pressed={isSelected} onClick={() => onChoose(part)}>
-              <span className="part-radio" aria-hidden="true">{isSelected && <Icon name="check" size="sm" />}</span>
-              <span className="part-main">
-                <span className="part-brand">{part.manufacturer}</span>
-                <span className="part-model"><bdi dir="auto">{locale === 'en' && part.modelEn ? part.modelEn : part.model}</bdi></span>
-                <SpecChips category={category} specs={part.specs} />
-                <PartShops part={part} />
-              </span>
-              <span className="part-fit">
-                {status && <><StatusIcon status={status} />{t(`builder.fit.${status}`)}</>}
-              </span>
-              <span className="visually-hidden">{isSelected ? t('builder.selected') : t('builder.choose')}</span>
-            </button>
-            {part.sourceUrl && <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
-              {t('common.manufacturerSpec')}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
-            </a>}
-          </div>
-        </li>
-      })}
-    </ul>
-    {/* No stored parts yet: point straight to the shop search, without
-        opening the modal on its own (that would block the whole page). */}
-    {parts.length === 0
-      ? <div className="empty-note empty-store" data-testid="empty-store">
-        <p>{t('builder.emptyStore')}</p>
-        {shopActions.enabled && <button type="button" className="button primary" aria-haspopup="dialog" onClick={() => setFindOpen(true)}>
-          <Icon name="search" size="sm" />{t('builder.ai.find')}
-        </button>}
-      </div>
-      : visible.length === 0 && <p className="empty-note">{t('builder.noResults', { query })}</p>}
+      <ul className="part-list">
+        {visible.map(({ part, status: partStatus }, index) => {
+          const name = locale === 'en' && part.modelEn ? part.modelEn : part.model
+          return <li key={part.id}>
+            {index === firstConflict && <h4 className="part-divider">{t('builder.conflictGroup')}</h4>}
+            <article className={'part-card' + (partStatus ? ' fit-' + partStatus : '')}>
+              <button type="button" className="part-option" onClick={() => choose(part)}>
+                <ProductImage src={part.image} size={72} />
+                <span className="part-main">
+                  <span className="part-brand">{part.manufacturer}</span>
+                  <span className="part-model"><bdi dir="auto">{name}</bdi></span>
+                  <SpecChips category={category} specs={part.specs} />
+                  {partStatus && <span className="part-fit"><StatusIcon status={partStatus} />{t(`builder.fit.${partStatus}`)}</span>}
+                </span>
+                <span className="part-choose">{t('builder.choose')}</span>
+              </button>
+              <PartShops part={part} name={name} />
+              {part.sourceUrl && <a className="spec-link" href={part.sourceUrl} target="_blank" rel="noreferrer">
+                {t('common.manufacturerSpec')}<Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
+              </a>}
+            </article>
+          </li>
+        })}
+      </ul>
+      {hasMore && <LoadMore shown={visible.length} total={matching.length} onMore={showMore} />}
+      {/* No stored parts yet: point straight to the shop search, without
+          opening the modal on its own (that would block the whole page). */}
+      {others.length === 0
+        ? <div className="empty-note empty-store" data-testid="empty-store">
+          <p>{selected ? t('builder.noOthers') : t('builder.emptyStore')}</p>
+          {ai.enabled && findButton(!selected)}
+        </div>
+        : matching.length === 0 && <p className="empty-note">{t('builder.noResults', { query })}</p>}
 
-    <div className={'custom-box' + (customOpen ? ' is-open' : '')}>
-      <div className="custom-actions">
+      <div className={'custom-box' + (customOpen ? ' is-open' : '')} data-testid="custom-box">
         <button type="button" className="custom-toggle" aria-expanded={customOpen} onClick={() => setCustomOpen(open => !open)}>
-          <Icon name="plus" size="sm" />{t('builder.custom.toggle')}
+          <Icon name={customOpen ? 'chevronUp' : 'plus'} size="sm" />{t('builder.custom.toggle')}
         </button>
-        {ai.enabled && <button type="button" className="custom-toggle" data-testid="find-on-digikala" aria-haspopup="dialog" onClick={() => setFindOpen(true)}>
-          <Icon name="search" size="sm" />{t('builder.ai.find')}
-        </button>}
+        {customOpen && <CustomPartForm category={category} reading={false}
+          onSave={(name, specs) => { onCustom(name, specs); setCustomOpen(false); showChosen() }} />}
       </div>
-      {findOpen && <ShopPicker open initialQuery={t(`categories.${category}.name`)} category={category} onPick={find} onClose={() => setFindOpen(false)} />}
-      {/* Remount when the part changes from outside (a picked product or a finished read) so the form shows it. */}
-      {customOpen && <CustomPartForm key={category + (selected?.source ?? '') + (selected?.name ?? '') + JSON.stringify(selected?.specs ?? {})}
-        category={category} current={selected} reading={ai.reading} onSave={onCustom} />}
-      {selected?.source === 'custom' && <div className="part-card is-selected">
-        <PartSpecs category={category} selected={selected} reading={ai.reading} />
-        <PricePanel slot={slot} label={selected.name} selected={selected} shopActions={shopActions} onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
-      </div>}
-    </div>
+    </section>
 
-    {selected && selected.source !== 'custom' && <div className="part-card is-selected">
-      <bdi>{selected.name}</bdi>
-      <SpecChips category={category} specs={selected.specs} />
-      <PricePanel slot={slot} label={selected.name} selected={selected} shopActions={shopActions}
-        onPrice={onPrice} onRemove={onRemove} onQuantity={onQuantity} />
-    </div>}
+    {picker && <ShopPicker purpose={picker} category={category} partName={selected?.name} onPick={pick} onClose={() => setPicker(undefined)} />}
 
     <div className="step-nav">
       <button type="button" className="button ghost" onClick={onBack} disabled={isFirst}><Icon name="back" />{t('common.back')}</button>

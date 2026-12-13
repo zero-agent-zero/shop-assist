@@ -46,6 +46,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <BrandMark />
           <span className="brand-name">{t('brand.name')}</span>
         </Link>
+        <Link className="header-link" href="/profile"><Icon name="folder" size="sm" /><span>{t('nav.builds')}</span></Link>
         <ThemeSwitch />
         <LanguageSwitch />
       </div>
@@ -63,7 +64,6 @@ export function Layout({ children }: { children: ReactNode }) {
         <nav className="footer-links" aria-label={t('nav.footer')}>
           <Link href="/pc">{t('footer.pc')}</Link>
           <Link href="/builder">{t('footer.builder')}</Link>
-          <Link href="/profile">{t('nav.builds')}</Link>
           <Link href="/pc#checks">{t('footer.checks')}</Link>
           <Link href="/#mcp">{t('footer.mcp')}</Link>
         </nav>

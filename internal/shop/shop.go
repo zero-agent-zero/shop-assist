@@ -91,6 +91,35 @@ type Client interface {
 	Specs(ctx context.Context, id string) (ProductSpecs, error)
 }
 
+// PageSize is how many listings of one shop the first page of a search holds.
+const PageSize = 12
+
+// Pager is a Client whose search goes on past its first page.
+type Pager interface {
+	// SearchPage returns a page of results, counted from 1, and whether more
+	// may follow. Page 1 is what Search returns.
+	SearchPage(ctx context.Context, query string, page int) ([]Listing, bool, error)
+}
+
+// SitePage is the shop's own result page that holds our page. A shop lists
+// more than PageSize results at once, so each of its pages makes two of ours.
+func SitePage(page int) int { return (page + 1) / 2 }
+
+// PageOf cuts our page out of the results of its SitePage: the first PageSize
+// of them, or the rest. A site page that fills only one of ours is the last.
+func PageOf(listings []Listing, page int) ([]Listing, bool) {
+	if len(listings) <= PageSize {
+		if page%2 == 0 {
+			return nil, false
+		}
+		return listings, false
+	}
+	if page%2 == 0 {
+		return listings[PageSize:], true
+	}
+	return listings[:PageSize], true
+}
+
 // Options is what a shop's client factory gets from the configuration. An
 // empty BaseURL means the client's own default.
 type Options struct {

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { LoadMore, useLazyList } from '../components/LoadMore'
 import { ShopMark } from '../components/Shop'
 import { useI18n } from '../i18n'
 import { api, categories, errorCode, isUnauthenticated, shopSubtotal, type Account, type BuildSummary } from '../lib/api'
 import { Link, navigate } from '../lib/router'
+
+const buildsPerPage = 12
 
 export function Profile() {
   const { t, tp, formatToman, formatDate } = useI18n()
@@ -13,6 +16,8 @@ export function Profile() {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState('')
   const [pendingDelete, setPendingDelete] = useState('')
+
+  const { visible, hasMore, showMore } = useLazyList(builds, buildsPerPage)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -100,7 +105,7 @@ export function Profile() {
     </div>}
 
     {account && builds.length > 0 && <ul className="build-grid">
-      {builds.map(build => {
+      {visible.map(build => {
         const over = build.budgetTomans !== null && build.budgetTomans > 0 && build.totalTomans > build.budgetTomans
         const href = '/builder?id=' + encodeURIComponent(build.id)
         const confirming = pendingDelete === build.id
@@ -141,5 +146,6 @@ export function Profile() {
         </li>
       })}
     </ul>}
+    {account && hasMore && <LoadMore shown={visible.length} total={builds.length} onMore={showMore} />}
   </section>
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CaseVisual } from '../components/CaseVisual'
 import { CheckList, SpecChips, SpecSourceLink } from '../components/Checks'
 import { Icon } from '../components/Icon'
+import { BuyLink } from '../components/Offers'
 import { ShopBadge } from '../components/Shop'
 import { useI18n } from '../i18n'
 import { api, categories, type Category, type SharedBuild } from '../lib/api'
@@ -70,7 +71,7 @@ export function Shared({ token }: { token: string }) {
           <div className="summary-block"><CheckList checks={build.checks} /></div>
         </div>
       </div>
-      <ul className="review-list card compact">
+      <ul className="review-list compact">
         {categories.flatMap(category => {
           const rows = build.selections.filter(selection => selection.category === category)
           return (rows.length ? rows : [undefined]).map((selection, index) => {
@@ -87,9 +88,6 @@ export function Shared({ token }: { token: string }) {
                   {quantity > 1 && <> <span className="times">{t('summary.times', { n: quantity })}</span></>}</span>
                 {selection && <SpecChips category={category} specs={selection.specs} aiFields={selection.catalogId ? undefined : selection.aiFields} />}
                 {selection && <SpecSourceLink sourceUrl={selection.sourceUrl} fieldSources={selection.fieldSources} />}
-                {quote && <a className="dk-link" href={quote.url} target="_blank" rel="noopener noreferrer">
-                  <bdi>{quote.title}</bdi><Icon name="external" size="sm" /><span className="visually-hidden"> {t('common.opensNewTab')}</span>
-                </a>}
               </div>
               {selection && <div className="line-price">
                 <span className="money small">{price != null ? formatToman(price) : '—'}</span>
@@ -103,6 +101,7 @@ export function Shared({ token }: { token: string }) {
                     ? t('builder.price.fetchedAt', { date: formatDate(quote.fetchedAt) })
                     : t('builder.price.checkedAt', { date: formatDate(quote.checkedAt) })}</span>
                   : selection.priceUpdatedAt && <span className="field-hint">{t('builder.price.updated', { date: formatDate(selection.priceUpdatedAt) })}</span>}
+                {quote && <BuyLink shop={quote.shop} url={quote.url} available={quote.inStock && quote.priceTomans !== null} strong productName={quote.title} />}
               </div>}
             </li>
           })

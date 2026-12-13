@@ -126,17 +126,7 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 		log.Print("partmatch: could not load verdicts")
 		return false
 	}
-	// Two colours are two products, whatever the titles or the model say.
-	colours := make(map[shop.Ref][]string, len(stored))
-	for _, l := range stored {
-		colours[l.Ref] = partkey.Colours(l.Title, l.TitleEn)
-	}
-	for _, p := range pairs {
-		if partkey.ColoursDiffer(colours[p.A], colours[p.B]) {
-			known[p] = false
-		}
-	}
-	// The same title is the same product: joined at once, whatever the model
+	// The same title, colour aside, is the same product: joined at once, whatever the model
 	// said or whether it can be asked.
 	titles := make(map[shop.Ref]string, len(stored))
 	for _, l := range stored {
@@ -144,7 +134,7 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 	}
 	same := map[postgres.MatchPair]bool{}
 	for _, p := range pairs {
-		if partkey.SameTitle(titles[p.A], titles[p.B]) && !partkey.ColoursDiffer(colours[p.A], colours[p.B]) {
+		if partkey.SameTitle(titles[p.A], titles[p.B]) {
 			known[p], same[p] = true, true
 			if _, err := m.o.Store.MergeListingParts(ctx, p.A, p.B); err != nil {
 				log.Print("partmatch: could not join parts")
@@ -241,11 +231,6 @@ func (m *Matcher) ask(ctx context.Context, category builder.Category, listings [
 	}
 	group := make([]int, len(listings)) // 0: no twin
 	for g, members := range groups {
-		if mixesColours(listings, members) {
-			// The model cannot have read these well; a title without a colour
-			// would otherwise join the black one to the white one.
-			continue
-		}
 		for _, i := range members {
 			group[i] = g + 1
 		}
@@ -268,17 +253,6 @@ func (m *Matcher) ask(ctx context.Context, category builder.Category, listings [
 		log.Print("partmatch: could not save verdicts")
 	}
 	return out
-}
-
-func mixesColours(listings []shop.Listing, members []int) bool {
-	for i, a := range members {
-		for _, b := range members[i+1:] {
-			if partkey.ColoursDiffer(partkey.Colours(listings[a].Title, listings[a].TitleEn), partkey.Colours(listings[b].Title, listings[b].TitleEn)) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func (m *Matcher) backedOff() bool {
@@ -329,7 +303,8 @@ func Prompt(category builder.Category, listings []shop.Listing) []llm.Message {
 	sys.WriteString(Step + "\n")
 	sys.WriteString("You compare products from several online shops for a desktop PC builder. Titles are often Persian, with the maker's model name in Latin letters.\n")
 	fmt.Fprintf(&sys, "All of them are in the category %q. Group the titles that name exactly the same product: the same maker, the same model and the same variant.\n", category)
-	sys.WriteString("A different capacity or size, memory type, generation, tier suffix (Ti, XT, Super, X, F, KF, OC, EVO, Pro, Plus), colour of a model that is sold as a separate product, or pack count is a different product. ")
+	sys.WriteString("A different capacity or size, memory type, generation, tier suffix (Ti, XT, Super, X, F, KF, OC, EVO, Pro, Plus) or pack count is a different product. ")
+	sys.WriteString("Ignore colour: the same model in black and in white, or with a colour named in one title only, is the same product. WD Blue, Green, Red and Black are drive lines, not colours, and are different products. ")
 	sys.WriteString("Shops word titles differently and drop words like card, GDDR6 or Edition; that is the same product. A box (BOX) and a tray (TRAY) CPU are different products.\n")
 	sys.WriteString("Only group titles from different shops. When you are not sure, leave the title out; a missed match is better than a wrong one.\n")
 	sys.WriteString(`Reply with JSON only: {"groups":[[1,5],[2,7]]}, each inner list the numbers of titles that are one product. Use [] when none match.`)

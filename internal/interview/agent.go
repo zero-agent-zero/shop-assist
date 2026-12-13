@@ -37,6 +37,21 @@ type agentBudget struct {
 	searches int
 }
 
+// take counts one tool call, or says why it may not run.
+func (b *agentBudget) take(name string) (refusal string) {
+	if b.tools >= agentToolLimit {
+		return "tool limit reached"
+	}
+	b.tools++
+	if name == "search_parts" {
+		if b.searches >= agentSearchLimit {
+			return "search limit reached"
+		}
+		b.searches++
+	}
+	return ""
+}
+
 var agentTools = []llm.Tool{
 	{
 		Name:        "search_parts",
@@ -68,7 +83,6 @@ const agentFinal = "Return the final build JSON using known candidate IDs now. N
 func (r *run) agent(ctx context.Context, chat agentConverse) (*attempt, error) {
 	messages := r.pickMessages()
 	messages[0].Content = strings.Replace(messages[0].Content, "Step: pick", "Step: build", 1) + agentRules
-	initial := r.agentInitial()
 	var best *attempt
 	var lastErr error
 	budget := agentBudget{}
@@ -96,14 +110,29 @@ func (r *run) agent(ctx context.Context, chat agentConverse) (*attempt, error) {
 			}
 			toolCtx, cancel := agentToolContext(ctx)
 			messages = append(messages, llm.Message{Role: "assistant", Content: reply.Content, ToolCalls: reply.ToolCalls})
-			for _, call := range reply.ToolCalls {
-				output := agentError("tool deadline reached")
-				if toolCtx.Err() == nil {
-					var checked *attempt
-					output, checked = r.agentTool(toolCtx, &budget, call)
-					best = betterAgentAttempt(best, checked)
+			// The calls of one turn cannot build on each other, so they run at
+			// once: six searches in turn took half a minute of the request.
+			type answer struct {
+				output  string
+				checked *attempt
+			}
+			answers := make([]answer, len(reply.ToolCalls))
+			var wg sync.WaitGroup
+			for i, call := range reply.ToolCalls {
+				if refusal := budget.take(call.Name); refusal != "" {
+					answers[i].output = agentError(refusal)
+					continue
 				}
-				messages = append(messages, llm.Message{Role: "tool", Content: output, ToolCallID: call.ID})
+				if toolCtx.Err() != nil {
+					answers[i].output = agentError("tool deadline reached")
+					continue
+				}
+				wg.Go(func() { answers[i].output, answers[i].checked = r.agentTool(toolCtx, call) })
+			}
+			wg.Wait()
+			for i, call := range reply.ToolCalls {
+				best = betterAgentAttempt(best, answers[i].checked)
+				messages = append(messages, llm.Message{Role: "tool", Content: answers[i].output, ToolCallID: call.ID})
 			}
 			cancel()
 			continue
@@ -134,18 +163,16 @@ func (r *run) agent(ctx context.Context, chat agentConverse) (*attempt, error) {
 			llm.Message{Role: "user", Content: "Go checked the proposed build. Fix these failures and return a final build: " + r.agentCheckReply(a)},
 		)
 	}
-	for _, fallback := range []*attempt{best, initial} {
-		if fallback != nil && r.agentCategoriesMatch(fallback) {
-			r.agentReadFinal(ctx, fallback)
-			if r.agentCategoriesMatch(fallback) {
-				fallback = r.check(fallback)
-				if ctx.Err() == nil && len(fallback.failures) > 0 {
-					if repaired, err := r.repair(ctx, fallback); err == nil {
-						return repaired, nil
-					}
+	if best != nil && r.agentCategoriesMatch(best) {
+		r.agentReadFinal(ctx, best)
+		if r.agentCategoriesMatch(best) {
+			best = r.check(best)
+			if ctx.Err() == nil && len(best.failures) > 0 {
+				if repaired, err := r.repair(ctx, best); err == nil {
+					return repaired, nil
 				}
-				return fallback, nil
 			}
+			return best, nil
 		}
 	}
 	if lastErr == nil || errors.Is(lastErr, errCapped) {
@@ -187,24 +214,6 @@ func (r *run) agentTurn(ctx context.Context, chat agentConverse, messages []llm.
 
 func newAgentAttempt() *attempt {
 	return &attempt{picks: make(map[builder.Category]candidate), why: make(map[builder.Category]string), alts: make(map[builder.Category][]string)}
-}
-
-func (r *run) agentInitial() *attempt {
-	a := newAgentAttempt()
-	for _, slot := range neededCategories(r.needs) {
-		list := r.cands[slot]
-		best := -1
-		for i, candidate := range list {
-			if r.usable(candidate) && (best < 0 || candidate.line() < list[best].line()) {
-				best = i
-			}
-		}
-		if best < 0 {
-			return nil
-		}
-		a.picks[slot] = list[best]
-	}
-	return r.check(a)
 }
 
 // betterAgentAttempt prefers parts that fit together over a build within
@@ -280,7 +289,7 @@ func (r *run) agentPicks(picks map[builder.Category]string) (*attempt, error) {
 		return nil, errors.New("pick one known candidate for every required slot")
 	}
 	for _, slot := range slots {
-		c, ok := findCandidate(r.cands[slot], picks[slot])
+		c, ok := r.shortlisted(slot, picks[slot])
 		if !ok {
 			return nil, fmt.Errorf("unknown candidate for slot %s", slot)
 		}
@@ -337,17 +346,9 @@ func agentError(message string) string {
 	return string(body)
 }
 
-func (r *run) agentTool(ctx context.Context, b *agentBudget, call llm.ToolCall) (string, *attempt) {
-	if b.tools >= agentToolLimit {
-		return agentError("tool limit reached"), nil
-	}
-	b.tools++
+func (r *run) agentTool(ctx context.Context, call llm.ToolCall) (string, *attempt) {
 	switch call.Name {
 	case "search_parts":
-		if b.searches >= agentSearchLimit {
-			return agentError("search limit reached"), nil
-		}
-		b.searches++
 		return r.agentSearch(ctx, call.Arguments), nil
 	case "get_specs":
 		return r.agentGetSpecs(ctx, call.Arguments), nil
@@ -418,11 +419,11 @@ func (r *run) agentSearch(ctx context.Context, raw string) string {
 		room -= 1 + utf8.RuneCountInString(searchWord(m))
 	}
 	query = slotQuery(r.needs, args.Slot, truncateRunes(query, room))
-	found, failedShops, err := r.s.searchShops(ctx, query)
+	found, failedShops, err := r.s.searchDeep(ctx, query, 1)
 	if err != nil {
 		return agentError("shop search unavailable")
 	}
-	matching := make([]shop.Listing, 0, agentSearchSize)
+	matching := make([]shop.Listing, 0, len(found))
 	for _, product := range found {
 		text := titleText(product)
 		if sellable(product) && matchesSlot(r.needs, args.Slot, product.Title+" "+product.TitleEn) && fitsSlot(args.Slot, text) {
@@ -433,7 +434,7 @@ func (r *run) agentSearch(ctx context.Context, raw string) string {
 	r.observe(ctx, args.Slot, matching)
 	list := make([]candidate, 0, agentSearchSize)
 	for _, group := range r.s.groupParts(ctx, args.Slot, matching) {
-		if _, exists := findCandidate(r.cands[args.Slot], group.id); exists {
+		if _, exists := r.shortlisted(args.Slot, group.id); exists {
 			continue
 		}
 		c, ok := fitNeed(r.needs, group.candidate(args.Slot), titleText(group.offers[0]))
@@ -478,10 +479,10 @@ func (r *run) agentSearch(ctx context.Context, raw string) string {
 				r.remember(c, specRead{result: result, known: complete, provisional: !complete})
 			}
 		}
-		items = append(items, item)
-		r.cands[args.Slot] = append(r.cands[args.Slot], c)
+		if r.shortlist(args.Slot, c) {
+			items = append(items, item)
+		}
 	}
-	slices.SortStableFunc(r.cands[args.Slot], func(a, b candidate) int { return int(sign(a.line() - b.line())) })
 	if len(failedShops) > 0 {
 		// A shop that failed is unavailable, which is not the same as having no results.
 		return agentJSON(struct {
@@ -492,9 +493,30 @@ func (r *run) agentSearch(ctx context.Context, raw string) string {
 	return agentJSON(items)
 }
 
+// shortlisted finds a candidate the AI may pick. The tools of one turn run at
+// once, so they read and grow the shortlists through these two.
+func (r *run) shortlisted(slot builder.Category, id string) (candidate, bool) {
+	r.candMu.Lock()
+	defer r.candMu.Unlock()
+	return findCandidate(r.cands[slot], id)
+}
+
+// shortlist adds a candidate, cheapest first; false when it is there already.
+func (r *run) shortlist(slot builder.Category, c candidate) bool {
+	r.candMu.Lock()
+	defer r.candMu.Unlock()
+	if _, exists := findCandidate(r.cands[slot], c.id); exists {
+		return false
+	}
+	list := append(slices.Clone(r.cands[slot]), c)
+	slices.SortStableFunc(list, func(a, b candidate) int { return int(sign(a.line() - b.line())) })
+	r.cands[slot] = list
+	return true
+}
+
 func (r *run) agentCandidateForID(id string) (candidate, bool) {
 	for _, slot := range neededCategories(r.needs) {
-		if c, ok := findCandidate(r.cands[slot], id); ok {
+		if c, ok := r.shortlisted(slot, id); ok {
 			return c, true
 		}
 	}

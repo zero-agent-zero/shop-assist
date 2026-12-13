@@ -150,27 +150,56 @@ func TestAgentWithholdsToolsNearDeadline(t *testing.T) {
 }
 
 func TestAgentToolLimits(t *testing.T) {
-	r, _ := setupAgent(t, baseParts(), nil)
 	b := agentBudget{}
-	batch := make([]llm.ToolCall, 13)
-	for i := range batch {
-		batch[i] = llm.ToolCall{Name: "search_parts", Arguments: `{"slot":"cpu","query":"more"}`}
-	}
-	for i, call := range batch {
-		output, _ := r.agentTool(context.Background(), &b, call)
+	for i := range 13 {
+		refusal := b.take("search_parts")
 		switch {
-		case i == 6 && !strings.Contains(output, "search limit"):
-			t.Fatalf("seventh search: %s", output)
-		case i == 12 && !strings.Contains(output, "tool limit"):
-			t.Fatalf("thirteenth tool call: %s", output)
+		case i < 6 && refusal != "":
+			t.Fatalf("call %d refused: %s", i+1, refusal)
+		case i == 6 && !strings.Contains(refusal, "search limit"):
+			t.Fatalf("seventh search: %s", refusal)
+		case i == 12 && !strings.Contains(refusal, "tool limit"):
+			t.Fatalf("thirteenth tool call: %s", refusal)
 		}
+	}
+}
+
+// The calls of one turn run at once and each keeps its own answer.
+func TestAgentRunsOneTurnsToolsTogether(t *testing.T) {
+	r, _ := setupAgent(t, baseParts(), nil)
+	turns := 0
+	chat := agentChatFunc(func(_ context.Context, messages []llm.Message, _ []llm.Tool) (llm.Reply, error) {
+		turns++
+		if turns == 1 {
+			return llm.Reply{ToolCalls: []llm.ToolCall{
+				{ID: "a", Name: "search_parts", Arguments: `{"slot":"cpu","query":"more"}`},
+				{ID: "b", Name: "search_parts", Arguments: `{"slot":"cpu","query":"more"}`},
+				{ID: "c", Name: "search_parts", Arguments: `{"slot":"memory","query":"more"}`},
+				{ID: "d", Name: "get_specs", Arguments: `{"ids":["p:1234567890"]}`},
+			}}, nil
+		}
+		var ids []string
+		for _, m := range messages {
+			if m.Role == "tool" {
+				ids = append(ids, m.ToolCallID)
+				if m.ToolCallID == "d" && !strings.Contains(m.Content, "unknown candidate") {
+					t.Errorf("answer d = %s", m.Content)
+				}
+			}
+		}
+		if strings.Join(ids, "") != "abcd" {
+			t.Errorf("tool answers in order %q", ids)
+		}
+		return llm.Reply{Content: pickReply(goodPicks, nil)}, nil
+	})
+	if _, err := r.agent(context.Background(), chat); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestAgentGetSpecsRejectsUnknownIDs(t *testing.T) {
 	r, _ := setupAgent(t, baseParts(), nil)
-	b := agentBudget{}
-	reply, _ := r.agentTool(context.Background(), &b, llm.ToolCall{Name: "get_specs", Arguments: `{"ids":["p:1234567890"]}`})
+	reply, _ := r.agentTool(context.Background(), llm.ToolCall{Name: "get_specs", Arguments: `{"ids":["p:1234567890"]}`})
 	if !strings.Contains(reply, "unknown candidate") {
 		t.Fatal(reply)
 	}
@@ -184,8 +213,7 @@ func TestAgentGetSpecsReturnsFieldSources(t *testing.T) {
 		Specs:        builder.Specs{Socket: "AM5", PowerWatts: 85, IntegratedGraphics: yes()},
 		FieldSources: map[string]string{"socket": "web"}, SourceURL: "https://amd.com/example", MatchesCategory: true,
 	}})
-	b := agentBudget{}
-	reply, _ := r.agentTool(context.Background(), &b, llm.ToolCall{Name: "get_specs", Arguments: `{"ids":["` + goodPicks[builder.CPU] + `"]}`})
+	reply, _ := r.agentTool(context.Background(), llm.ToolCall{Name: "get_specs", Arguments: `{"ids":["` + goodPicks[builder.CPU] + `"]}`})
 	if !strings.Contains(reply, `"socket":"AM5"`) || !strings.Contains(reply, `"socket":"web"`) || !strings.Contains(reply, "https://amd.com/example") {
 		t.Fatal(reply)
 	}
@@ -217,18 +245,12 @@ func TestAgentGivesOneRoundOfFinalCheckFeedback(t *testing.T) {
 }
 
 func TestAgentNeverUsesInventedProductID(t *testing.T) {
-	r, f := setupAgent(t, baseParts(), nil)
+	r, _ := setupAgent(t, baseParts(), nil)
 	chat := agentChatFunc(func(_ context.Context, _ []llm.Message, _ []llm.Tool) (llm.Reply, error) {
 		return llm.Reply{Content: pickReply(with(goodPicks, "cpu", "p:1234567890"), nil)}, nil
 	})
-	a, err := r.agent(context.Background(), chat)
-	if err != nil || a == nil {
+	if a, err := r.agent(context.Background(), chat); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("attempt=%+v err=%v", a, err)
-	}
-	for _, c := range a.picks {
-		if _, ok := f.prices.products[refID(c.product.Ref)]; !ok {
-			t.Fatalf("invented product became a pick: %+v", c)
-		}
 	}
 }
 
@@ -260,14 +282,13 @@ func TestAgentChecksPartialSpecsFromSearch(t *testing.T) {
 	f.prices.searches[defaultQueries[builder.CPU]+" older"] = []shop.Listing{f.prices.products[dkID(cpu.part.ID)]}
 	r.s.o.Reader = agentPreviewReader{f.reader, specread.Result{Specs: cpu.part.Specs, MatchesCategory: true}}
 
-	b := agentBudget{}
-	output, _ := r.agentTool(context.Background(), &b, llm.ToolCall{Name: "search_parts", Arguments: `{"slot":"cpu","query":"older"}`})
+	output, _ := r.agentTool(context.Background(), llm.ToolCall{Name: "search_parts", Arguments: `{"slot":"cpu","query":"older"}`})
 	if !strings.Contains(output, `"socket":"AM4"`) {
 		t.Fatal(output)
 	}
 	picks := with(goodPicks, "cpu", dk(cpu.part.ID))
 	raw, _ := json.Marshal(map[string]any{"picks": picks})
-	output, _ = r.agentTool(context.Background(), &b, llm.ToolCall{Name: "check_build", Arguments: string(raw)})
+	output, _ = r.agentTool(context.Background(), llm.ToolCall{Name: "check_build", Arguments: string(raw)})
 	if !strings.Contains(output, "CPU socket AM4, motherboard socket AM5") || !strings.Contains(output, "powerWatts") || f.reader.count() != 0 {
 		t.Fatalf("check response: %s, AI spec reads %d", output, f.reader.count())
 	}
@@ -293,7 +314,19 @@ func TestSuggestFallsBackToPickWhenAgentGivesNoBuild(t *testing.T) {
 	}
 }
 
-func TestSuggestReturnsAgentErrorWithoutTimeForPick(t *testing.T) {
+// With no time left for another AI call, Go's own build answers the visitor,
+// within the budget and better than the cheapest parts.
+func TestBuildsWithoutTheAIWhenItIsLate(t *testing.T) {
+	r, _ := setupAgent(t, baseParts(), func(n *Needs) { n.BudgetTomans = 60_000_000 })
+	least, _ := r.cheapestFitting()
+	res, err := r.withoutAI(context.Background(), ErrAISlow)
+	if err != nil || !res.Passing || res.TotalTomans > 60_000_000 || res.TotalTomans <= least {
+		t.Fatalf("total %d (least %d) %v, %v", res.TotalTomans, least, res.Failures, err)
+	}
+}
+
+// Parts whose sockets were never read are not offered as a build.
+func TestSuggestReturnsTheErrorWhenNothingIsKnownToFit(t *testing.T) {
 	r := newRig(baseParts())
 	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
 	s := r.suggester()
@@ -303,7 +336,7 @@ func TestSuggestReturnsAgentErrorWithoutTimeForPick(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), pickFallbackTime/2)
 	defer cancel()
 	if _, err := s.Suggest(ctx, needsFor(t, 60_000_000, true), "en", r.allow); err == nil {
-		t.Fatal("built without time for a pick")
+		t.Fatal("built from parts not known to fit")
 	}
 	if n := len(r.chat.calls["Step: pick"]); n != 0 {
 		t.Fatalf("pick ran %d times", n)

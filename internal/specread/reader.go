@@ -380,6 +380,7 @@ func (r *Reader) read(ctx, request context.Context, f *flight, ref shop.Ref, cat
 	res.FieldSources = maps.Clone(res.FieldSources)
 	res.setSources(intersection(have, Missing(category, res.Specs)), "parsed")
 	res.Specs = fillGaps(res.Specs, parsed)
+	res = fromTitle(category, table.Title, res)
 	res = r.fromChip(ctx, category, table.Title, res)
 	// Missing fields go to the maker's site first: inline when the caller
 	// can wait for it, else queued so a later read finds them stored.

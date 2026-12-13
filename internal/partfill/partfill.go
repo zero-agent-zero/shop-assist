@@ -144,9 +144,9 @@ func (f *Filler) Fill(ctx context.Context, category builder.Category, shown []sh
 	return out
 }
 
-// compareWorkers bounds the comparisons Compare has in flight: the relay
-// stalls when it gets more than a few calls at a time.
-const compareWorkers = 2
+// compareWorkers bounds the shop searches and the comparisons Compare has in
+// flight.
+const compareWorkers = 4
 
 // Compare searches the shops missing from the parts and has the matcher join
 // what is the same product, all now: for a build about to be shown. What ctx
@@ -159,7 +159,7 @@ func (f *Filler) Compare(ctx context.Context, parts map[builder.Category][]shop.
 	var wg sync.WaitGroup
 	for category, listings := range parts {
 		wg.Go(func() {
-			for _, t := range f.lookup(ctx, category, listings, len(listings), 2) {
+			for _, t := range f.lookup(ctx, category, listings, len(listings), compareWorkers) {
 				if len(t.found) == 0 || f.o.Match == nil {
 					continue
 				}
@@ -322,10 +322,12 @@ func (f *Filler) compare(ctx context.Context, category builder.Category, targets
 }
 
 type target struct {
-	words []string
-	from  shop.Listing
-	have  map[string]bool
-	found []shop.Listing
+	words    []string
+	model    []string // the words another shop's title must hold (partkey.IdentityWords)
+	category builder.Category
+	from     shop.Listing
+	have     map[string]bool
+	found    []shop.Listing
 }
 
 // huntAll lets the model search, for each pick, the shops that still do not
@@ -515,7 +517,7 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 		key := strings.Join(words, " ")
 		t := byWords[key]
 		if t == nil {
-			t = &target{words: words, from: l, have: map[string]bool{}}
+			t = &target{words: words, model: partkey.IdentityWords(category, l.TitleEn, l.Title), category: category, from: l, have: map[string]bool{}}
 			byWords[key] = t
 			targets = append(targets, t)
 		}
@@ -569,6 +571,18 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 			if err != nil {
 				return
 			}
+			if !slices.ContainsFunc(found, func(l shop.Listing) bool { return l.Ref.Shop == j.code && mayBe(l, j.t) }) {
+				// A shop's search often finds nothing for another shop's long
+				// title and the part for its maker and model alone.
+				short := partkey.ShortQuery(category, j.t.from.TitleEn, j.t.from.Title)
+				if short != "" && short != title {
+					more, err := f.o.Shops.SearchShop(ctx, j.code, short)
+					if err != nil {
+						return
+					}
+					found = append(slices.Clone(found), more...)
+				}
+			}
 			f.done(j.code, j.t.words)
 			kept := false
 			defer func() { f.miss(j.code, j.t.words, !kept) }()
@@ -603,10 +617,10 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 // Persian one that names the model alone, so the Persian titles are compared
 // by themselves too.
 func mayBe(l shop.Listing, t *target) bool {
-	if partkey.SameTitle(t.from.Title, l.Title) || partkey.Holds(l.TitleEn, l.Title, t.words) {
+	if partkey.SameTitle(t.from.Title, l.Title) || partkey.Holds(l.TitleEn, l.Title, t.model) {
 		return true
 	}
-	want := partkey.ModelWords("", t.from.Title)
+	want := partkey.IdentityWords(t.category, "", t.from.Title)
 	return (len(want) > 1 || len(want) == 1 && len(want[0]) >= 3) && partkey.Holds("", l.Title, want)
 }
 

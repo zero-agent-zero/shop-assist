@@ -7,7 +7,9 @@ import { driveSlots, resolvedParts, slotId, type Draft, type Slot } from '../../
 import { SignInForm } from '../SignIn'
 import { AmountField } from './fields'
 import { CheaperHint, type ShopActions } from './PartStep'
+import { BuyLink } from '../../components/Offers'
 import { OtherOffers } from '../../components/OtherOffers'
+import { ProductImage } from './ShopPicker'
 import { PriceBreakdown } from './PriceBreakdown'
 
 export type ShareState = { token?: string; busy: boolean }
@@ -60,6 +62,12 @@ export function ReviewStep({ draft, catalog, review, shopActions, stepLabel, nam
     return part?.signed
   }
 
+  /** The price of every unit together, for a part the build holds more than one of. */
+  function lineTotal(part: (typeof resolvedList)[number]) {
+    if (part.quantity <= 1 || typeof part.lineTotal !== 'number' || Number.isNaN(part.lineTotal)) return null
+    return <span className="line-total">{t('builder.lineTotal', { amount: formatToman(part.lineTotal) })}</span>
+  }
+
   async function updatePrices(targets: Slot[], key: Slot | 'all') {
     setUpdating(key)
     setPriceMessage('')
@@ -92,6 +100,7 @@ export function ReviewStep({ draft, catalog, review, shopActions, stepLabel, nam
     <header className="step-head">
       <p className="step-count">{stepLabel}</p>
       <h2 id="step-title">{t('builder.reviewStep')}</h2>
+      <p className="step-hint">{t('builder.reviewHint')}</p>
     </header>
 
     {/* What still needs attention, with a direct way to fix each item. */}
@@ -127,7 +136,8 @@ export function ReviewStep({ draft, catalog, review, shopActions, stepLabel, nam
       <p className={priceMessage ? 'field-error' : 'visually-hidden'} role="status">{priceMessage}</p>
     </div>}
 
-    <ul className="review-list card">
+    <h3 className="block-title">{t('builder.partsTitle')}</h3>
+    <ul className="review-list">
       {categories.flatMap(category => {
         const rows = resolvedList.filter(part => part.category === category)
         if (rows.length === 0) return [<li key={category} className="is-missing">
@@ -135,7 +145,7 @@ export function ReviewStep({ draft, catalog, review, shopActions, stepLabel, nam
             <span className="review-category">{t(`categories.${category}.name`)}</span>
             <span className="review-name muted">{t('builder.notChosen')}</span>
           </div>
-          <button type="button" className="text-button" onClick={() => onEdit(category)}
+          <button type="button" className="button secondary small" onClick={() => onEdit(category)}
             aria-label={t('builder.choose') + ' — ' + t(`categories.${category}.name`)}>{t('builder.choose')}</button>
         </li>]
         return rows.map(part => {
@@ -145,45 +155,55 @@ export function ReviewStep({ draft, catalog, review, shopActions, stepLabel, nam
           const name = category === 'storage' && driveCount > 1
             ? `${t(`categories.${category}.name`)} (${t('builder.drive', { n: driveSlots.indexOf(slot) + 1 })})`
             : t(`categories.${category}.name`)
-          return <li key={slot} className="is-filled">
-            <div className="review-part">
-              <span className="review-category">{name}</span>
-              <span><bdi className="review-name">{part.label}</bdi>
-                {part.quantity > 1 && <> <span className="times">{t('summary.times', { n: part.quantity })}</span></>}</span>
-              {part.quantity > 1 && typeof part.lineTotal === 'number' && !Number.isNaN(part.lineTotal) &&
-                <span className="field-hint">{t('builder.lineTotal', { amount: formatToman(part.lineTotal) })}</span>}
-            </div>
-            <div className="review-price">
-              {signed ? <div className="review-dk">
-                <span className="review-dk-price">
-                  {signed.offer.priceTomans !== null
-                    ? <strong className="money small">{formatToman(signed.offer.priceTomans)}</strong>
-                    : <span className="muted">{t('builder.price.unavailable')}</span>}
-                  <ShopBadge code={signed.offer.shop} />
-                  {!signed.offer.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
-                </span>
-                <span className="field-hint">{signed.offer.priceTomans !== null
-                  ? t('builder.price.fetchedAt', { date: formatDate(signed.offer.fetchedAt) })
-                  : t('builder.price.checkedAt', { date: formatDate(signed.offer.checkedAt) })}</span>
-                {shopActions.enabled && <button type="button" className="text-button" data-testid="digikala-update" disabled={updating !== null}
-                  onClick={() => updatePrices([slot], slot)}>
-                  {updating === slot ? t('builder.price.updating') : t('builder.price.update')}
-                  <span className="visually-hidden"> — {name}</span>
-                </button>}
-                <CheaperHint slot={slot} actions={shopActions} name={name} />
-                <OtherOffers current={signed.offer} />
-                {!shopActions.enabled && <button type="button" className="text-button" onClick={() => shopActions.onManual(slot)}>
-                  {t('builder.price.useManual')}<span className="visually-hidden"> — {name}</span>
-                </button>}
+          const offer = signed?.offer
+          return <li key={slot} className="is-filled" data-testid="review-row">
+            <div className="review-head">
+              <ProductImage src={offer?.image || part.catalogPart?.image} size={56} />
+              <div className="review-part">
+                <span className="review-category">{name}</span>
+                <span><bdi className="review-name">{part.label}</bdi>
+                  {part.quantity > 1 && <> <span className="times">{t('summary.times', { n: part.quantity })}</span></>}</span>
               </div>
-                : <AmountField id={'review-price-' + slotId(slot)} hideLabel label={`${t('builder.price.label')} — ${name}`} value={draft.parts[slot]?.price ?? ''}
-                  placeholder={t('builder.price.label')} onChange={value => onPrice(slot, value)}
-                  note={priceUpdatedAt ? t('builder.price.updated', { date: formatDate(priceUpdatedAt) }) : undefined} />}
+              <button type="button" className="button ghost small" onClick={() => onEdit(slot)}
+                aria-label={t('builder.change') + ' — ' + name}>
+                <Icon name="edit" size="sm" />{t('builder.change')}
+              </button>
             </div>
-            <button type="button" className="text-button" onClick={() => onEdit(slot)}
-              aria-label={t('builder.change') + ' — ' + name}>
-              {t('builder.change')}
-            </button>
+            {offer ? <div className="review-dk">
+              <div className="shop-card">
+                <div className="shop-card-price">
+                  <ShopBadge code={offer.shop} />
+                  {offer.priceTomans !== null
+                    ? <strong className="price">{formatToman(offer.priceTomans)}</strong>
+                    : <span className="muted">{t('builder.price.unavailable')}</span>}
+                  {!offer.inStock && <span className="pill warn">{t('builder.price.outOfStock')}</span>}
+                  {lineTotal(part)}
+                  <span className="field-hint">{offer.priceTomans !== null
+                    ? t('builder.price.fetchedAt', { date: formatDate(offer.fetchedAt) })
+                    : t('builder.price.checkedAt', { date: formatDate(offer.checkedAt) })}</span>
+                </div>
+                <div className="review-actions">
+                  {shopActions.enabled
+                    ? <button type="button" className="text-button" data-testid="digikala-update" disabled={updating !== null}
+                      onClick={() => updatePrices([slot], slot)}>
+                      <Icon name="refresh" size="sm" />{updating === slot ? t('builder.price.updating') : t('builder.price.update')}
+                      <span className="visually-hidden"> — {name}</span>
+                    </button>
+                    : <button type="button" className="text-button" onClick={() => shopActions.onManual(slot)}>
+                      {t('builder.price.useManual')}<span className="visually-hidden"> — {name}</span>
+                    </button>}
+                  <BuyLink shop={offer.shop} url={offer.url} available={offer.inStock && offer.priceTomans !== null} strong productName={part.label} />
+                </div>
+              </div>
+              <CheaperHint slot={slot} actions={shopActions} name={name} />
+              <OtherOffers current={offer} />
+            </div>
+              : <div className="review-manual">
+                <AmountField id={'review-price-' + slotId(slot)} label={t('builder.price.amount')} value={draft.parts[slot]?.price ?? ''}
+                  onChange={value => onPrice(slot, value)}
+                  note={priceUpdatedAt ? t('builder.price.updated', { date: formatDate(priceUpdatedAt) }) : undefined} />
+                {lineTotal(part)}
+              </div>}
           </li>
         })
       })}

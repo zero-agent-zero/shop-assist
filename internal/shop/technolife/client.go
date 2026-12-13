@@ -6,6 +6,7 @@ package technolife
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -21,9 +22,8 @@ const (
 	// DefaultBaseURL is the shop's site.
 	DefaultBaseURL = "https://www.technolife.com"
 
-	userAgent  = "Mozilla/5.0 (compatible; price-check)"
-	maxResults = 12
-	idPrefix   = "TLP-"
+	userAgent = "Mozilla/5.0 (compatible; price-check)"
+	idPrefix  = "TLP-"
 )
 
 // Options configures a Client.
@@ -127,9 +127,32 @@ type searchItem struct {
 	Image           string `json:"image"`
 }
 
-// Search returns up to 12 listings matching query.
+// Search returns the first page of listings matching query.
 func (c *Client) Search(ctx context.Context, query string) ([]shop.Listing, error) {
-	d, err := c.data(ctx, "/product/list/search?keywords="+url.QueryEscape(query))
+	ls, _, err := c.SearchPage(ctx, query, 1)
+	return ls, err
+}
+
+// SearchPage returns one page of listings matching query.
+func (c *Client) SearchPage(ctx context.Context, query string, page int) ([]shop.Listing, bool, error) {
+	all, err := c.searchSite(ctx, query, shop.SitePage(page))
+	if err != nil {
+		return nil, false, err
+	}
+	ls, more := shop.PageOf(all, page)
+	return ls, more, nil
+}
+
+// searchSite returns every listing of one of the site's own result pages.
+func (c *Client) searchSite(ctx context.Context, query string, page int) ([]shop.Listing, error) {
+	path := "/product/list/search?keywords=" + url.QueryEscape(query)
+	if page > 1 {
+		path += "&page=" + strconv.Itoa(page)
+	}
+	d, err := c.data(ctx, path)
+	if page > 1 && errors.Is(err, shop.ErrNotFound) {
+		return nil, nil // past the last page
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -137,19 +160,23 @@ func (c *Client) Search(ctx context.Context, query string) ([]shop.Listing, erro
 	if !ok {
 		return nil, fmt.Errorf("%w: no search results in page", shop.ErrUnavailable)
 	}
+	// The first page comes as one page of an endless list; every page after it
+	// as the results themselves.
 	var data struct {
 		Pages []struct {
 			Results []searchItem `json:"results"`
 		} `json:"pages"`
+		Results []searchItem `json:"results"`
 	}
 	if json.Unmarshal(raw, &data) != nil {
 		return nil, fmt.Errorf("%w: bad search results", shop.ErrUnavailable)
 	}
 	out := []shop.Listing{}
-	if len(data.Pages) == 0 {
-		return out, nil
+	results := data.Results
+	if len(data.Pages) > 0 {
+		results = data.Pages[0].Results
 	}
-	for _, it := range data.Pages[0].Results {
+	for _, it := range results {
 		id, ok := listingID(it.Code)
 		if !ok || it.Name == "" {
 			continue
@@ -158,9 +185,6 @@ func (c *Client) Search(ctx context.Context, query string) ([]shop.Listing, erro
 			Image: c.absolute(it.Image)}
 		l.PriceTomans, l.InStock = tomans(cmpPrice(it.DiscountedPrice, it.NormalPrice), it.Available)
 		out = append(out, l)
-		if len(out) == maxResults {
-			break
-		}
 	}
 	return out, nil
 }

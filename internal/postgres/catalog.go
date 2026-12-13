@@ -17,9 +17,11 @@ import (
 const catalogQuery = `
 	SELECT p.id, p.category, p.brand, coalesce(nullif(p.title,''), p.title_en), p.title_en, p.source_url, p.specs,
 	    p.ai_fields, p.field_sources, o.shop, o.listing_id,
-	    (SELECT coalesce(jsonb_agg(jsonb_build_object('shop', x.shop, 'priceTomans', x.price_tomans, 'inStock', x.in_stock)
+	    (SELECT coalesce(jsonb_agg(jsonb_build_object('shop', x.shop, 'title', x.title, 'url', x.url, 'priceTomans', x.price_tomans, 'inStock', x.in_stock)
 	        ORDER BY x.in_stock AND x.price_tomans IS NOT NULL DESC, x.price_tomans, x.shop), '[]'::jsonb)
-	     FROM offers x WHERE x.part_id=p.id) AS offers
+	     FROM offers x WHERE x.part_id=p.id) AS offers,
+	    coalesce((SELECT x.image FROM offers x WHERE x.part_id=p.id AND x.image<>''
+	        ORDER BY x.in_stock DESC, x.price_tomans NULLS LAST, x.shop LIMIT 1), '') AS image
 	FROM parts p LEFT JOIN LATERAL (
 	    SELECT shop, listing_id FROM offers WHERE part_id=p.id
 	    ORDER BY in_stock DESC, price_tomans IS NULL, price_tomans, shop LIMIT 1
@@ -36,7 +38,7 @@ func (s *Store) queryCatalog(ctx context.Context, where string, args ...any) ([]
 		var part catalog.Part
 		var shopCode, listingID *string
 		if err := rows.Scan(&part.PartID, &part.Category, &part.Manufacturer, &part.Model, &part.ModelEn, &part.SourceURL,
-			&part.Specs, &part.AIFields, &part.FieldSources, &shopCode, &listingID, &part.Offers); err != nil {
+			&part.Specs, &part.AIFields, &part.FieldSources, &shopCode, &listingID, &part.Offers, &part.Image); err != nil {
 			return nil, err
 		}
 		part.ID = catalog.ID(part.PartID)

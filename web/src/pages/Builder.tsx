@@ -335,6 +335,7 @@ export function Builder() {
   /** Uses a shop product as a custom part and, when AI reading is on, reads its specs for the user to check. */
   function findInShops(target: Slot, signed: SignedOffer) {
     stopRead(target)
+    clearCheaper(target)
     const needsSpecs = categoryFields[categoryOf(target)].length > 0
     setPart(target, keepCount(target, fromShopProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual')))
     if (!aiSpecs || !needsSpecs) return
@@ -648,6 +649,13 @@ export function Builder() {
     ? selected ? (step === reviewIndex - 1 ? t('builder.toReview') : t('builder.continue')) : t('builder.skip')
     : saving ? t('summary.saving') : reading.length > 0 ? t('builder.ai.waitToSave') : account ? t('summary.save') : t('summary.signInToSave')
 
+  // The step's own button has room to name the part that comes next.
+  const nextCategory = categories[step + 1] as Category | undefined
+  const nextLabel = selected && nextCategory ? t('builder.continueTo', { name: t(`categories.${nextCategory}.name`) }) : primaryLabel
+  /** The worst check the chosen part takes part in, ignoring those that wait for other parts. */
+  const worst = (['mismatch', 'warning', 'match'] as const)
+    .find(status => category && review?.checks.some(check => check.status === status && ruleCategories[check.rule]?.includes(category)))
+
   const summaryPanel = (idPrefix: string) => <>
     <div className="case-frame">
       <CaseVisual installed={installed} conflicts={conflicts} active={category} label={caseLabel}
@@ -674,7 +682,7 @@ export function Builder() {
       </div>
       {interviewEnabled && <button type="button" className="text-button quiet" data-testid="interview-open"
         onClick={() => { setConfirmClear(false); setInterviewing(true) }}>
-        <span aria-hidden="true">✨</span>{t('interview.startTitle')}
+        <Icon name="sparkle" size="sm" />{t('interview.startTitle')}
       </button>}
       {installedCount > 0 && (confirmClear
         ? <div className="inline-confirm" role="group" aria-label={t('builder.clearConfirm')}>
@@ -730,8 +738,8 @@ export function Builder() {
       <div className="step-panel" ref={panel}>
         {category && slot
           ? <PartStep key={slot} category={category} slot={slot} parts={catalog.filter(part => part.category === category)}
-            selected={selected} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
-            nextLabel={primaryLabel} shopActions={shopActions} ai={ai(slot)}
+            selected={selected} status={worst} suggestions={suggestions} stepLabel={stepLabel} isFirst={step === 0}
+            nextLabel={nextLabel} shopActions={shopActions} ai={ai(slot)}
             onChoose={part => choose(slot, part)} onCustom={(name, specs) => addCustom(slot, name, specs)}
             onRemove={() => removePart(slot)} onPrice={price => setPrice(slot, price)}
             onQuantity={category === 'memory' ? quantity => setQuantity(slot, quantity) : undefined}

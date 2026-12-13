@@ -21,14 +21,19 @@ type Part struct {
 	// Ref is the part's best listing: in stock and cheapest first.
 	Ref *shop.Ref `json:"ref,omitempty"`
 	// Offers is every shop's last known offer of the part, cheapest in-stock first.
-	Offers       []PartOffer       `json:"offers,omitempty"`
+	Offers []PartOffer `json:"offers,omitempty"`
+	// Image is the product image of the cheapest offer that has one.
+	Image        string            `json:"image,omitempty"`
 	AIFields     []string          `json:"aiFields,omitempty"`
 	FieldSources map[string]string `json:"fieldSources,omitempty"`
 }
 
 // PartOffer is one shop's last known price of a part, for comparing shops in a list.
 type PartOffer struct {
-	Shop        string `json:"shop"`
+	Shop string `json:"shop"`
+	// Title is the shop's own title; it may name a colour the part's title does not.
+	Title       string `json:"title"`
+	URL         string `json:"url"`
 	PriceTomans *int64 `json:"priceTomans"`
 	InStock     bool   `json:"inStock"`
 }

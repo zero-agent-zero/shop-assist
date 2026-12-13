@@ -1,7 +1,9 @@
 package technolife
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -149,5 +151,56 @@ func TestLive(t *testing.T) {
 	s, err := c.Specs(ctx, found[0].Ref.ID)
 	if err != nil || len(s.Rows) == 0 {
 		t.Fatalf("specs: %d rows, %v", len(s.Rows), err)
+	}
+}
+
+// The site's pages after the first hold their results at the top level, not
+// inside a list of pages.
+func TestSearchReadsLaterSitePages(t *testing.T) {
+	raw, err := os.ReadFile("testdata/search.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page struct {
+		Props struct {
+			PageProps struct {
+				DehydratedState struct {
+					Queries []struct {
+						QueryKey json.RawMessage `json:"queryKey"`
+						State    struct {
+							Data struct {
+								Pages []json.RawMessage `json:"pages"`
+							} `json:"data"`
+						} `json:"state"`
+					} `json:"queries"`
+				} `json:"dehydratedState"`
+			} `json:"pageProps"`
+		} `json:"props"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		t.Fatal(err)
+	}
+	q := page.Props.PageProps.DehydratedState.Queries[0]
+	var later bytes.Buffer
+	later.WriteString(`{"props":{"pageProps":{"dehydratedState":{"queries":[{"queryKey":`)
+	later.Write(q.QueryKey)
+	later.WriteString(`,"state":{"data":`)
+	later.Write(q.State.Data.Pages[0])
+	later.WriteString(`}}]}}}}`)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") != "2" {
+			t.Errorf("asked for %s", r.URL)
+		}
+		w.Write([]byte(`<script id="__NEXT_DATA__" type="application/json">` + later.String() + `</script>`))
+	}))
+	defer srv.Close()
+	c, err := New(Options{BaseURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := c.SearchPage(context.Background(), "rtx 4060", 3) // our third page is the site's second
+	if err != nil || len(got) != 6 {
+		t.Fatalf("%d listings, %v", len(got), err)
 	}
 }

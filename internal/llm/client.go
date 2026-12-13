@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -111,6 +112,8 @@ type Client struct {
 	fallback []string
 	http     *http.Client
 	logf     func(format string, args ...any)
+	// plainOnly is set once the endpoint turned out not to read gzip bodies.
+	plainOnly atomic.Bool
 }
 
 // New builds a Client.
@@ -136,9 +139,12 @@ func New(o Options) (*Client, error) {
 		// HTTP/1.1 only: over HTTP/2 the relay leaves calls that share one
 		// connection unanswered (2026-12-11: 0 of 9 parallel calls answered in
 		// 20 s, while the same calls over HTTP/1.1 all answered in 3-5 s).
-		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
-		MaxIdleConnsPerHost: maxInFlight + 1,
-		IdleConnTimeout:     90 * time.Second,
+		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{},
+		// A new connection for each call: the relay drops idle ones without
+		// closing them, and a call sent on one is never answered (2026-12-14:
+		// 8 of 18 calls on connections idle for 9 s or more hung, 0 of 32 on
+		// new ones). A handshake costs well under a second.
+		DisableKeepAlives: true,
 	}
 	if o.ProxyURL != "" {
 		pu, err := url.Parse(o.ProxyURL)
@@ -294,15 +300,7 @@ func (c *Client) converse(ctx context.Context, model string, messages []Message,
 	if err != nil {
 		return Reply{}, fmt.Errorf("%w: encode request", ErrUnavailable)
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
-	if err != nil {
-		return Reply{}, fmt.Errorf("%w: build request", ErrUnavailable)
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.key)
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
-	httpReq.Header.Set("User-Agent", userAgent)
-	resp, err := c.http.Do(httpReq)
+	resp, err := c.post(ctx, c.endpoint, body)
 	if err != nil {
 		// The transport error embeds the URL; report only the cause class to
 		// the caller, but keep the full cause in the log.

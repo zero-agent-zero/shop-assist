@@ -36,9 +36,8 @@ var brands = []struct{ fa, en string }{
 	{"پاورمستر", "powermaster"}, {"تی فورس", "teamgroup"}, {"کراشیال", "crucial"},
 }
 
-// Key returns "category|brand|model", and the colour when the titles name one
-// ("case|nzxt|flowh7|black"), for a listing, or "" when no confident
-// maker model can be read. The model comes from the English title, else the
+// Key returns "category|brand|model" for a listing, whatever its colour, or ""
+// when no confident maker model can be read. The model comes from the English title, else the
 // Latin text of the Persian title; brand is a fallback maker, used when the
 // titles name none, and may be empty.
 func Key(category, brand, titleEn, title string) string {
@@ -65,9 +64,10 @@ func Key(category, brand, titleEn, title string) string {
 	if maker == "" {
 		maker = brandOf(brand, "")
 	}
+	line := colourIsLine(title, titleEn)
 	var model []string
 	for _, t := range tokens {
-		if t == maker || noise[t] {
+		if t == maker || noise[t] && !(line && colours[t]) {
 			continue
 		}
 		model = append(model, t)
@@ -77,13 +77,7 @@ func Key(category, brand, titleEn, title string) string {
 	if len(model) < 2 || len(joined) < 6 || !hasDigit(joined) {
 		return ""
 	}
-	key := category + "|" + maker + "|" + joined
-	// A colour named by one shop only leaves the keys apart: it may be another
-	// product, which is for the model to say.
-	if c := Colours(title, titleEn); len(c) > 0 {
-		key += "|" + strings.Join(c, "+")
-	}
-	return key
+	return category + "|" + maker + "|" + joined
 }
 
 // ModelWords returns the Latin words of a title that name its model, without
@@ -123,8 +117,8 @@ var fillers = map[string]bool{"کامپیوتر": true, "مدل": true, "گیم�
 var sameLetters = strings.NewReplacer("ي", "ی", "ك", "ک", "ۀ", "ه", "أ", "ا", "\u200c", " ", "\u200f", " ", "\u200e", " ")
 
 // SameTitle reports whether two shops' listings have the same title, however
-// each spells it: case, spacing, punctuation, letter forms, filler words and
-// where the model's code is split do not count ("AQ-15TG-B" is "AQ15 TG B").
+// each spells it: case, spacing, punctuation, letter forms, filler words,
+// colour and where the model's code is split do not count ("AQ-15TG-B" is "AQ15 TG B").
 // That is the same product even when a Key cannot tell.
 func SameTitle(titleA, titleB string) bool {
 	key := TitleKey(titleA)
@@ -139,16 +133,27 @@ func TitleKey(title string) string {
 	if !ok {
 		return ""
 	}
+	colour := colourWords(title)
 	var words, codes []string
 	var run []rune
+	last := ""
 	latin := false
 	flush := func() {
-		if w := string(run); w != "" && latin {
+		w := string(run)
+		run = nil
+		if w == "" {
+			return
+		}
+		// "نقره ای", "قهوه ای" and "سرمه ای" are one colour word in two parts.
+		suffix := w == "ای" && colour[last] && (last == "نقره" || last == "قهوه" || last == "سرمه")
+		last = w
+		switch {
+		case colour[w] || suffix:
+		case latin:
 			codes = append(codes, w)
-		} else if w != "" && !fillers[w] {
+		case !fillers[w]:
 			words = append(words, w)
 		}
-		run = nil
 	}
 	for _, r := range strings.ToLower(s) {
 		isLatin := r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) || r == '+'

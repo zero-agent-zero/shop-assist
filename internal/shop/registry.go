@@ -73,8 +73,17 @@ func (r *Registry) client(code string) (Client, error) {
 // listings of the shops that answered, in shop-code order, and the codes of
 // the shops that failed (sorted). A shop with no results is not a failure.
 func (r *Registry) Search(ctx context.Context, query string) ([]Listing, []string) {
+	found, failed, _ := r.SearchPage(ctx, query, 1)
+	return found, failed
+}
+
+// SearchPage is Search for one page of results, counted from 1; more reports
+// whether any shop may have another page. A shop that cannot page takes part
+// in the first page only.
+func (r *Registry) SearchPage(ctx context.Context, query string, page int) (found []Listing, failedShops []string, more bool) {
 	codes := r.Codes()
 	results := make([][]Listing, len(codes))
+	next := make([]bool, len(codes))
 	failed := make([]bool, len(codes))
 	var wg sync.WaitGroup
 	for i, code := range codes {
@@ -83,7 +92,13 @@ func (r *Registry) Search(ctx context.Context, query string) ([]Listing, []strin
 			defer wg.Done()
 			cctx, cancel := context.WithTimeout(ctx, r.timeout)
 			defer cancel()
-			ls, err := r.clients[code].Search(cctx, query)
+			var ls []Listing
+			var err error
+			if pager, ok := r.clients[code].(Pager); ok {
+				ls, next[i], err = pager.SearchPage(cctx, query, page)
+			} else if page == 1 {
+				ls, err = r.clients[code].Search(cctx, query)
+			}
 			if err != nil {
 				failed[i] = true
 				return
@@ -92,16 +107,15 @@ func (r *Registry) Search(ctx context.Context, query string) ([]Listing, []strin
 		}()
 	}
 	wg.Wait()
-	var out []Listing
-	var bad []string
 	for i, code := range codes {
 		if failed[i] {
-			bad = append(bad, code)
+			failedShops = append(failedShops, code)
 			continue
 		}
-		out = append(out, results[i]...)
+		found = append(found, results[i]...)
+		more = more || next[i]
 	}
-	return out, bad
+	return found, failedShops, more
 }
 
 // SearchShop asks one shop alone, within the usual timeout.

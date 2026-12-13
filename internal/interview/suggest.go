@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -45,6 +46,52 @@ func (s *Suggester) searchShops(ctx context.Context, query string) ([]shop.Listi
 		return nil, failed, shop.ErrUnavailable
 	}
 	return found, failed, nil
+}
+
+// pagedShops is Shops whose searches go on past the first page (shop.Registry).
+type pagedShops interface {
+	SearchPage(ctx context.Context, query string, page int) (found []shop.Listing, failed []string, more bool)
+}
+
+// searchDeep is searchShops over the first sitePages result pages of every
+// shop. A shop's page is fetched whole and holds two of our pages, so even one
+// site page gives about twice what Search returns, at no extra cost.
+func (s *Suggester) searchDeep(ctx context.Context, query string, sitePages int) ([]shop.Listing, []string, error) {
+	paged, ok := s.o.Shops.(pagedShops)
+	if !ok {
+		return s.searchShops(ctx, query)
+	}
+	results := make([][]shop.Listing, sitePages)
+	var failed []string // the shops that did not answer the first page
+	var wg sync.WaitGroup
+	for i := range sitePages {
+		wg.Go(func() {
+			first, down, more := paged.SearchPage(ctx, query, 2*i+1)
+			if i == 0 {
+				failed = down
+			}
+			results[i] = first
+			if more {
+				rest, _, _ := paged.SearchPage(ctx, query, 2*i+2) // from the shop client's cache
+				results[i] = append(results[i], rest...)
+			}
+		})
+	}
+	wg.Wait()
+	seen := map[shop.Ref]bool{}
+	var out []shop.Listing
+	for _, page := range results {
+		for _, l := range page {
+			if !seen[l.Ref] {
+				seen[l.Ref] = true
+				out = append(out, l)
+			}
+		}
+	}
+	if len(out) == 0 && len(failed) > 0 {
+		return nil, failed, shop.ErrUnavailable
+	}
+	return out, failed, nil
 }
 
 // Learner queues a shop part for background verification.
@@ -252,25 +299,16 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	if err != nil {
 		return Result{}, err
 	}
-	needs, cands := priceTargets(needs, found)
-	r := &run{s: s, needs: needs, cands: cands, found: found, calls: calls, reads: map[readKey]specRead{},
-		now: s.o.Now().UTC(), locale: locale}
-
-	r.joinShops(ctx)
-	if s.o.Parts != nil || s.o.Agent != nil {
-		r.preload(ctx)
+	current, retired := s.currentPlatforms(needs, found)
+	r, err := s.prepare(ctx, calls, needs, current, locale)
+	var short *BudgetShortError
+	if retired && errors.As(err, &short) {
+		// Specs read since made the least build without old platforms dearer
+		// than it looked: they are for just such a budget.
+		r, err = s.prepare(ctx, calls, needs, found, locale)
 	}
-	r.previewCheapest(ctx)
-	// Priced only now: preload dropped the parts that pair with nothing (an
-	// old CPU with no board here), whose low prices would hide a short budget.
-	least, cheapestParts := r.cheapestFitting()
-	if overMargin(least, needs.BudgetTomans) && !needs.AcceptOver {
-		// Another shop may sell these for less: look before saying no.
-		r.crossCheck(ctx, cheapestParts)
-		least = r.minimumCompatible()
-	}
-	if overMargin(least, needs.BudgetTomans) && !needs.AcceptOver {
-		return Result{}, &BudgetShortError{MinTomans: least}
+	if err != nil {
+		return Result{}, err
 	}
 	r.widenShortlist()
 	r.needs, _ = priceTargets(r.needs, r.cands)
@@ -287,8 +325,11 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 		// The loop gave no build at all. The relay often stalls on the long
 		// prompt with tools while it answers the same prompt without tools,
 		// so the single pick below is the fallback while there is time for it.
-		if !(errors.Is(err, ErrAISlow) || errors.Is(err, ErrUnavailable)) || timeLeft(ctx) < pickFallbackTime {
+		if !(errors.Is(err, ErrAISlow) || errors.Is(err, ErrUnavailable)) {
 			return Result{}, err
+		}
+		if timeLeft(ctx) < pickFallbackTime {
+			return r.withoutAI(ctx, err)
 		}
 		log.Printf("interview: agent loop gave no build (%v); trying a single pick", err)
 	}
@@ -296,7 +337,7 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	reply, slow, err := s.pick(ctx, calls, r.pickMessages())
 	switch {
 	case err != nil && slow:
-		return Result{}, fmt.Errorf("%w: pick: %v", ErrAISlow, err)
+		return r.withoutAI(ctx, fmt.Errorf("%w: pick: %v", ErrAISlow, err))
 	case errors.Is(err, errCapped):
 		return Result{}, ErrUnavailable
 	case err != nil:
@@ -317,6 +358,73 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	}
 	res := r.result(a)
 	s.huntPicks(res)
+	return res, nil
+}
+
+// prepare sets the price targets and shortlists of the parts found, reads the
+// specs stored and looked up for them, and checks that the budget covers the
+// cheapest build; a *BudgetShortError when it does not.
+func (s *Suggester) prepare(ctx context.Context, calls *aiBudget, needs Needs, found map[builder.Category][]candidate, locale string) (*run, error) {
+	needs, cands := priceTargets(needs, found)
+	if s.o.Fill != nil {
+		// Only the shortlist: the searches return hundreds of listings.
+		for slot, list := range cands {
+			products := make([]shop.Listing, len(list))
+			for i, c := range list {
+				products[i] = c.product
+			}
+			s.o.Fill.Enqueue(categoryOf(slot), products)
+		}
+	}
+	r := &run{s: s, needs: needs, cands: cands, found: found, calls: calls, reads: map[readKey]specRead{},
+		now: s.o.Now().UTC(), locale: locale}
+
+	r.joinShops(ctx)
+	if s.o.Parts != nil || s.o.Agent != nil {
+		r.preload(ctx)
+	}
+	r.previewCheapest(ctx)
+	// Priced only now: preload dropped the parts that pair with nothing (an
+	// old CPU with no board here), whose low prices would hide a short budget.
+	least, cheapestParts := r.cheapestFitting()
+	if overMargin(least, needs.BudgetTomans) && !needs.AcceptOver {
+		// Another shop may sell these for less: look before saying no.
+		r.crossCheck(ctx, cheapestParts)
+		least = r.minimumCompatible()
+	}
+	if overMargin(least, needs.BudgetTomans) && !needs.AcceptOver {
+		logCheapest(least, cheapestParts)
+		return nil, &BudgetShortError{MinTomans: least}
+	}
+	return r, nil
+}
+
+// logCheapest says which parts a budget was too short for, so a wrong refusal
+// can be traced to the part that caused it.
+func logCheapest(least int64, parts []candidate) {
+	var b strings.Builder
+	for _, c := range parts {
+		fmt.Fprintf(&b, "; %s %d %s %s", c.slot, c.line(), c.id, c.title())
+	}
+	log.Printf("interview: budget short, at least %d%s", least, b.String())
+}
+
+// withoutAI answers with Go's own balanced build when the AI gave none in
+// time: live parts whose sockets and memory are known to fit serve the visitor
+// better than an error after a minute and a half. cause is returned when there
+// is no such build.
+func (r *run) withoutAI(ctx context.Context, cause error) (Result, error) {
+	a := r.balanced()
+	if a == nil || misfits(a) > 0 || !platformKnown(a) {
+		return Result{}, cause
+	}
+	a, err := r.settle(ctx, a)
+	if err != nil {
+		return Result{}, err
+	}
+	log.Printf("interview: built without the AI (%v)", cause)
+	res := r.result(a)
+	r.s.huntPicks(res)
 	return res, nil
 }
 

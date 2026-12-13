@@ -36,6 +36,13 @@ var technolifeItems = []technolifeItem{
 		price: 6_000_000,
 		specs: [][2]string{{"فرم فاکتور", "ATX"}},
 	},
+	// Digikala's title of this case names its colour (whiteCaseSearch).
+	{
+		code: "TLP-81967", match: "starker air",
+		name:  "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C",
+		price: 27_790_000,
+		specs: [][2]string{{"فرم فاکتور", "ATX"}},
+	},
 	// Digikala's two cases, cheaper here. A general search for cases does not
 	// list them, only their own names do, as on the real site.
 	{
@@ -74,15 +81,21 @@ func serveTechnolife() http.Handler {
 		}
 		results := []any{}
 		for _, it := range technolifeItems {
-			if strings.Contains(query, it.match) {
+			if strings.Contains(query, it.match) && atoi(r.URL.Query().Get("page")) <= 1 {
 				results = append(results, map[string]any{"code": it.code, "name": it.name,
 					"normal_price": it.price, "discounted_price": it.price, "available": 1})
 			}
 		}
+		// The site holds its first page as a list of pages, and a later one as
+		// the results themselves.
+		data := map[string]any{"results": results}
+		if atoi(r.URL.Query().Get("page")) <= 1 {
+			data = map[string]any{"pages": []any{data}}
+		}
 		writeNextData(w, map[string]any{"props": map[string]any{"pageProps": map[string]any{"dehydratedState": map[string]any{
 			"queries": []any{map[string]any{
 				"queryKey": []any{"search", map[string]any{"text": query}},
-				"state":    map[string]any{"data": map[string]any{"pages": []any{map[string]any{"results": results}}}},
+				"state":    map[string]any{"data": data},
 			}},
 		}}}})
 	})

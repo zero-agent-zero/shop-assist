@@ -3,6 +3,7 @@ package interview
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -41,8 +42,11 @@ func TestTargetsStartFromLivePrices(t *testing.T) {
 		t.Fatal("the caller's needs changed")
 	}
 	// 34+113 = 147 is reachable; the next step above it stays, the dearest do not.
+	if even := linesOf(spread(priced(34, 93, 99, 114, 120, 156, 193, 239), 124, 147, maxPerSource)); len(even) != maxPerSource || even[0] != 34 || even[len(even)-1] != 156 || !slices.Contains(even, int64(120)) {
+		t.Fatalf("spread %v", even)
+	}
 	g := linesOf(lists[builder.Graphics])
-	if len(g) != maxPerSource || g[0] != 34 || g[len(g)-1] != 156 || !slices.Contains(g, int64(120)) {
+	if g[0] != 34 || !slices.Contains(g, int64(120)) {
 		t.Fatalf("spread %v", g)
 	}
 }
@@ -106,5 +110,59 @@ func TestUnpairableCheapCPUDoesNotHideAShortBudget(t *testing.T) {
 	old := fp("cpu-old", builder.CPU, builder.Specs{Socket: "LGA1151", PowerWatts: 35}, 1_000_000)
 	if with, without := least(append(baseParts(), old)), least(baseParts()); with < without {
 		t.Fatalf("an unpairable CPU lowered the minimum: %d < %d", with, without)
+	}
+}
+
+func TestOldPlatformsComeBackWhenNewerOnesTurnOutTooDear(t *testing.T) {
+	var parts []fixturePart
+	for _, p := range baseParts() {
+		if c := p.part.Category; c != builder.CPU && c != builder.Motherboard && c != builder.Memory && c != builder.Cooler {
+			parts = append(parts, p)
+		}
+	}
+	parts = append(parts,
+		// Its title names no socket, so it counts as fitting the H610 board
+		// until its specs are read.
+		fp("cpu-unnamed", builder.CPU, builder.Specs{Socket: "AM5", IntegratedGraphics: yes()}, 2_000_000),
+		fp("Core i5 12400", builder.CPU, builder.Specs{Socket: "LGA1700", IntegratedGraphics: yes()}, 40_000_000),
+		fp("Core i3 6320", builder.CPU, builder.Specs{Socket: "LGA1151", IntegratedGraphics: yes()}, 3_000_000),
+		fp("H610M", builder.Motherboard, builder.Specs{Socket: "LGA1700", Memory: "DDR4", FormFactor: "MATX"}, 5_000_000),
+		fp("H110M", builder.Motherboard, builder.Specs{Socket: "LGA1151", Memory: "DDR4", FormFactor: "MATX"}, 4_000_000),
+		fp("mem-d4", builder.Memory, builder.Specs{Memory: "DDR4"}, 3_000_000),
+		fp("cool-i", builder.Cooler, builder.Specs{Sockets: []string{"LGA1700", "LGA1151"}}, 1_000_000))
+	r := newRig(parts)
+	r.chat.replies["Step: pick"] = []string{pickReply(map[builder.Category]string{
+		builder.CPU: dk("Core i3 6320"), builder.Motherboard: dk("H110M"), builder.Memory: dk("mem-d4"), builder.Cooler: dk("cool-i"),
+		builder.Storage: dk("ssd-b"), builder.Power: dk("psu-550"), builder.Case: dk("case-a")}, nil)}
+	s := r.suggester()
+	s.o.Parts = noParts{}
+	specs := map[int64]builder.Specs{}
+	for _, p := range parts {
+		specs[dkID(p.part.ID)] = p.part.Specs
+	}
+	s.o.Reader = storedSpecs{r.reader, specs}
+	res, err := s.Suggest(context.Background(), needsFor(t, 25_000_000, false), "en", r.allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cpu := selectionFor(res, builder.CPU); cpu == nil || cpu.Specs.Socket != "LGA1151" || !res.Passing {
+		t.Fatalf("cpu %+v passing %v", cpu, res.Passing)
+	}
+}
+
+func TestWifiBoardsStayInTheShortlist(t *testing.T) {
+	var list []candidate
+	for i := range 30 {
+		c := priced(int64(20 + i))[0]
+		c.product.Title = "مادربرد مدل H610M-K DDR4"
+		c.specs = builder.Specs{Socket: "LGA1700", Memory: "DDR4"}
+		c.id = fmt.Sprint("p:", i)
+		if i == 8 {
+			c.product.Title = "مادربرد گیگابایت مدل H610M D3H WIFI DDR4"
+		}
+		list = append(list, c)
+	}
+	if _, ok := findCandidate(shortlist(builder.Motherboard, list, 20, 60, true), "p:8"); !ok {
+		t.Fatal("the cheapest Wi-Fi board was left out")
 	}
 }

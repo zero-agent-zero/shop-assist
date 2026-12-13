@@ -7,7 +7,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"shop-assist/internal/builder"
-	"shop-assist/internal/partkey"
 	"shop-assist/internal/shop"
 	"shop-assist/internal/specread"
 )
@@ -142,9 +141,6 @@ func (s *Store) ObserveProducts(ctx context.Context, category builder.Category, 
 		if err != nil {
 			return err
 		}
-		if id, err = splitByColour(ctx, tx, id, l); err != nil {
-			return err
-		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE parts SET title=coalesce(nullif($2,''),title), title_en=coalesce(nullif($3,''),title_en),
 				brand=coalesce(nullif($4,''),brand), seen_at=now() WHERE id=$1
@@ -212,29 +208,20 @@ func (s *Store) PartIDs(ctx context.Context, refs []shop.Ref) (map[shop.Ref]int6
 }
 
 // CheapestOther returns the cheapest in-stock stored offer of the part other
-// than ref, or ok=false when there is none. An offer in another colour than
-// ref's, joined before colours counted, is passed over.
+// than ref, or ok=false when there is none.
 func (s *Store) CheapestOther(ctx context.Context, partID int64, ref shop.Ref) (shop.Ref, int64, bool, error) {
-	rows, err := s.pool.Query(ctx, `SELECT shop, listing_id, price_tomans, title,
-			coalesce((SELECT title FROM offers WHERE shop=$2 AND listing_id=$3), '') FROM offers
+	var other shop.Ref
+	var price int64
+	err := s.pool.QueryRow(ctx, `SELECT shop, listing_id, price_tomans FROM offers
 		WHERE part_id=$1 AND in_stock AND price_tomans IS NOT NULL AND NOT (shop=$2 AND listing_id=$3)
-		ORDER BY price_tomans, shop, listing_id`, partID, ref.Shop, ref.ID)
+		ORDER BY price_tomans, shop, listing_id LIMIT 1`, partID, ref.Shop, ref.ID).Scan(&other.Shop, &other.ID, &price)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return shop.Ref{}, 0, false, nil
+	}
 	if err != nil {
 		return shop.Ref{}, 0, false, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var other shop.Ref
-		var price int64
-		var title, own string
-		if err := rows.Scan(&other.Shop, &other.ID, &price, &title, &own); err != nil {
-			return shop.Ref{}, 0, false, err
-		}
-		if !partkey.ColoursDiffer(partkey.Colours(own), partkey.Colours(title)) {
-			return other, price, true, nil
-		}
-	}
-	return shop.Ref{}, 0, false, rows.Err()
+	return other, price, true, nil
 }
 
 // ChipPower returns the stored board power for a graphics chip.

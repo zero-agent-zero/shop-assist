@@ -94,7 +94,7 @@ var priorityLines = map[string]string{
 	PriorityUpgrade: "Priority upgrade: a power supply with headroom for a stronger graphics card later.\n",
 	PrioritySmall:   "Priority small: a compact case and a matching motherboard size.\n",
 	PriorityRGB:     "Priority RGB: prefer RGB parts when the price is close.\n",
-	PriorityWifi:    "Priority Wi-Fi: a motherboard with Wi-Fi.\n",
+	PriorityWifi:    "Priority Wi-Fi: a motherboard with Wi-Fi (its title says WIFI, AX or AC). Take one whenever one fits, and save on another part before giving it up.\n",
 }
 
 // preferenceLines tells the pick step about the tier and priorities.

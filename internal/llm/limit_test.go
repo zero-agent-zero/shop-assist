@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// The dev relay hangs one call for about 35 s whenever more than 4 are in
-// flight (2026-12-10), so the client never sends more than maxInFlight.
-func TestAtMostFourCallsInFlight(t *testing.T) {
+// The client never has more than maxInFlight calls at the relay.
+func TestCallsInFlightAreCapped(t *testing.T) {
 	var now, peak atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := now.Add(1)
@@ -44,7 +43,7 @@ func TestAtMostFourCallsInFlight(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if p := peak.Load(); p > 4 || p < 2 {
+	if p := peak.Load(); p > maxInFlight || p < 2 {
 		t.Fatalf("peak in flight %d", p)
 	}
 }

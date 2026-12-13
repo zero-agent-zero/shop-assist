@@ -270,8 +270,8 @@ func TestReadStoresValidFieldsEvenWithTitleOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantRow := Cached{Ref: dk(1), Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88},
-		AIFields: []string{"powerWatts"}, FieldSources: map[string]string{"socket": "parsed", "powerWatts": "table"}, Title: "پردازنده ای ام دی Ryzen 5 7600", TitleEn: "AMD Ryzen 5 7600", MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow,
+	wantRow := Cached{Ref: dk(1), Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88, IntegratedGraphics: boolPtr(true)},
+		AIFields: []string{"powerWatts"}, FieldSources: map[string]string{"socket": "parsed", "powerWatts": "table", "integratedGraphics": "parsed"}, Title: "پردازنده ای ام دی Ryzen 5 7600", TitleEn: "AMD Ryzen 5 7600", MatchesCategory: true, Model: "m", ParserVersion: ParserVersion, ReadAt: testNow,
 		TableReadAt: timePtr(testNow)} // the table was read: not read again
 	if row, ok := store.row(dk(1), builder.CPU); !ok || !reflect.DeepEqual(row, wantRow) {
 		t.Errorf("saved %+v, want %+v", row, wantRow)
@@ -284,7 +284,7 @@ func TestReadStoresValidFieldsEvenWithTitleOnly(t *testing.T) {
 	if err != nil || got.Specs.Socket != "AM5" {
 		t.Fatalf("title-only Read = %+v, %v", got, err)
 	}
-	if row, ok := store.row(dk(2), builder.CPU); !ok || row.Title != "Ryzen 5 7600" || row.FieldSources["socket"] != "table" {
+	if row, ok := store.row(dk(2), builder.CPU); !ok || row.Title != "Ryzen 5 7600" || row.FieldSources["socket"] != "parsed" || row.FieldSources["powerWatts"] != "table" {
 		t.Errorf("title-only fields were not saved: %+v", row)
 	}
 

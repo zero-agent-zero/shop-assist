@@ -2,6 +2,7 @@ package specread
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"shop-assist/internal/builder"
@@ -63,6 +64,7 @@ func (r *Reader) Preview(ctx context.Context, ref shop.Ref, category builder.Cat
 	load func(context.Context) (shop.ProductSpecs, error)) (Result, error) {
 	res, title, ok := r.cached(ctx, ref, category)
 	if ok {
+		res = fromTitle(category, title, res)
 		res = r.fromChip(ctx, category, title, res)
 	}
 	if ok && (!res.MatchesCategory || len(Missing(category, res.Specs)) == 0) {
@@ -81,6 +83,7 @@ func (r *Reader) Preview(ctx context.Context, ref shop.Ref, category builder.Cat
 	if table.Title == "" {
 		table.Title = title
 	}
+	res = fromTitle(category, table.Title, res)
 	res = r.fromChip(ctx, category, table.Title, res)
 	if len(have) > 0 {
 		if row := r.cacheRow(ref, category, res, "go", table); row != nil {
@@ -92,4 +95,21 @@ func (r *Reader) Preview(ctx context.Context, ref shop.Ref, category builder.Cat
 		r.deferWeb(webJob{ref, category, table.Title, res})
 	}
 	return res, nil
+}
+
+// fromTitle fills gaps with what the model name in the title fixes: a board's
+// chipset and a CPU's family name their socket. No model call is made.
+func fromTitle(category builder.Category, title string, res Result) Result {
+	if !res.MatchesCategory || title == "" {
+		return res
+	}
+	named := specparse.FromTitle(category, title)
+	added := intersection(fieldsOf(named), Missing(category, res.Specs))
+	if len(added) == 0 {
+		return res
+	}
+	res.Specs = fillGaps(res.Specs, named)
+	res.FieldSources = maps.Clone(res.FieldSources)
+	res.setSources(added, "parsed")
+	return res
 }

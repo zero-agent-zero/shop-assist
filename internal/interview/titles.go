@@ -212,9 +212,16 @@ func isExternal(text string) bool {
 	return slices.ContainsFunc(externalWords, func(w string) bool { return strings.Contains(text, w) })
 }
 
-// fitsSlot reports whether a product suits a drive slot by its title alone:
-// not an external drive, and on the hard-disk slot not an SSD.
+// otherMemory names laptop and server memory, which no desktop board takes.
+var otherMemory = []string{"لپ تاپ", "لپتاپ", "laptop", "so-dimm", "sodimm", "so dimm", "رم سرور", "rdimm"}
+
+// fitsSlot reports whether a product suits a slot by its title alone: not
+// laptop or server memory, not an external drive, and on the hard-disk slot
+// not an SSD.
 func fitsSlot(slot builder.Category, text string) bool {
+	if slot == builder.Memory {
+		return !slices.ContainsFunc(otherMemory, func(w string) bool { return strings.Contains(text, w) })
+	}
 	if categoryOf(slot) != builder.Storage {
 		return true
 	}

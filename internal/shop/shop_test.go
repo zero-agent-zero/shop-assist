@@ -88,3 +88,53 @@ func TestRegistrySearchFansOutAndReportsFailures(t *testing.T) {
 		t.Fatal("duplicate shop accepted")
 	}
 }
+
+func TestPageOfCutsSitePagesInTwo(t *testing.T) {
+	listings := func(n int) []Listing { return make([]Listing, n) }
+	for _, tc := range []struct {
+		site, page, want int
+		more             bool
+	}{
+		{20, 1, PageSize, true}, {20, 2, 20 - PageSize, true}, {20, 3, PageSize, true},
+		{PageSize, 1, PageSize, false}, {PageSize, 2, 0, false}, {5, 3, 5, false}, {0, 1, 0, false},
+	} {
+		got, more := PageOf(listings(tc.site), tc.page)
+		if len(got) != tc.want || more != tc.more {
+			t.Errorf("PageOf(%d, page %d) = %d, %v; want %d, %v", tc.site, tc.page, len(got), more, tc.want, tc.more)
+		}
+	}
+	for page, want := range map[int]int{1: 1, 2: 1, 3: 2, 4: 2, 5: 3} {
+		if got := SitePage(page); got != want {
+			t.Errorf("SitePage(%d) = %d, want %d", page, got, want)
+		}
+	}
+}
+
+type pagedStub struct {
+	stub
+	pages [][]Listing
+}
+
+func (s pagedStub) SearchPage(_ context.Context, _ string, page int) ([]Listing, bool, error) {
+	if page > len(s.pages) {
+		return nil, false, nil
+	}
+	return s.pages[page-1], page < len(s.pages), nil
+}
+
+func TestRegistrySearchPage(t *testing.T) {
+	a1, a2, b := Listing{Ref: Ref{"aa", "1"}}, Listing{Ref: Ref{"aa", "2"}}, Listing{Ref: Ref{"bb", "1"}}
+	r, err := NewRegistry(pagedStub{stub{code: "aa"}, [][]Listing{{a1}, {a2}}}, stub{code: "bb", found: []Listing{b}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, failed, more := r.SearchPage(context.Background(), "q", 1)
+	if !reflect.DeepEqual(found, []Listing{a1, b}) || len(failed) != 0 || !more {
+		t.Fatalf("page 1: %v %v %v", found, failed, more)
+	}
+	// A shop that cannot page is not asked again.
+	found, failed, more = r.SearchPage(context.Background(), "q", 2)
+	if !reflect.DeepEqual(found, []Listing{a2}) || len(failed) != 0 || more {
+		t.Fatalf("page 2: %v %v %v", found, failed, more)
+	}
+}

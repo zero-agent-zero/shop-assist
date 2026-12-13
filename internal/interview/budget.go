@@ -25,9 +25,10 @@ func (e *BudgetShortError) Error() string {
 	return fmt.Sprintf("budget short: at least %d tomans", e.MinTomans)
 }
 
-// displayOnly matches graphics cards that only drive a screen (GT 710, 730
-// and their like), which no build that needs a graphics card should get.
-var displayOnly = regexp.MustCompile(`\bgt ?-?(210|220|610|620|630|640|710|720|730|740|1030)([^0-9]|$)`)
+// displayOnly matches graphics cards that only drive a screen (GT 710, HD
+// 6450, R5 230, Quadro T400 and their like), which no build that needs a
+// graphics card should get.
+var displayOnly = regexp.MustCompile(`\bgt ?-?(210|220|610|620|630|640|710|720|730|740|1030)([^0-9]|$)|\bn730|\bhd ?-?[4-8][0-9]{3}\b|\br[57] ?-?2[0-4]0\b|\bnvs\b|\bt[46]00\b`)
 
 // withoutDisplayOnly drops those cards, unless nothing else is left.
 func withoutDisplayOnly(list []candidate) []candidate {
@@ -78,33 +79,33 @@ func priceTargets(needs Needs, lists map[builder.Category][]candidate) (Needs, m
 		part.Share = float64(target) / float64(needs.BudgetTomans)
 		parts[slot] = part
 		// floor+spare is the dearest the slot can be with every other at its cheapest.
-		out[slot] = spread(list, target, floor+spare)
+		out[slot] = shortlist(slot, list, target, floor+spare, slices.Contains(needs.Priorities, PriorityWifi))
 	}
 	needs.Parts = parts
 	return needs, out
 }
 
-// spread keeps at most maxPerSource candidates across the prices the budget
+// spread keeps at most limit candidates across the prices the budget
 // can reach: the cheapest, the dearest affordable, the one nearest the target
 // and others evenly between, with one step above when there is room.
-func spread(list []candidate, target, ceiling int64) []candidate {
+func spread(list []candidate, target, ceiling int64, limit int) []candidate {
 	list = slices.Clone(list)
 	slices.SortStableFunc(list, func(a, b candidate) int { return int(sign(a.line() - b.line())) })
-	if len(list) <= maxPerSource {
+	if len(list) <= limit {
 		return list
 	}
 	reach := 0
 	for reach < len(list) && list[reach].line() <= ceiling {
 		reach++
 	}
-	reach = min(max(reach+1, maxPerSource), len(list))
+	reach = min(max(reach+1, limit), len(list))
 	list = list[:reach]
-	if len(list) <= maxPerSource {
+	if len(list) <= limit {
 		return list
 	}
 	keep := map[int]bool{}
-	for i := range maxPerSource {
-		keep[i*(len(list)-1)/(maxPerSource-1)] = true
+	for i := range limit {
+		keep[i*(len(list)-1)/(limit-1)] = true
 	}
 	nearest := 0
 	for i, c := range list {
@@ -123,7 +124,7 @@ func spread(list []candidate, target, ceiling int64) []candidate {
 		delete(keep, swap)
 		keep[nearest] = true
 	}
-	out := make([]candidate, 0, maxPerSource)
+	out := make([]candidate, 0, limit)
 	for i, c := range list {
 		if keep[i] {
 			out = append(out, c)

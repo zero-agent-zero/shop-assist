@@ -150,6 +150,12 @@ func (r *run) crossCheckPicks(ctx context.Context, a *attempt) *attempt {
 		if c, ok := a.picks[slot]; ok {
 			parts = append(parts, c)
 		}
+		// The alternatives are shown with their shops too.
+		for _, id := range a.alts[slot][:min(len(a.alts[slot]), maxAlts)] {
+			if c, ok := findCandidate(r.cands[slot], id); ok {
+				parts = append(parts, c)
+			}
+		}
 	}
 	r.crossCheck(ctx, parts)
 	for slot, c := range a.picks {
