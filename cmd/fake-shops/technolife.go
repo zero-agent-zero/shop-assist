@@ -20,7 +20,7 @@ type technolifeItem struct {
 }
 
 // technolifeItems holds one graphics card Digikala's fixtures also sell, at a
-// lower price, and one case only Technolife sells.
+// lower price, one case only Technolife sells, and both of Digikala's cases.
 var technolifeItems = []technolifeItem{
 	{
 		code: "TLP-40000071", match: "dual geforce rtx 4060",
@@ -34,6 +34,20 @@ var technolifeItems = []technolifeItem{
 		name:  "کیس کامپیوتر ان زی ایکس تی مدل H7 Flow",
 		model: "NZXT H7 Flow Computer Case",
 		price: 6_000_000,
+		specs: [][2]string{{"فرم فاکتور", "ATX"}},
+	},
+	// Digikala's two cases, cheaper here. A general search for cases does not
+	// list them, only their own names do, as on the real site.
+	{
+		code: "TLP-40000011", match: "lancool 216",
+		name:  "کیس گیمینگ لیان لی مدل Lancool 216",
+		price: 3_200_000,
+		specs: [][2]string{{"فرم فاکتور", "ATX"}},
+	},
+	{
+		code: "TLP-40000012", match: "pop air",
+		name:  "کیس فرکتال دیزاین مدل Pop Air",
+		price: 3_900_000,
 		specs: [][2]string{{"فرم فاکتور", "ATX"}},
 	},
 }

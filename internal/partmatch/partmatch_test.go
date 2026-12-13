@@ -225,3 +225,18 @@ func TestDecideReportsPairsLeftWithoutAVerdict(t *testing.T) {
 		t.Fatalf("asked again (calls %d)", chat.calls)
 	}
 }
+
+// Identical titles are joined while the relay is down, and over a wrong
+// verdict stored earlier.
+func TestSameTitlesJoinWithoutTheModel(t *testing.T) {
+	dk, tl := ref("digikala", "14487529"), ref("technolife", "77660")
+	list := []shop.Listing{listing("digikala", "14487529", "کیس کامپیوتر گرین مدل Hiwa Plus"), listing("technolife", "77660", "کیس کامپیوتر گرین مدل Hiwa Plus")}
+	for _, o := range []Options{{Chat: &fakeChat{err: errors.New("down")}}, {StoredOnly: true}} {
+		store := newStore(dk, tl)
+		store.matches[postgres.OrderedPair(dk, tl)] = false
+		o.Store = store
+		if !New(o).Decide(context.Background(), builder.Case, list) || len(store.merged) != 1 || !store.matches[postgres.OrderedPair(dk, tl)] {
+			t.Fatalf("merged %+v, stored %+v", store.merged, store.matches)
+		}
+	}
+}

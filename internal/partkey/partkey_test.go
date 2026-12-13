@@ -99,3 +99,23 @@ func TestKeyReadsPersianSizes(t *testing.T) {
 		t.Fatalf("unread size gave %q", k)
 	}
 }
+
+func TestSameTitle(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		// Both shops' titles on 2026-12-13; no number, so no Key.
+		{"کیس کامپیوتر گرین مدل Hiwa Plus", "کیس کامپیوتر گرین مدل Hiwa Plus", true},
+		{"کیس كامپيوتر گرین مدل HIWA PLUS", "کیس گرین Hiwa  Plus", true},
+		{"کیس کامپیوتر گرین مدل Hiwa Plus", "کیس کامپیوتر گرین مدل HIWA", false},
+		{"کیس کامپیوتر گرین", "کیس کامپیوتر گرین", false}, // names no model
+		{"منبع تغذیه کامپیوتر تسکو مدل TP 570N", "منبع تغذیه کامپیوتر 230 وات تسکو مدل TP 570N", false},
+		{"رم ۱۶ گیگابایت کینگستون FURY", "رم 16 گیگابایت کینگستون Fury", true},
+		{"رم 8 گیگابایت کینگستون FURY", "رم 16 گیگابایت کینگستون Fury", false},
+	} {
+		if got := SameTitle(tc.a, tc.b); got != tc.want {
+			t.Errorf("%q, %q: %v", tc.a, tc.b, got)
+		}
+	}
+}

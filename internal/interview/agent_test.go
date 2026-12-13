@@ -314,12 +314,18 @@ func TestSuggestReturnsAgentErrorWithoutTimeForPick(t *testing.T) {
 type fakeFill struct {
 	held, released int
 	hunted         map[builder.Category]int
+	compare        func(map[builder.Category][]shop.Listing)
 }
 
 func (f *fakeFill) Enqueue(builder.Category, []shop.Listing) {}
 func (f *fakeFill) Hold() func() {
 	f.held++
 	return func() { f.released++ }
+}
+func (f *fakeFill) Compare(_ context.Context, parts map[builder.Category][]shop.Listing) {
+	if f.compare != nil {
+		f.compare(parts)
+	}
 }
 func (f *fakeFill) Hunt(category builder.Category, listings []shop.Listing) {
 	if f.hunted == nil {

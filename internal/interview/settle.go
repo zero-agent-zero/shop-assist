@@ -60,17 +60,21 @@ func incompatible(a *attempt) bool {
 func overMargin(total, budget int64) bool { return total > budget+budget/budgetMargin }
 
 // settle has the last word on a build: parts that do not fit together are
-// never returned, whatever the budget. When the build misfits or is over
+// never returned, whatever the budget. Its parts are first compared across
+// the shops, so each is bought where it costs least. When the build misfits or is over
 // budget, the cheapest build that fits takes its place if it is better. One
 // that costs clearly more than the budget is asked about first, unless the
 // visitor already said to build anyway.
 func (r *run) settle(ctx context.Context, a *attempt) (*attempt, error) {
+	a = r.crossCheckPicks(ctx, a)
 	if misfits(a) > 0 || slices.Contains(a.failures, "budget") {
 		ctx, cancel := context.WithTimeout(ctx, settleTimeout)
 		defer cancel()
-		if next := r.cheapestCompatible(ctx, a); next != nil && (misfits(next) < misfits(a) ||
-			misfits(next) == misfits(a) && next.review.TotalTomans < a.review.TotalTomans) {
-			a = next
+		if next := r.cheapestCompatible(ctx, a); next != nil {
+			next = r.crossCheckPicks(ctx, next)
+			if misfits(next) < misfits(a) || misfits(next) == misfits(a) && next.review.TotalTomans < a.review.TotalTomans {
+				a = next
+			}
 		}
 	}
 	if incompatible(a) {

@@ -144,6 +144,52 @@ func (f *Filler) Fill(ctx context.Context, category builder.Category, shown []sh
 	return out
 }
 
+// compareWorkers bounds the comparisons Compare has in flight: the relay
+// stalls when it gets more than a few calls at a time.
+const compareWorkers = 2
+
+// Compare searches the shops missing from the parts and has the matcher join
+// what is the same product, all now: for a build about to be shown. What ctx
+// leaves undecided is compared again in the background.
+func (f *Filler) Compare(ctx context.Context, parts map[builder.Category][]shop.Listing) {
+	if f == nil {
+		return
+	}
+	slots := make(chan struct{}, compareWorkers)
+	var wg sync.WaitGroup
+	for category, listings := range parts {
+		wg.Go(func() {
+			for _, t := range f.lookup(ctx, category, listings, len(listings), 2) {
+				if len(t.found) == 0 || f.o.Match == nil {
+					continue
+				}
+				group := append([]shop.Listing{t.from}, withTwins(t.from, t.found)...)
+				slots <- struct{}{}
+				decided := f.o.Match.Decide(ctx, category, group)
+				<-slots
+				if !decided {
+					f.later(category, group, 0)
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// withTwins leaves out the other listings of a shop that has one with the
+// part's very title: there is nothing to ask the model about them.
+func withTwins(from shop.Listing, found []shop.Listing) []shop.Listing {
+	twin := map[string]bool{}
+	for _, l := range found {
+		if partkey.SameTitle(from.Title, l.Title) {
+			twin[l.Ref.Shop] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(found), func(l shop.Listing) bool {
+		return twin[l.Ref.Shop] && !partkey.SameTitle(from.Title, l.Title)
+	})
+}
+
 // Enqueue leaves the listings to the background worker.
 func (f *Filler) Enqueue(category builder.Category, listings []shop.Listing) {
 	if f == nil || len(listings) == 0 {
@@ -363,6 +409,11 @@ func (f *Filler) decide(ctx context.Context, category builder.Category, listings
 	if f.o.Match == nil || f.o.Match.Decide(ctx, category, listings) || ctx.Err() != nil {
 		return
 	}
+	f.later(category, listings, tries)
+}
+
+// later queues an undecided comparison to be made again in a few minutes.
+func (f *Filler) later(category builder.Category, listings []shop.Listing, tries int) {
 	if tries+1 >= compareTries {
 		log.Printf("partfill: gave up comparing a %s after %d tries", category, tries+1)
 		return
@@ -512,7 +563,7 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 			kept := false
 			defer func() { f.miss(j.code, j.t.words, !kept) }()
 			for _, l := range found {
-				if l.Ref.Shop != j.code || !containsAll(partkey.ModelWords(l.TitleEn, l.Title), j.t.words) {
+				if l.Ref.Shop != j.code || !mayBe(l, j.t) {
 					continue
 				}
 				kept = true
@@ -534,6 +585,18 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 		f.store(ctx, category, all)
 	}
 	return used
+}
+
+// mayBe reports whether a found listing may be the part: its title holds all
+// of the part's model words. One shop may give an English title ("Lian Li
+// Lancool 216 Gaming Case") and the other only a Persian one that names the
+// model alone, so the Persian titles are compared by themselves too.
+func mayBe(l shop.Listing, t *target) bool {
+	if containsAll(partkey.ModelWords(l.TitleEn, l.Title), t.words) {
+		return true
+	}
+	want := partkey.ModelWords("", t.from.Title)
+	return len(want) > 0 && (len(want) > 1 || len(want[0]) >= 3) && containsAll(partkey.ModelWords("", l.Title), want)
 }
 
 // containsAll reports whether every word of want is in words (both sorted).

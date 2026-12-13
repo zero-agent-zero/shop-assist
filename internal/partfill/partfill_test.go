@@ -298,3 +298,28 @@ func TestComparisonsStopAfterTheirTries(t *testing.T) {
 		t.Fatalf("calls %d, queued %d", len(match.calls), len(f.retries))
 	}
 }
+
+func TestCompareDecidesNowAndLeavesTheRestForLater(t *testing.T) {
+	shops, store, match := technolifeCases(), &fakeStore{}, &fakeMatch{undecided: 1}
+	f := New(Options{Shops: shops, Store: store, Match: match})
+	f.Compare(context.Background(), map[builder.Category][]shop.Listing{builder.Case: {dk("485047", "کیس کامپیوتر گرین مدل AVA")}})
+	// AVA Plus is not asked about: the shop lists the very title.
+	if len(match.calls) != 1 || strings.Join(match.calls[0], " ") != "digikala:485047 technolife:10698" {
+		t.Fatalf("calls %v", match.calls)
+	}
+	if len(f.retries) != 1 {
+		t.Fatalf("retries %+v", f.retries)
+	}
+}
+
+// Digikala gives an English title too, Technolife only the same Persian one.
+func TestFillFindsThePersianTitleOfAPartWithAnEnglishOne(t *testing.T) {
+	title := "کیس گیمینگ لیان لی مدل Lancool 216"
+	shops := &fakeShops{shops: map[string][]shop.Listing{"technolife": {tl("1", title), tl("2", "کیس لیان لی مدل Lancool 207")}}}
+	from := dk("40000011", title)
+	from.TitleEn = "Lian Li Lancool 216 Gaming Case"
+	got := New(Options{Shops: shops, Store: &fakeStore{}}).Fill(context.Background(), builder.Case, []shop.Listing{from}, 8)
+	if len(got) != 1 || got[0].Ref.ID != "1" {
+		t.Fatalf("got %+v", got)
+	}
+}

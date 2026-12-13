@@ -5,11 +5,13 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/partoffers"
 	"shop-assist/internal/pricing"
 	"shop-assist/internal/shop"
 )
@@ -70,13 +72,21 @@ type PartMatcher interface {
 // them (partfill.Filler).
 type PartFiller interface {
 	Fill(ctx context.Context, category builder.Category, shown []shop.Listing, limit int) []shop.Listing
+	// Enqueue leaves the rest to the background.
+	Enqueue(category builder.Category, listings []shop.Listing)
 }
 
 // fillParts bounds the parts a search looks up in other shops while the user waits.
-const fillParts = 8
+const fillParts = 16
 
 // fillBudget bounds that lookup.
 const fillBudget = 7 * time.Second
+
+// searchWrite covers a search with its checks, lookups and comparison.
+const searchWrite = 45 * time.Second
+
+// knownBudget bounds pricing the shops already known to sell a shown part.
+const knownBudget = 4 * time.Second
 
 type prices struct {
 	parts productRefresher
@@ -172,6 +182,8 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "invalid_query")
 		return
 	}
+	// Comparing the shops can pass the server's default write deadline.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(searchWrite))
 	found, failed := p.source.Search(r.Context(), query)
 	if len(found) == 0 && len(failed) > 0 {
 		apiError(w, http.StatusBadGateway, "shop_unavailable")
@@ -189,6 +201,7 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 			ctx, cancel := context.WithTimeout(r.Context(), fillBudget)
 			added = p.fill.Fill(ctx, category, kept, fillParts)
 			cancel()
+			p.fill.Enqueue(category, kept)
 		}
 		kept = append(kept, added...)
 		if p.match != nil {
@@ -199,6 +212,7 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 	} else {
 		p.refreshKnown(r.Context(), found)
 	}
+	found = append(found, p.knownOffers(r.Context(), found)...)
 	now := p.now().UTC()
 	refs := make([]shop.Ref, 0, len(found))
 	for _, listing := range found {
@@ -216,6 +230,40 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		Parts       []partResult `json:"parts"`
 		FailedShops []string     `json:"failedShops"`
 	}{groupParts(found, signed, ids, p.describe(r.Context(), ids)), failed})
+}
+
+// knownOffers prices the shown parts in the shops known to sell them that
+// this search did not return them from, so every shop's price is compared.
+func (p *prices) knownOffers(ctx context.Context, found []shop.Listing) []shop.Listing {
+	store, ok := p.parts.(partoffers.Store)
+	if !ok || len(found) == 0 {
+		return nil
+	}
+	refs := make([]shop.Ref, len(found))
+	for i, l := range found {
+		refs[i] = l.Ref
+	}
+	ids := p.partIDs(ctx, refs)
+	at := map[int64]int{}
+	var parts [][]shop.Listing
+	for _, l := range found {
+		id := ids[l.Ref]
+		if id == 0 {
+			continue
+		}
+		i, ok := at[id]
+		if !ok {
+			i = len(parts)
+			at[id] = i
+			parts = append(parts, nil)
+		}
+		parts[i] = append(parts[i], l)
+	}
+	live, cancel := context.WithTimeout(ctx, knownBudget)
+	defer cancel()
+	added := slices.Concat(partoffers.Missing(live, store, p.source, parts)...)
+	p.refreshKnown(ctx, added)
+	return added
 }
 
 // keepOrder returns the listings of all that are in kept or unchecked, in

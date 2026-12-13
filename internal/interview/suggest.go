@@ -81,6 +81,9 @@ type Options struct {
 		// Hunt queues the build's parts for the model's own shop searches
 		// when their titles find nothing in a shop.
 		Hunt(category builder.Category, listings []shop.Listing)
+		// Compare looks the parts up now in the shops that did not show them
+		// and joins what is the same product, within ctx.
+		Compare(ctx context.Context, parts map[builder.Category][]shop.Listing)
 	}
 	// Check drops search results that are not the slot's part before they
 	// are stored or offered; nil keeps them all.
@@ -260,7 +263,12 @@ func (s *Suggester) Suggest(ctx context.Context, needs Needs, locale string, all
 	r.previewCheapest(ctx)
 	// Priced only now: preload dropped the parts that pair with nothing (an
 	// old CPU with no board here), whose low prices would hide a short budget.
-	least := r.minimumCompatible()
+	least, cheapestParts := r.cheapestFitting()
+	if overMargin(least, needs.BudgetTomans) && !needs.AcceptOver {
+		// Another shop may sell these for less: look before saying no.
+		r.crossCheck(ctx, cheapestParts)
+		least = r.minimumCompatible()
+	}
 	if overMargin(least, needs.BudgetTomans) && !needs.AcceptOver {
 		return Result{}, &BudgetShortError{MinTomans: least}
 	}

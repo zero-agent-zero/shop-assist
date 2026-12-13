@@ -176,3 +176,41 @@ func TestCheapestFittingCoversPower(t *testing.T) {
 		t.Fatalf("got %d with %d parts", got, len(parts))
 	}
 }
+
+// Production, 2026-12-13: the Green Hiwa Plus case was shown at one shop only
+// because nobody had looked it up in the other one yet.
+func TestSuggestComparesAPartSeenForTheFirstTime(t *testing.T) {
+	r := newRig(baseParts())
+	dkCase, other, price := dkRef(dkID("case-a")), shop.Ref{Shop: "technolife", ID: "77660"}, int64(1_700_000)
+	parts := &joinedParts{offers: map[shop.Ref][]builder.Offer{}}
+	compared := 0
+	s := r.suggester()
+	s.o.Parts = parts
+	s.o.Shops = livePrices{r.prices, map[shop.Ref]shop.Listing{other: {Ref: other, Title: "case-a", PriceTomans: &price, InStock: true}}}
+	s.o.Fill = &fakeFill{compare: func(m map[builder.Category][]shop.Listing) {
+		for _, list := range m {
+			compared += len(list)
+		}
+		// The lookup by title finds it in the other shop and joins the two.
+		parts.offers[dkCase] = []builder.Offer{{Shop: "technolife", ListingID: "77660", Title: "case-a"}}
+	}}
+	r.chat.replies["Step: pick"] = []string{pickReply(goodPicks, nil)}
+	res, err := s.Suggest(context.Background(), needsFor(t, 60_000_000, true), "en", r.allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box := selectionFor(res, builder.Case)
+	if box.Offer.Shop != "technolife" || *box.PriceTomans != price || len(box.Specs.FormFactors) == 0 {
+		t.Fatalf("case %+v offer %+v", box, box.Offer)
+	}
+	if others := res.OtherOffers[other.String()]; len(others) != 1 || others[0].Shop != "digikala" {
+		t.Fatalf("other offers %+v", res.OtherOffers)
+	}
+	var total int64
+	for _, sel := range res.Selections {
+		total += lineOf(sel)
+	}
+	if total != res.TotalTomans || compared != 8 || !res.Passing {
+		t.Fatalf("total %d of %d, compared %d, failures %v", res.TotalTomans, total, compared, res.Failures)
+	}
+}

@@ -17,6 +17,7 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
+	"shop-assist/internal/partkey"
 	"shop-assist/internal/postgres"
 	"shop-assist/internal/shop"
 )
@@ -125,6 +126,26 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 		log.Print("partmatch: could not load verdicts")
 		return false
 	}
+	// The same title is the same product: joined at once, whatever the model
+	// said or whether it can be asked.
+	titles := make(map[shop.Ref]string, len(stored))
+	for _, l := range stored {
+		titles[l.Ref] = l.Title
+	}
+	same := map[postgres.MatchPair]bool{}
+	for _, p := range pairs {
+		if partkey.SameTitle(titles[p.A], titles[p.B]) {
+			known[p], same[p] = true, true
+			if _, err := m.o.Store.MergeListingParts(ctx, p.A, p.B); err != nil {
+				log.Print("partmatch: could not join parts")
+			}
+		}
+	}
+	if len(same) > 0 {
+		if err := m.o.Store.SaveListingMatches(ctx, same); err != nil {
+			log.Print("partmatch: could not save verdicts")
+		}
+	}
 	var unknown bool
 	for _, p := range pairs {
 		if _, ok := known[p]; !ok {
@@ -141,11 +162,11 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 	}
 	decided = true
 	for _, p := range pairs {
-		same, ok := known[p]
+		match, ok := known[p]
 		if !ok {
 			decided = false
 		}
-		if !same {
+		if !match || same[p] {
 			continue
 		}
 		// Parts joined earlier in this loop change the ids, so each merge

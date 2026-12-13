@@ -5,8 +5,10 @@ package partkey
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"shop-assist/internal/builder"
 )
@@ -101,6 +103,29 @@ func ModelWords(titleEn, title string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// fillers are the words of a Persian title that say nothing of the product.
+var fillers = map[string]bool{"کامپیوتر": true, "مدل": true}
+
+var sameLetters = strings.NewReplacer("ي", "ی", "ك", "ک", "ۀ", "ه", "أ", "ا", "\u200c", " ", "\u200f", " ", "\u200e", " ")
+
+// SameTitle reports whether two shops' listings have the same title, apart
+// from case, spacing, punctuation, letter forms and filler words, and the
+// title names a model. That is the same product even when the model has no
+// number for a Key ("Hiwa Plus").
+func SameTitle(titleA, titleB string) bool {
+	a := titleWords(titleA)
+	if len(a) < 3 || !slices.Equal(a, titleWords(titleB)) {
+		return false
+	}
+	return slices.ContainsFunc(ModelWords("", titleA), func(w string) bool { return len(w) >= 3 })
+}
+
+func titleWords(title string) []string {
+	s, _ := persianSizes(sameLetters.Replace(title))
+	words := strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '+' })
+	return slices.DeleteFunc(words, func(w string) bool { return fillers[w] })
 }
 
 var knownBrand = func() map[string]bool {

@@ -13,7 +13,6 @@ const steps = fa.interview.steps
 const fakeRelay = process.env.PLAYWRIGHT_FAKE_RELAY_URL ?? 'http://fake-shops:8081'
 const graphicsProductId = 40000071
 const graphicsSource = 'https://fake-shops/pages/rtx4060.html'
-const technolifeOfferUrl = 'https://www.technolife.com/product-1'
 const requiredCategories = ['case', 'motherboard', 'cpu', 'cooler', 'memory', 'storage', 'graphics', 'power'] as const
 
 async function fitsViewport(page: Page) {
@@ -37,17 +36,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/interview/suggest', async route => {
     const response = await route.fetch({ timeout: 100_000 })
     await new Promise(resolve => setTimeout(resolve, 1500))
-    if (!response.ok()) return route.fulfill({ response })
-    // The fake shops list no interview pick twice, so a second shop is added for the graphics card.
-    const json = await response.json()
-    const offer = (json.selections as { category: string; offer?: { shop: string; listingId: string; priceTomans: number } }[])
-      .find(selection => selection.category === 'graphics')?.offer
-    if (offer) {
-      json.otherOffers = { ...json.otherOffers, [`${offer.shop}:${offer.listingId}`]: [{
-        ...offer, shop: 'technolife', listingId: 'TLP-1', url: technolifeOfferUrl, priceTomans: offer.priceTomans + 2_000_000,
-      }] }
-    }
-    await route.fulfill({ response, json })
+    await route.fulfill({ response })
   })
 })
 
@@ -249,13 +238,20 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
     await expect(part).toBeVisible()
     await expect(part.locator('.money')).toHaveCount(1)
     await expect(part).toContainText(t.interview.inStock)
-    await expect(part.getByTestId('interview-price-source')).toContainText(fa.shops.digikala)
-    await expect(part.getByTestId('interview-price-source').locator('[data-shop-mark="digikala"]')).toBeVisible()
+    // Technolife sells the case and the card for less. Its general searches do not list them, so the
+    // build looks each picked part up there by name before it is shown.
+    const seller = category === 'case' || category === 'graphics' ? 'technolife' : 'digikala'
+    await expect(part.getByTestId('interview-price-source')).toContainText(fa.shops[seller])
+    await expect(part.getByTestId('interview-price-source').locator(`[data-shop-mark="${seller}"]`)).toBeVisible()
   }
   const otherShop = page.getByTestId('interview-part-graphics').getByTestId('interview-offers')
-  await expect(otherShop).toContainText(fa.shops.technolife)
-  await expect(otherShop.getByRole('link')).toHaveAttribute('href', technolifeOfferUrl)
-  await expect(page.getByTestId('interview-offers')).toHaveCount(1)
+  await expect(otherShop).toContainText(fa.shops.digikala)
+  await expect(otherShop.getByRole('link')).toHaveAttribute('href', new RegExp(`dkp-${graphicsProductId}`))
+  const caseOffers = page.getByTestId('interview-part-case').getByTestId('interview-offers')
+  await expect(caseOffers).toContainText(fa.shops.digikala)
+  await expect(caseOffers).toContainText('گران‌تر')
+  await expect(page.getByTestId('interview-part-case').getByTestId('cheapest-offer')).toBeVisible()
+  await expect(page.getByTestId('interview-offers')).toHaveCount(2)
 
   // A pick the background later joins with another shop shows that shop
   // without reloading: the page asks again for picks with no other shop.
@@ -320,7 +316,8 @@ test('the read graphics card is stored with its web-sourced power', async ({ pag
   await expect.poll(async () => {
     const response = await page.request.get('/api/catalog')
     const parts: { ref?: string; fieldSources?: Record<string, string> }[] = await response.json()
-    return parts.find(part => part.ref === `digikala:${graphicsProductId}`)?.fieldSources?.powerWatts
+    // Both shops list the card; its ref is the cheaper shop's listing.
+    return parts.find(part => part.ref?.endsWith(String(graphicsProductId)))?.fieldSources?.powerWatts
   }, { timeout: 20_000 }).toBe('web')
 })
 

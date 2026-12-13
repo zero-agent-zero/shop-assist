@@ -134,6 +134,7 @@ type run struct {
 	locale       string
 	pairWarnings map[readKey]string
 	webReads     map[readKey]bool
+	crossed      map[string]bool // candidate ids looked up in every shop
 	// problem is the AI's own reason, in the visitor's language, when its
 	// answer held no usable build (a short budget, say).
 	problem string

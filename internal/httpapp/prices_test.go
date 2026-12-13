@@ -305,3 +305,43 @@ func TestPricesUnavailable(t *testing.T) {
 	fake := &fakeSource{searchErr: shop.ErrUnavailable}
 	expectError(t, priceCall(pricesMux(fake), "GET", searchPath("ryzen"), "", ""), 502, "shop_unavailable")
 }
+
+// knownParts is a store in which listings 7 and 70 are one part.
+type knownParts struct{ refreshed []shop.Listing }
+
+func (*knownParts) ObserveProducts(context.Context, builder.Category, string, []shop.Listing) error {
+	return nil
+}
+func (k *knownParts) RefreshKnownProducts(_ context.Context, l []shop.Listing) error {
+	k.refreshed = append(k.refreshed, l...)
+	return nil
+}
+func (*knownParts) PartIDs(_ context.Context, refs []shop.Ref) (map[shop.Ref]int64, error) {
+	out := map[shop.Ref]int64{}
+	for _, r := range refs {
+		out[r] = 349
+	}
+	return out, nil
+}
+func (*knownParts) PartOffers(context.Context, shop.Ref) ([]builder.Offer, error) {
+	return []builder.Offer{{Shop: "digikala", ListingID: "70", Title: "Hiwa Plus", URL: "https://dk/70"}, {Shop: "technolife", ListingID: "7"}}, nil
+}
+
+// Production, 2026-12-13: a search for cases returned the Hiwa Plus from
+// Technolife only and hid Digikala's lower price, though both were one part.
+func TestSearchShowsTheShopsKnownToSellAPart(t *testing.T) {
+	fake := &fakeSource{
+		results:  []shop.Listing{{Ref: shop.Ref{Shop: "technolife", ID: "7"}, Title: "Hiwa Plus", PriceTomans: tomans(6_550_000), InStock: true}},
+		products: map[int64]shop.Listing{70: {Ref: dkRef(70), Title: "Hiwa Plus", PriceTomans: tomans(6_520_000), InStock: true}},
+	}
+	mux := http.NewServeMux()
+	RegisterPrices(mux, fake, testSigner, testOrigin, &knownParts{})
+	w := priceCall(mux, "GET", searchPath("case"), "", "")
+	var body struct{ Parts []partResult }
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body.Parts) != 1 || len(body.Parts[0].Offers) != 2 {
+		t.Fatalf("body %s, %v", w.Body, err)
+	}
+	if o := body.Parts[0].Offers; o[0].Shop != "digikala" || *o[0].PriceTomans != 6_520_000 || o[0].URL != "https://dk/70" || o[1].Shop != "technolife" {
+		t.Fatalf("offers %+v", o)
+	}
+}
