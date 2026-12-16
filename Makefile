@@ -16,7 +16,7 @@ POSTGRES_PASSWORD ?= local-dev-only
 DEV_DATABASE_URL ?= postgres://shop_assist:$(POSTGRES_PASSWORD)@127.0.0.1:$(DB_HOST_PORT)/shop_assist?sslmode=disable
 # Browser origin the API accepts. Use http://127.0.0.1:3000 when testing the API directly (e.g. e2e).
 DEV_PUBLIC_ORIGIN ?= http://127.0.0.1:5173
-DEV_ENV = APP_ENV=staging EXPOSE_OTP=true MCP_HTTP=true \
+DEV_ENV = APP_ENV=staging EXPOSE_OTP=true \
 	DATABASE_URL='$(DEV_DATABASE_URL)' \
 	OTP_SECRET=local-development-secret-not-for-deploy-0000 \
 	PUBLIC_ORIGIN=$(DEV_PUBLIC_ORIGIN) LISTEN_ADDR=127.0.0.1:3000
@@ -29,7 +29,7 @@ COMPOSE_TEST = docker compose -f compose.test.yaml
 # Fails fast with a readable message instead of a socket error.
 DOCKER_CHECK = @docker info >/dev/null 2>&1 || { echo "Docker is not running. Start Docker Desktop and try again." >&2; exit 1; }
 
-.PHONY: help install dev db db-stop migrate dev-api run-api dev-web mcp test test-e2e build up down logs docker-dev docker-dev-down docker-dev-logs docker-test docker-check
+.PHONY: help install dev db db-stop migrate dev-api run-api dev-web test test-e2e build up down logs docker-dev docker-dev-down docker-dev-logs docker-test docker-check
 
 help: ## Show targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -72,9 +72,6 @@ run-api:
 
 dev-web: web/node_modules/.package-lock.json ## Run Vite on :5173 with /api proxied to :3000
 	npm run dev --prefix web
-
-mcp: ## Run the MCP server over stdio against the local database
-	@DATABASE_URL='$(DEV_DATABASE_URL)' go run ./cmd/shop-assist mcp
 
 # --- Checks ---------------------------------------------------------------------
 

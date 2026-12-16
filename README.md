@@ -1,8 +1,8 @@
 # Shop Assist
 
-Shop Assist is a shopping assistant organised into verticals. PC assembly is the first one, and laptops, mobile phones and home appliances are announced as coming soon. In the PC vertical, a visitor picks parts in the order they go into the case. Each choice is checked against the rest of the build, and the total stays visible in tomans. Signing in with an Iranian mobile number is needed only to save, and saved builds can be shared as read-only links. The interface is bilingual, Persian (RTL) by default and English (LTR), and the same engine is available to AI assistants through an MCP server.
+Shop Assist is a shopping assistant organised into verticals. PC assembly is the first one, and laptops, mobile phones and home appliances are announced as coming soon. In the PC vertical, a visitor picks parts in the order they go into the case. Each choice is checked against the rest of the build, and the total stays visible in tomans. Signing in with an Iranian mobile number is needed only to save, and saved builds can be shared as read-only links. The interface is bilingual, Persian (RTL) by default and English (LTR).
 
-> شاپ اسیست دستیار خرید برای اسمبل کامپیوتر است. قطعه‌ها به ترتیب نصب انتخاب می‌شوند، سازگاری هر قطعه همان لحظه بررسی می‌شود و جمع هزینه به تومان نمایش داده می‌شود. رابط کاربری فارسی و انگلیسی است و همین موتور از طریق سرور MCP در دسترس دستیارهای هوش مصنوعی قرار دارد.
+> شاپ اسیست دستیار خرید برای اسمبل کامپیوتر است. قطعه‌ها به ترتیب نصب انتخاب می‌شوند، سازگاری هر قطعه همان لحظه بررسی می‌شود و جمع هزینه به تومان نمایش داده می‌شود. رابط کاربری فارسی و انگلیسی است.
 
 ## What's in the box
 
@@ -17,7 +17,6 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 - **Help me choose** (optional): a short chat about use and budget, then the server suggests a whole build from Digikala search results and catalog parts, priced from Digikala and checked by the same rules. The AI only picks from the candidates; Go computes every price, total and check, shows the shortfall when the budget is too small, and offers alternatives per part. Digikala parts it suggests are verified in the background against the manufacturer's page or Wikipedia and, when every compatibility field is confirmed, the stored part is marked verified. Needs a shop in `SHOPS` and `OPENAI_API_KEY`, and a relay that supports tool calls; see [docs/deployment.md](docs/deployment.md).
 - **Custom parts** with optional specs, so off-catalog parts still take part in the checks.
 - **Accounts**: passwordless OTP sign-in by SMS, private saved builds, duplicate and delete, read-only share links that can be revoked, and a copy-to-clipboard parts list.
-- **MCP server** over stdio or HTTP. See [docs/mcp.md](docs/mcp.md).
 
 ## Architecture
 
@@ -28,7 +27,6 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 | Shops (registry, one client per shop) | `internal/shop`, `internal/shop/digikala` |
 | Stored parts and shop offers | `internal/postgres/specreads.go`, `internal/postgres/catalog.go` |
 | PostgreSQL storage and migrations | `internal/postgres` |
-| MCP server (stdio and Streamable HTTP) | `internal/mcp` |
 | React + TypeScript frontend | `web/src` |
 | Locale files (all UI text) | `web/src/i18n/locales/{fa,en}.json` |
 
@@ -66,16 +64,8 @@ make install                  # npm ci
 make dev                      # all in one: PostgreSQL in Docker, Go API on :3000, Vite on http://127.0.0.1:5173
 # or in two terminals:
 make dev-api                  # PostgreSQL in Docker + Go API on :3000
-make dev-web                  # Vite on http://127.0.0.1:5173 (proxies /api and /mcp)
+make dev-web                  # Vite on http://127.0.0.1:5173 (proxies /api)
 ```
-
-### MCP server
-
-```sh
-make mcp                      # stdio, uses the migrated local database
-```
-
-Set `MCP_HTTP=true` to also serve `http://127.0.0.1:3000/mcp`. Client setup for Claude Desktop and Claude Code is in [docs/mcp.md](docs/mcp.md).
 
 ## Tests
 

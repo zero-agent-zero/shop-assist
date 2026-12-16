@@ -79,7 +79,6 @@ services:
       DATABASE_URL: *database-url
       APP_ENV: staging
       EXPOSE_OTP: "true"
-      MCP_HTTP: "true"
       PUBLIC_ORIGIN: http://127.0.0.1:3000
       OTP_SECRET: test-only-secret-never-deploy-0000000
       LISTEN_ADDR: ":3000"

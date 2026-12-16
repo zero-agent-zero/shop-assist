@@ -17,7 +17,6 @@ import (
 	"shop-assist/internal/httpapp"
 	"shop-assist/internal/interview"
 	"shop-assist/internal/llm"
-	"shop-assist/internal/mcp"
 	"shop-assist/internal/partcheck"
 	"shop-assist/internal/partfill"
 	"shop-assist/internal/partmatch"
@@ -38,30 +37,7 @@ func main() {
 	}
 }
 
-// version is set at build time with -ldflags "-X main.version=...".
-var version = "dev"
-
 func run() error {
-	if len(os.Args) == 2 && os.Args[1] == "mcp" {
-		// Logs must not use stdout in an MCP stdio session.
-		log.SetOutput(os.Stderr)
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if os.Getenv("DATABASE_URL") == "" {
-			return errors.New("DATABASE_URL is required for MCP")
-		}
-		db, err := postgres.Open(ctx, os.Getenv("DATABASE_URL"))
-		if err != nil {
-			return err
-		}
-		defer db.Close()
-		ready, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		if err := db.Ready(ready); err != nil {
-			return errors.New("database unavailable or migrations required")
-		}
-		return mcp.New(db.Catalog, version).ServeStdio(ctx, os.Stdin, os.Stdout)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if len(os.Args) > 1 {
@@ -164,13 +140,7 @@ func run() error {
 	httpapp.RegisterSpecs(api, shops, reader, signer, cfg.PublicOrigin, daily)
 	httpapp.RegisterInterview(api, suggester, cfg.PublicOrigin, daily, cfg.InterviewBuildsPerHour)
 	httpapp.RegisterFeatures(api, httpapp.Features{Shops: shops.Codes(), AISpecs: reader != nil, Interview: suggester != nil})
-	var handler http.Handler = httpapp.NewRouter(assets, api, db.Ready, shops.ImageHosts())
-	if cfg.MCPHTTP {
-		root := http.NewServeMux()
-		root.Handle("/mcp", mcp.New(db.Catalog, version).HTTPHandler(cfg.PublicOrigin))
-		root.Handle("/", handler)
-		handler = root
-	}
+	handler := httpapp.NewRouter(assets, api, db.Ready, shops.ImageHosts())
 	return serve(appCtx, cfg.ListenAddr, httpapp.WithTrustedProxies(handler, cfg.TrustedProxies))
 }
 
@@ -193,7 +163,7 @@ func serve(ctx context.Context, addr string, handler http.Handler) error {
 	}
 }
 
-const usage = "usage: shop-assist [migrate|mcp]"
+const usage = "usage: shop-assist [migrate]"
 
 // shopFactories builds each shop's client from its configuration. A new shop
 // adds one entry here and its client package; nothing else changes.

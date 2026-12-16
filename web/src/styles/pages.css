@@ -97,13 +97,8 @@
 .rule-list h3 { font-size: var(--text-md); }
 .rule-list p { color: var(--ink-soft); font-size: var(--text-sm); }
 
-.mcp-card { display: grid; gap: var(--s5); align-items: center; padding: clamp(20px, 3vw, 32px); }
-.mcp-card h2 { font-size: var(--text-xl); margin-block-end: 6px; }
-.mcp-card p { color: var(--ink-soft); max-width: 68ch; }
-.mcp-glyph { display: grid; place-items: center; inline-size: 56px; block-size: 56px; border-radius: var(--radius); background: var(--showcase); color: var(--argb-a); }
-@media (min-width: 860px) { .mcp-card { grid-template-columns: auto 1fr auto; } }
-
 .final-cta { padding-block-start: 0; }
+.section-band + .final-cta { padding-block-start: clamp(48px, 7vw, 88px); }
 .final-card {
   display: grid; gap: var(--s4); justify-items: center; text-align: center; padding: clamp(32px, 6vw, 64px) var(--s6);
   border-radius: var(--radius-lg); background: var(--primary); color: var(--on-primary);

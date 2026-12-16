@@ -14,7 +14,6 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': api,
-      '/mcp': api,
     },
   },
 })

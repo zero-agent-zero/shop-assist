@@ -26,7 +26,6 @@
     "tagline": "A shopping assistant that checks the details before you buy.",
     "builder": "Open the builder",
     "checks": "What we check",
-    "mcp": "Use from your AI assistant",
     "disclaimer": "Compatibility covers the five rules listed on this site. Confirm details on the manufacturer page before you buy.",
     "pc": "PC assembly"
   },
@@ -201,9 +200,6 @@
     "step3Body": "Set a budget, name your build and send a read-only link to a friend or a shop.",
     "checksTitle": "What we check",
     "checksBody": "Five rules that catch the most common build mistakes. We tell you when we don't have enough data instead of guessing.",
-    "mcpTitle": "Use Shop Assist from your AI assistant",
-    "mcpBody": "Shop Assist includes an MCP server. Connect it to Claude Desktop or another MCP client and ask it to search parts or check a build — it runs on your own computer.",
-    "mcpCta": "Read the setup guide",
     "finalTitle": "Your next PC starts with the case",
     "finalBody": "No account needed to build. Sign in with your mobile number only when you want to save.",
     "badge": "Free · No sign-up to start",

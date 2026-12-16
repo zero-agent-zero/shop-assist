@@ -145,19 +145,6 @@ export function PcLanding() {
       </div>
     </section>
 
-    <section className="section" id="mcp" aria-labelledby="mcp-title">
-      <div className="container mcp-card card">
-        <span className="mcp-glyph" aria-hidden="true"><Icon name="terminal" size="lg" /></span>
-        <div>
-          <h2 id="mcp-title">{t('landing.mcpTitle')}</h2>
-          <p>{t('landing.mcpBody')}</p>
-        </div>
-        <a className="button secondary" href="https://github.com/zero-agent-zero/shop-assist/blob/main/docs/mcp.md" target="_blank" rel="noreferrer">
-          {t('landing.mcpCta')}<Icon name="external" size="sm" /><span className="visually-hidden">{t('common.opensNewTab')}</span>
-        </a>
-      </div>
-    </section>
-
     <section className="section final-cta">
       <div className="container">
         <div className="final-card">
