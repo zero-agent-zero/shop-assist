@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"shop-assist/internal/builder"
+	"shop-assist/internal/partkey"
 	"shop-assist/internal/partoffers"
 	"shop-assist/internal/pricing"
 	"shop-assist/internal/shop"
@@ -214,8 +215,17 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		// A search made for a part's slot drops what the AI says is not that
 		// part (phone screens under storage, laptops under CPU) and stores
 		// the rest, so the offers of other shops can be offered later.
-		// Results the AI could not check are shown but not stored.
+		// Results the AI could not check are shown, and stored only when their
+		// title names the category, a known maker and a model: a relay failure
+		// must not hide the other shops' prices.
 		kept, unchecked := p.check.Filter(r.Context(), category, found)
+		unchecked = slices.DeleteFunc(slices.Clone(unchecked), func(l shop.Listing) bool {
+			if !partkey.Sure(category, partkey.Title{Fa: l.Title, En: l.TitleEn}) {
+				return false
+			}
+			kept = append(kept, l)
+			return true
+		})
 		p.observe(r.Context(), category, kept)
 		var added []shop.Listing
 		if p.fill != nil {

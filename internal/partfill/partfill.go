@@ -1,9 +1,9 @@
 // Package partfill finds a part's listings in the shops that did not show
 // it. Each shop ranks a search its own way, and a shop may not return a
 // product for a general query that it returns for the product's own title;
-// so a part seen in one shop is searched by its title in the others. Only a
-// listing whose title holds all of the part's model words is taken (no AI
-// call, nothing unrelated stored); the matcher then decides, with the model,
+// so a part seen in one shop is searched by its title, maker and model in the
+// others. Only a listing whose title may be the part is taken (no AI call,
+// nothing unrelated stored); the matcher then decides, with the model,
 // which of them are the same product, and the store joins their parts.
 //
 // Fill does this at once for a search the user waits on. Enqueue leaves it
@@ -38,6 +38,11 @@ type Store interface {
 	PartShops(ctx context.Context, refs []shop.Ref) (map[shop.Ref][]string, error)
 }
 
+// lonely is implemented by a store that knows which parts one shop alone sells.
+type lonely interface {
+	SingleShopListings(ctx context.Context, every time.Duration, limit int) (map[builder.Category][]shop.Listing, error)
+}
+
 // Matcher joins the parts of listings that are the same product
 // (partmatch.Matcher). Decide is false when some pair got no verdict.
 type Matcher interface {
@@ -70,6 +75,7 @@ type Filler struct {
 	asked  map[string]time.Time // "shop|model words" -> when the shop was searched for it
 	missed map[string]bool      // "shop|model words" the title search found nothing for
 	hunted map[string]time.Time // "shop|model words" -> when the model searched for it
+	silent map[shop.Ref]int     // listings whose search a shop did not answer -> how often
 	failed time.Time            // last failed model call; hunts pause a minute after it
 	hourAt time.Time            // start of the current hunt hour
 	hours  int                  // hunts in it
@@ -95,6 +101,11 @@ type comparison struct {
 }
 
 const (
+	// searchTries and searchRetry bound the searches for a listing that a shop
+	// does not answer.
+	searchTries = 4
+	searchRetry = 2 * time.Minute
+
 	// compareRetry is how long after an undecided comparison (the relay
 	// failed, or the matcher paused after a failure) it is tried again, at
 	// most compareTries times in all.
@@ -109,7 +120,39 @@ const (
 	huntRetry     = 24 * time.Hour   // before the model searches a shop again for a part
 	maxAsked      = 5000
 	maxQueued     = 400
+
+	// sweepEvery is how often stored parts that one shop alone sells are looked
+	// up in the others, sweepParts at a time, each at most once per sweepAgain.
+	// Small batches: a restart loses the queue, and with it at most one batch
+	// for sweepAgain.
+	sweepEvery = 4 * time.Minute
+	sweepParts = 40
+	sweepAgain = 24 * time.Hour
 )
+
+// Sweep queues stored parts that only one shop is known to sell, now and then
+// every sweepEvery until ctx ends: a part nobody searches for again would otherwise
+// keep the result of its first comparison, however that went.
+func (f *Filler) Sweep(ctx context.Context) {
+	store, ok := f.o.Store.(lonely)
+	if !ok || len(f.o.Shops.Codes()) < 2 {
+		return
+	}
+	for {
+		found, err := store.SingleShopListings(ctx, sweepAgain, sweepParts)
+		if err != nil && ctx.Err() == nil {
+			log.Print("partfill: could not list the parts of one shop")
+		}
+		for category, listings := range found {
+			f.Enqueue(category, listings)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(sweepEvery):
+		}
+	}
+}
 
 // New builds a Filler.
 func New(o Options) *Filler {
@@ -128,7 +171,7 @@ func New(o Options) *Filler {
 	if o.HuntsPerHour <= 0 {
 		o.HuntsPerHour = 30
 	}
-	return &Filler{o: o, asked: map[string]time.Time{}, missed: map[string]bool{}, hunted: map[string]time.Time{},
+	return &Filler{o: o, asked: map[string]time.Time{}, missed: map[string]bool{}, hunted: map[string]time.Time{}, silent: map[shop.Ref]int{},
 		queue: map[builder.Category][]shop.Listing{}, queued: map[shop.Ref]bool{},
 		hunts: map[builder.Category][]shop.Listing{}, huntRef: map[shop.Ref]bool{}, wake: make(chan struct{}, 1)}
 }
@@ -138,8 +181,17 @@ func New(o Options) *Filler {
 // matches shown and found listings together.
 func (f *Filler) Fill(ctx context.Context, category builder.Category, shown []shop.Listing, limit int) []shop.Listing {
 	var out []shop.Listing
+	seen := map[shop.Ref]bool{}
+	for _, l := range shown {
+		seen[l.Ref] = true
+	}
 	for _, t := range f.lookup(ctx, category, shown, limit, 3) {
-		out = append(out, t.found...)
+		for _, l := range t.found {
+			if !seen[l.Ref] {
+				seen[l.Ref] = true
+				out = append(out, l)
+			}
+		}
 	}
 	return out
 }
@@ -163,7 +215,7 @@ func (f *Filler) Compare(ctx context.Context, parts map[builder.Category][]shop.
 				if len(t.found) == 0 || f.o.Match == nil {
 					continue
 				}
-				group := append([]shop.Listing{t.from}, withTwins(t.from, t.found)...)
+				group := append([]shop.Listing{t.from}, withTwins(category, t.from, t.found)...)
 				slots <- struct{}{}
 				decided := f.o.Match.Decide(ctx, category, group)
 				<-slots
@@ -176,17 +228,17 @@ func (f *Filler) Compare(ctx context.Context, parts map[builder.Category][]shop.
 	wg.Wait()
 }
 
-// withTwins leaves out the other listings of a shop that has one with the
-// part's very title: there is nothing to ask the model about them.
-func withTwins(from shop.Listing, found []shop.Listing) []shop.Listing {
+// withTwins leaves out the other listings of a shop that has one whose title
+// is surely the part: there is nothing to ask the model about them.
+func withTwins(category builder.Category, from shop.Listing, found []shop.Listing) []shop.Listing {
 	twin := map[string]bool{}
 	for _, l := range found {
-		if partkey.SameTitle(from.Title, l.Title) {
+		if like(category, from, l) == partkey.Same {
 			twin[l.Ref.Shop] = true
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(found), func(l shop.Listing) bool {
-		return twin[l.Ref.Shop] && !partkey.SameTitle(from.Title, l.Title)
+		return twin[l.Ref.Shop] && like(category, from, l) != partkey.Same
 	})
 }
 
@@ -316,14 +368,13 @@ func (f *Filler) compare(ctx context.Context, category builder.Category, targets
 			return
 		}
 		if len(t.found) > 0 && f.o.Match != nil {
-			f.decide(ctx, category, append([]shop.Listing{t.from}, t.found...), 0)
+			f.decide(ctx, category, append([]shop.Listing{t.from}, withTwins(category, t.from, t.found)...), 0)
 		}
 	}
 }
 
 type target struct {
 	words    []string
-	model    []string // the words another shop's title must hold (partkey.IdentityWords)
 	category builder.Category
 	from     shop.Listing
 	have     map[string]bool
@@ -424,6 +475,24 @@ func (f *Filler) Later(category builder.Category, listings []shop.Listing) {
 	}
 }
 
+// unanswered searches for a listing again in some minutes: a shop's passing
+// failure does not say that it has no such part.
+func (f *Filler) unanswered(category builder.Category, l shop.Listing) {
+	f.mu.Lock()
+	if len(f.silent) >= maxAsked {
+		f.silent = map[shop.Ref]int{}
+	}
+	f.silent[l.Ref]++
+	tries := f.silent[l.Ref]
+	if tries >= searchTries {
+		delete(f.silent, l.Ref)
+	}
+	f.mu.Unlock()
+	if tries < searchTries {
+		time.AfterFunc(time.Duration(tries)*searchRetry, func() { f.Enqueue(category, []shop.Listing{l}) })
+	}
+}
+
 // later queues an undecided comparison to be made again in a few minutes.
 func (f *Filler) later(category builder.Category, listings []shop.Listing, tries int) {
 	if tries+1 >= compareTries {
@@ -487,8 +556,7 @@ func (f *Filler) store(ctx context.Context, category builder.Category, listings 
 }
 
 // lookup searches, for up to limit parts of the listings, each shop that
-// does not sell the part yet, by the part's title, and stores the listings
-// whose titles hold all of its model words.
+// does not sell the part yet, and stores the listings that may be the part.
 func (f *Filler) lookup(ctx context.Context, category builder.Category, listings []shop.Listing, limit, workers int) []*target {
 	if f == nil || f.o.Shops == nil || f.o.Store == nil || len(listings) == 0 {
 		return nil
@@ -506,7 +574,7 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 		log.Print("partfill: could not look up parts' shops")
 	}
 	var targets []*target
-	byWords := map[string]*target{}
+	byWords := map[string][]*target{}
 	seen := map[shop.Ref]bool{}
 	for _, l := range listings {
 		seen[l.Ref] = true
@@ -515,12 +583,17 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 			continue
 		}
 		key := strings.Join(words, " ")
-		t := byWords[key]
-		if t == nil {
-			t = &target{words: words, model: partkey.IdentityWords(category, l.TitleEn, l.Title), category: category, from: l, have: map[string]bool{}}
-			byWords[key] = t
-			targets = append(targets, t)
+		// Sizes, kits, laptop and desktop memory can share their Latin words:
+		// what one shop sells of one says nothing of another.
+		at := slices.IndexFunc(byWords[key], func(t *target) bool {
+			return l.Ref == t.from.Ref || like(category, t.from, l) == partkey.Same
+		})
+		if at < 0 {
+			at = len(byWords[key])
+			byWords[key] = append(byWords[key], &target{words: words, category: category, from: l, have: map[string]bool{}})
+			targets = append(targets, byWords[key][at])
 		}
+		t := byWords[key][at]
 		t.have[l.Ref.Shop] = true
 		for _, code := range selling[l.Ref] {
 			t.have[code] = true
@@ -538,7 +611,7 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 		}
 		var mine []job
 		for _, code := range codes {
-			if !t.have[code] && f.due(code, t.words) {
+			if !t.have[code] && f.due(code, t.from.Title) {
 				mine = append(mine, job{t, code})
 			}
 		}
@@ -563,27 +636,13 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 			case <-ctx.Done():
 				return
 			}
-			title := j.t.from.Title
-			if utf8.RuneCountInString(title) > maxQueryRunes {
-				title = string([]rune(title)[:maxQueryRunes])
-			}
-			found, err := f.o.Shops.SearchShop(ctx, j.code, title)
-			if err != nil {
+			found, ok := f.searchFor(ctx, j.t, j.code)
+			if !ok {
+				log.Printf("partfill: %s did not answer a %s search", j.code, category)
+				f.unanswered(category, j.t.from)
 				return
 			}
-			if !slices.ContainsFunc(found, func(l shop.Listing) bool { return l.Ref.Shop == j.code && mayBe(l, j.t) }) {
-				// A shop's search often finds nothing for another shop's long
-				// title and the part for its maker and model alone.
-				short := partkey.ShortQuery(category, j.t.from.TitleEn, j.t.from.Title)
-				if short != "" && short != title {
-					more, err := f.o.Shops.SearchShop(ctx, j.code, short)
-					if err != nil {
-						return
-					}
-					found = append(slices.Clone(found), more...)
-				}
-			}
-			f.done(j.code, j.t.words)
+			f.done(j.code, j.t.from.Title)
 			kept := false
 			defer func() { f.miss(j.code, j.t.words, !kept) }()
 			for _, l := range found {
@@ -591,9 +650,9 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 					continue
 				}
 				kept = true
+				// Found for another part too, it still has to be compared with this one.
 				mu.Lock()
-				if !seen[l.Ref] {
-					seen[l.Ref] = true
+				if !slices.ContainsFunc(j.t.found, func(o shop.Listing) bool { return o.Ref == l.Ref }) {
 					j.t.found = append(j.t.found, l)
 				}
 				mu.Unlock()
@@ -603,7 +662,12 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 	wg.Wait()
 	var all []shop.Listing
 	for _, t := range used {
-		all = append(all, t.found...)
+		for _, l := range t.found {
+			if !seen[l.Ref] {
+				seen[l.Ref] = true
+				all = append(all, l)
+			}
+		}
 	}
 	if len(all) > 0 {
 		f.store(ctx, category, all)
@@ -611,23 +675,53 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 	return used
 }
 
-// mayBe reports whether a found listing may be the part: its title holds all
-// of the part's model words, however the shop splits them. One shop may give
-// an English title ("Lian Li Lancool 216 Gaming Case") and the other only a
-// Persian one that names the model alone, so the Persian titles are compared
-// by themselves too.
-func mayBe(l shop.Listing, t *target) bool {
-	if partkey.SameTitle(t.from.Title, l.Title) || partkey.Holds(l.TitleEn, l.Title, t.model) {
-		return true
+// searchFor searches a shop for the part: by its whole title, then by its
+// maker and model alone while nothing that is surely the part was found. A
+// look-alike does not end it: shops answer a long title with other models.
+// It is false when the shop did not answer.
+func (f *Filler) searchFor(ctx context.Context, t *target, code string) ([]shop.Listing, bool) {
+	title := t.from.Title
+	if utf8.RuneCountInString(title) > maxQueryRunes {
+		title = string([]rune(title)[:maxQueryRunes])
 	}
-	want := partkey.IdentityWords(t.category, "", t.from.Title)
-	return (len(want) > 1 || len(want) == 1 && len(want[0]) >= 3) && partkey.Holds("", l.Title, want)
+	queries := append([]string{title}, partkey.Queries(t.category, partkey.Title{Fa: t.from.Title, En: t.from.TitleEn})...)
+	var all []shop.Listing
+	for i, query := range queries {
+		if i > 0 && query == title {
+			continue
+		}
+		found, err := f.o.Shops.SearchShop(ctx, code, query)
+		if err != nil {
+			return nil, false
+		}
+		all = append(all, found...)
+		if slices.ContainsFunc(found, func(l shop.Listing) bool {
+			return l.Ref.Shop == code && mayBe(l, t) && like(t.category, t.from, l) == partkey.Same
+		}) {
+			break
+		}
+	}
+	return all, true
 }
 
-func (f *Filler) due(code string, words []string) bool {
+// like compares two listings by their titles.
+func like(category builder.Category, a, b shop.Listing) partkey.Likeness {
+	if partkey.SameTitle(a.Title, b.Title) {
+		return partkey.Same
+	}
+	return partkey.Compare(category, partkey.Title{Fa: a.Title, En: a.TitleEn}, partkey.Title{Fa: b.Title, En: b.TitleEn})
+}
+
+// mayBe reports whether a found listing may be the part: it is a part of the
+// category, and its title names the same maker and model as far as it tells.
+func mayBe(l shop.Listing, t *target) bool {
+	return partkey.IsKind(t.category, partkey.Title{Fa: l.Title, En: l.TitleEn}) && like(t.category, t.from, l) != partkey.Different
+}
+
+func (f *Filler) due(code, title string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	at, asked := f.asked[code+"|"+strings.Join(words, " ")]
+	at, asked := f.asked[code+"|"+title]
 	return !asked || f.o.Now().Sub(at) > retryAfter
 }
 
@@ -646,11 +740,11 @@ func (f *Filler) miss(code string, words []string, missed bool) {
 	f.missed[key] = true
 }
 
-func (f *Filler) done(code string, words []string) {
+func (f *Filler) done(code, title string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.asked) >= maxAsked {
 		f.asked = map[string]time.Time{}
 	}
-	f.asked[code+"|"+strings.Join(words, " ")] = f.o.Now()
+	f.asked[code+"|"+title] = f.o.Now()
 }

@@ -274,3 +274,47 @@ func TestColourDoesNotKeepListingsApart(t *testing.T) {
 		t.Fatalf("merged %+v", store.merged)
 	}
 }
+
+// Titles that agree on maker, model and numbers join while the relay is down.
+func TestOneModelWordedDifferentlyJoinsWithoutTheModel(t *testing.T) {
+	a := listing("digikala", "21980868", "رم دسکتاپ 16 گیگابایتی کروشیال مدل CT16G4DFRA32A، نوع DDR4 با فرکانس 3200 مگاهرتز و تایمینگ CL22، ماژول U-DIMM با 288 پین و ولتاژ کاری 1.2 ولت")
+	b := listing("technolife", "30096", "رم کامپیوتر DDR4 تک کاناله 3200 مگاهرتز CL22 کروشیال مدل CT16G4DFRA32A ظرفیت 16 گیگابایت")
+	store := newStore(a.Ref, b.Ref)
+	New(Options{Chat: &fakeChat{err: errors.New("down")}, Store: store}).Decide(context.Background(), builder.Memory, []shop.Listing{a, b})
+	if len(store.merged) != 1 {
+		t.Fatalf("merged %+v", store.merged)
+	}
+}
+
+// The model once joined a two-stick kit to a single stick.
+func TestAVerdictNeverJoinsWhatTheTitlesSetApart(t *testing.T) {
+	a := listing("digikala", "1", "رم دسکتاپ DDR4 دو کاناله 3200 مگاهرتز CL22 گیل مدل Pristine ظرفیت 8 گیگابایت")
+	b := listing("technolife", "2", "رم کامپیوتر DDR4 تک کاناله 3200 مگاهرتز CL22 گیل مدل Pristine ظرفیت 8 گیگابایت")
+	store := newStore(a.Ref, b.Ref)
+	New(Options{Chat: &fakeChat{reply: `{"groups":[[1,2]]}`}, Store: store}).Decide(context.Background(), builder.Memory, []shop.Listing{a, b})
+	if len(store.merged) != 0 {
+		t.Fatalf("merged %+v", store.merged)
+	}
+}
+
+// A long result list takes more than one call, so no open pair is dropped.
+func TestEveryOpenPairIsAskedAbout(t *testing.T) {
+	var list []shop.Listing
+	var refs []shop.Ref
+	for i := range maxListings {
+		for shopCode, title := range map[string]string{"digikala": "کیس اوست مدل AQ%d", "technolife": "کیس اوست مدل AQ%d MESH"} {
+			l := listing(shopCode, fmt.Sprint(i), fmt.Sprintf(title, 100+i))
+			list, refs = append(list, l), append(refs, l.Ref)
+		}
+	}
+	chat := &fakeChat{reply: `{"groups":[]}`}
+	store := newStore(refs...)
+	if !New(Options{Chat: chat, Store: store}).Decide(context.Background(), builder.Case, list) || chat.calls != 2 {
+		t.Fatalf("undecided, or %d calls", chat.calls)
+	}
+	for i := range maxListings {
+		if _, ok := store.matches[postgres.OrderedPair(ref("digikala", fmt.Sprint(i)), ref("technolife", fmt.Sprint(i)))]; !ok {
+			t.Fatalf("pair %d was not asked about", i)
+		}
+	}
+}

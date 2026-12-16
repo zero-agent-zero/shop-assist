@@ -78,6 +78,9 @@ func New(o Options) *Matcher {
 // maxListings bounds the titles of one model call.
 const maxListings = 30
 
+// maxCalls bounds the model calls of one comparison.
+const maxCalls = 3
+
 const maxTitleRunes = 160
 
 // Merge looks at stored listings of a category (call it after they are
@@ -126,15 +129,24 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 		log.Print("partmatch: could not load verdicts")
 		return false
 	}
-	// The same title, colour aside, is the same product: joined at once, whatever the model
-	// said or whether it can be asked.
-	titles := make(map[shop.Ref]string, len(stored))
+	// Titles that name one maker and model and disagree on nothing, colour aside, are the same
+	// product: joined at once, whatever the model said or whether it can be asked.
+	titles := make(map[shop.Ref]partkey.Title, len(stored))
 	for _, l := range stored {
-		titles[l.Ref] = l.Title
+		titles[l.Ref] = partkey.Title{Fa: l.Title, En: l.TitleEn}
 	}
 	same := map[postgres.MatchPair]bool{}
+	likely := map[postgres.MatchPair]bool{} // the titles leave it open
 	for _, p := range pairs {
-		if partkey.SameTitle(titles[p.A], titles[p.B]) {
+		a, b := titles[p.A], titles[p.B]
+		like := partkey.Compare(category, a, b)
+		if partkey.SameTitle(a.Fa, b.Fa) {
+			like = partkey.Same
+		}
+		switch like {
+		case partkey.Unsure:
+			likely[p] = true
+		case partkey.Same:
 			known[p], same[p] = true, true
 			if _, err := m.o.Store.MergeListingParts(ctx, p.A, p.B); err != nil {
 				log.Print("partmatch: could not join parts")
@@ -146,15 +158,12 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 			log.Print("partmatch: could not save verdicts")
 		}
 	}
-	var unknown bool
-	for _, p := range pairs {
-		if _, ok := known[p]; !ok {
-			unknown = true
-			break
-		}
-	}
-	if unknown && !m.o.StoredOnly {
-		if got := m.ask(ctx, category, openFirst(stored, ids, same), ids, known); got != nil {
+	if !m.o.StoredOnly {
+		for _, batch := range batches(stored, ids, pairs, known, likely) {
+			got := m.ask(ctx, category, batch, ids, known)
+			if got == nil {
+				break
+			}
 			for p, same := range got {
 				known[p] = same
 			}
@@ -163,10 +172,11 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 	decided = true
 	for _, p := range pairs {
 		match, ok := known[p]
-		if !ok {
+		if !ok && (likely[p] || len(stored) <= maxListings) {
 			decided = false
 		}
-		if !match || same[p] {
+		// The model misses a kit's stick count or a laptop module at times.
+		if !match || same[p] || partkey.Conflicts(category, titles[p.A], titles[p.B]) {
 			continue
 		}
 		// Parts joined earlier in this loop change the ids, so each merge
@@ -178,16 +188,28 @@ func (m *Matcher) Decide(ctx context.Context, category builder.Category, listing
 	return decided
 }
 
-// openFirst puts the listings that have no twin in another shop yet before
-// those that have one: a call reads only maxListings titles, and what a search
-// found in the other shops comes last.
-func openFirst(listings []shop.Listing, ids map[shop.Ref]int64, same map[postgres.MatchPair]bool) []shop.Listing {
-	if len(listings) <= maxListings {
-		return listings
+// batches splits the listings into model calls of at most maxListings titles.
+// All go in one call when they fit. Otherwise the listings whose titles leave
+// a pair open come first, those that may be one product side by side, then
+// those without a twin; only the former are worth more than one call.
+func batches(listings []shop.Listing, ids map[shop.Ref]int64, pairs []postgres.MatchPair, known, likely map[postgres.MatchPair]bool) [][]shop.Listing {
+	open, twin := false, map[shop.Ref]bool{}
+	near := map[shop.Ref][]shop.Ref{}
+	for _, p := range pairs {
+		same, ok := known[p]
+		open = open || !ok
+		if same {
+			twin[p.A], twin[p.B] = true, true
+		}
+		if !ok && likely[p] {
+			near[p.A], near[p.B] = append(near[p.A], p.B), append(near[p.B], p.A)
+		}
 	}
-	twin := map[shop.Ref]bool{}
-	for p := range same {
-		twin[p.A], twin[p.B] = true, true
+	if !open {
+		return nil
+	}
+	if len(listings) <= maxListings {
+		return [][]shop.Listing{listings}
 	}
 	for i, a := range listings {
 		for _, b := range listings[i+1:] {
@@ -196,13 +218,39 @@ func openFirst(listings []shop.Listing, ids map[shop.Ref]int64, same map[postgre
 			}
 		}
 	}
-	out := make([]shop.Listing, 0, len(listings))
+	byRef := make(map[shop.Ref]shop.Listing, len(listings))
+	for _, l := range listings {
+		byRef[l.Ref] = l
+	}
+	var order []shop.Listing
+	placed := map[shop.Ref]bool{}
+	var place func(ref shop.Ref)
+	place = func(ref shop.Ref) {
+		if placed[ref] {
+			return
+		}
+		placed[ref] = true
+		order = append(order, byRef[ref])
+		for _, next := range near[ref] {
+			place(next)
+		}
+	}
+	for _, l := range listings {
+		if len(near[l.Ref]) > 0 {
+			place(l.Ref)
+		}
+	}
+	needed := len(order)
 	for _, want := range []bool{false, true} {
 		for _, l := range listings {
 			if twin[l.Ref] == want {
-				out = append(out, l)
+				place(l.Ref)
 			}
 		}
+	}
+	var out [][]shop.Listing
+	for at := 0; at < max(needed, 1) && len(out) < maxCalls; at += maxListings {
+		out = append(out, order[at:min(at+maxListings, len(order))])
 	}
 	return out
 }
@@ -212,9 +260,6 @@ func openFirst(listings []shop.Listing, ids map[shop.Ref]int64, same map[postgre
 func (m *Matcher) ask(ctx context.Context, category builder.Category, listings []shop.Listing, ids map[shop.Ref]int64, known map[postgres.MatchPair]bool) map[postgres.MatchPair]bool {
 	if !m.o.Allow() || m.backedOff() {
 		return nil
-	}
-	if len(listings) > maxListings {
-		listings = listings[:maxListings]
 	}
 	callCtx, cancel := context.WithTimeout(ctx, m.o.Timeout)
 	defer cancel()
@@ -306,7 +351,11 @@ func Prompt(category builder.Category, listings []shop.Listing) []llm.Message {
 	sys.WriteString("A different capacity or size, memory type, generation, tier suffix (Ti, XT, Super, X, F, KF, OC, EVO, Pro, Plus) or pack count is a different product. ")
 	sys.WriteString("Ignore colour: the same model in black and in white, or with a colour named in one title only, is the same product. WD Blue, Green, Red and Black are drive lines, not colours, and are different products. ")
 	sys.WriteString("Shops word titles differently and drop words like card, GDDR6 or Edition; that is the same product. A box (BOX) and a tray (TRAY) CPU are different products.\n")
-	sys.WriteString("Only group titles from different shops. When you are not sure, leave the title out; a missed match is better than a wrong one.\n")
+	sys.WriteString("One shop may list a product several times: put every title of it, from all shops, in one group. ")
+	sys.WriteString("A title that leaves out a detail another one gives (wattage, voltage, PCIe or M.2, LGA socket) still matches when the model is the same. ")
+	sys.WriteString("Laptop (SO-DIMM) and desktop memory are different products, and so are one stick and a dual-channel kit, and a used (استوک, Open Box) and a new item. ")
+	sys.WriteString("A motherboard named with D4 or DDR4 is not the one named without it; for Intel 600 series and newer the name without it is the DDR5 board.\n")
+	sys.WriteString("When you are not sure, leave the title out; a missed match is better than a wrong one.\n")
 	sys.WriteString(`Reply with JSON only: {"groups":[[1,5],[2,7]]}, each inner list the numbers of titles that are one product. Use [] when none match.`)
 	var user strings.Builder
 	for i, l := range listings {

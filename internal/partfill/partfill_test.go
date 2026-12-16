@@ -126,7 +126,8 @@ func TestBackgroundComparesEachPartWithWhatItFound(t *testing.T) {
 	if len(match.calls) != 2 {
 		t.Fatalf("calls %v", match.calls)
 	}
-	want := map[string]int{"digikala:485047": 3, "digikala:9": 2}
+	// The shop lists the very AVA, so AVA Plus needs no question.
+	want := map[string]int{"digikala:485047": 2, "digikala:9": 2}
 	for _, call := range match.calls {
 		if want[call[0]] != len(call) {
 			t.Fatalf("call %v", call)
@@ -208,7 +209,7 @@ func TestBackgroundLetsTheModelSearchWhenTheTitleFindsNothing(t *testing.T) {
 	}
 	f.huntAll(context.Background(), builder.Power, []shop.Listing{from})
 
-	if len(shops.asked) != 3 || shops.asked[2] != "technolife: Green GP400A" {
+	if n := len(shops.asked); n != 4 || shops.asked[2] != "technolife: گرین GP400A-ECO" || shops.asked[3] != "technolife: Green GP400A" {
 		t.Fatalf("asked %q", shops.asked)
 	}
 	// The search's results reach the model; an id no search returned is dropped.
@@ -331,5 +332,92 @@ func TestFillKeepsAModelSplitElsewhere(t *testing.T) {
 	got := New(Options{Shops: shops, Store: &fakeStore{}}).Fill(context.Background(), builder.Case, []shop.Listing{dk("21356335", "کیس کامپیوتر گیمینگ اوست مدل AQ15 TG B")}, 8)
 	if len(got) != 1 || got[0].Ref.ID != "448447" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+// Production, 2026-12-16: the full title found another model that looks like
+// the part, and that ended the search before the part itself was found.
+func TestALookAlikeDoesNotEndTheSearch(t *testing.T) {
+	title := "مادربرد گیگابایت مدل B760M DS3H DDR4 rev. 1.0"
+	shops := &queryShops{byQuery: map[string][]shop.Listing{
+		title: {tl("127821", "مادربرد گیگابایت مدل B760M DS3H AX DDR4 rev. 1.0")},
+		"مادربرد گیگابایت B760M DS3H DDR4": {tl("578025", title)},
+	}}
+	got := New(Options{Shops: shops, Store: &fakeStore{}}).Fill(context.Background(), builder.Motherboard, []shop.Listing{dk("13842466", title)}, 8)
+	if len(got) != 2 || got[1].Ref.ID != "578025" {
+		t.Fatalf("got %+v, asked %q", got, shops.asked)
+	}
+}
+
+// An office PC named after its case is not a case.
+func TestFillLeavesOutOtherKindsOfProduct(t *testing.T) {
+	shops := &fakeShops{shops: map[string][]shop.Listing{"technolife": {tl("169431", "کامپیوتر اداری گرین مدل Homa Core i7 4790 16GB 1T 500GB SSD")}}}
+	if got := New(Options{Shops: shops, Store: &fakeStore{}}).Fill(context.Background(), builder.Case, []shop.Listing{dk("3215746", "کیس کامپیوتر گرین مدل HOMA")}, 8); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+type lonelyStore struct {
+	fakeStore
+	listed chan struct{}
+}
+
+func (s *lonelyStore) SingleShopListings(context.Context, time.Duration, int) (map[builder.Category][]shop.Listing, error) {
+	defer close(s.listed)
+	return map[builder.Category][]shop.Listing{builder.Case: {dk("485047", "کیس کامپیوتر گرین مدل AVA")}}, nil
+}
+
+func TestSweepQueuesStoredPartsOfOneShop(t *testing.T) {
+	store := &lonelyStore{listed: make(chan struct{})}
+	f := New(Options{Shops: technolifeCases(), Store: store})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { f.Sweep(ctx); close(done) }()
+	<-store.listed
+	<-f.wake
+	cancel()
+	<-done
+	if len(f.queue[builder.Case]) != 1 {
+		t.Fatalf("queue %+v", f.queue)
+	}
+}
+
+// Production, 2026-12-16: "CT16" names a laptop and a desktop module, and the
+// one both shops sell kept the other from being searched.
+func TestPartsThatShareModelWordsAreSearchedApart(t *testing.T) {
+	laptop := "رم لپ تاپ DDR4 تک کاناله 3200 مگاهرتز CL22 کروشیال مدل CT16 ظرفیت 16 گیگابایت"
+	desktop := "رم کامپیوتر DDR4 تک کاناله 3200 مگاهرتز CL22 کروشیال مدل CT16 ظرفیت 16 گیگابایت"
+	shops := &queryShops{byQuery: map[string][]shop.Listing{desktop: {tl("3", desktop)}}}
+	got := New(Options{Shops: shops, Store: &fakeStore{}}).Fill(context.Background(), builder.Memory, []shop.Listing{dk("1", laptop), tl("2", laptop), dk("4", desktop)}, 8)
+	if len(got) != 1 || got[0].Ref.ID != "3" {
+		t.Fatalf("got %+v, asked %q", got, shops.asked)
+	}
+}
+
+// Production, 2026-12-16: PRIME Z790-P D4 was found for the CSM board first,
+// and so never compared with the very same board of the other shop.
+func TestAListingFoundForTwoPartsIsComparedWithBoth(t *testing.T) {
+	csm, plain := "مادربرد ایسوس مدل PRIME Z790-P D4-CSM", "مادربرد ایسوس مدل PRIME Z790-P D4"
+	shops := &queryShops{byQuery: map[string][]shop.Listing{csm: {tl("24014", plain)}, plain: {tl("24014", plain)}}}
+	f := New(Options{Shops: shops, Store: &fakeStore{}})
+	targets := f.lookup(context.Background(), builder.Motherboard, []shop.Listing{dk("1", csm), dk("2", plain)}, 8, 1)
+	if len(targets) != 2 || len(targets[0].found) != 1 || len(targets[1].found) != 1 {
+		t.Fatalf("targets %+v", targets)
+	}
+}
+
+type brokenShops struct{ queryShops }
+
+func (*brokenShops) SearchShop(context.Context, string, string) ([]shop.Listing, error) {
+	return nil, shop.ErrUnavailable
+}
+
+// Production, 2026-12-16: a Technolife error counted as "not sold there".
+func TestASearchTheShopDidNotAnswerIsMadeAgain(t *testing.T) {
+	f := New(Options{Shops: &brokenShops{}, Store: &fakeStore{}})
+	ava := dk("485047", "کیس کامپیوتر گرین مدل AVA")
+	f.Fill(context.Background(), builder.Case, []shop.Listing{ava}, 8)
+	if f.silent[ava.Ref] != 1 || !f.due("technolife", ava.Title) {
+		t.Fatalf("silent %v", f.silent)
 	}
 }

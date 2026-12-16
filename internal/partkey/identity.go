@@ -66,20 +66,3 @@ func IdentityWords(category builder.Category, titleEn, title string) []string {
 	slices.Sort(out)
 	return slices.Compact(out)
 }
-
-// ShortQuery is a search for the part by maker and model alone, for a shop
-// whose search finds nothing for another shop's full title.
-func ShortQuery(category builder.Category, titleEn, title string) string {
-	words := slices.DeleteFunc(identityTokens(category, titleEn, title), sizeToken.MatchString)
-	if len(words) == 0 {
-		return ""
-	}
-	maker := ""
-	for _, b := range brands {
-		if strings.Contains(persianSize.ReplaceAllString(title, " "), b.fa) {
-			maker = b.fa + " "
-			break
-		}
-	}
-	return maker + strings.Join(words[:min(len(words), 6)], " ")
-}

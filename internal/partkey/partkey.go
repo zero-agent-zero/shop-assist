@@ -27,13 +27,83 @@ var noise = map[string]bool{
 
 // brands maps Persian maker names, as shops write them, to the Latin form.
 var brands = []struct{ fa, en string }{
-	{"ام اس آی", "msi"}, {"ایسوس", "asus"}, {"گیگابایت", "gigabyte"}, {"گیگا بایت", "gigabyte"},
-	{"زوتک", "zotac"}, {"پالیت", "palit"}, {"گینوارد", "gainward"}, {"سافایر", "sapphire"},
-	{"کینگستون", "kingston"}, {"کورسیر", "corsair"}, {"ای دیتا", "adata"}, {"جی اسکیل", "gskill"},
-	{"سامسونگ", "samsung"}, {"وسترن دیجیتال", "westerndigital"}, {"سیگیت", "seagate"},
+	{"ام اس آی", "msi"}, {"ایسوس", "asus"}, {"گیگابایت", "gigabyte"}, {"گیگا بایت", "gigabyte"}, {"ازراک", "asrock"}, {"بایوستار", "biostar"},
+	{"زوتک", "zotac"}, {"پالیت", "palit"}, {"گینوارد", "gainward"}, {"سافایر", "sapphire"}, {"پاورکالر", "powercolor"}, {"پاور کالر", "powercolor"},
+	{"ایکس اف ایکس", "xfx"}, {"گالکس", "galax"}, {"اینو تری دی", "inno3d"}, {"پی ان وای", "pny"},
+	{"کینگستون", "kingston"}, {"کورسیر", "corsair"}, {"ای دیتا", "adata"}, {"ایکس پی جی", "adata"}, {"جی اسکیل", "gskill"}, {"جیاسکیل", "gskill"},
+	{"سامسونگ", "samsung"}, {"وسترن دیجیتال", "westerndigital"}, {"سیگیت", "seagate"}, {"توشیبا", "toshiba"},
+	{"کروشیال", "crucial"}, {"کراشیال", "crucial"}, {"گیل", "geil"}, {"لکسار", "lexar"}, {"اپیسر", "apacer"}, {"ادلینک", "addlink"},
+	{"هایک سمی", "hiksemi"}, {"هایکسمی", "hiksemi"}, {"هایک ویژن", "hikvision"}, {"پتریوت", "patriot"}, {"پاتریوت", "patriot"},
+	{"سیلیکون پاور", "siliconpower"}, {"توین موس", "twinmos"}, {"تویین موس", "twinmos"}, {"کینگ مکس", "kingmax"}, {"کینگ بانک", "kingbank"},
+	{"فدک", "fdk"}, {"ایسر", "acer"}, {"ورباتیم", "verbatim"}, {"دیتا پلاس", "dataplus"}, {"اوسکو", "oscoo"}, {"فانشیانگ", "fanxiang"},
+	{"ایکس انرژی", "xenergy"}, {"اس کی هاینیکس", "skhynix"}, {"تیم گروپ", "teamgroup"}, {"تی فورس", "teamgroup"}, {"کلو", "klevv"},
+	{"نئو فورزا", "neoforza"}, {"داهوا", "dahua"}, {"فیلیپس", "philips"}, {"ویوشیر", "waveshare"},
 	{"ای ام دی", "amd"}, {"اینتل", "intel"}, {"انویدیا", "nvidia"}, {"گرین", "green"},
-	{"دیپ کول", "deepcool"}, {"کولر مستر", "coolermaster"}, {"ان زد ایکس", "nzxt"}, {"سیسونیک", "seasonic"},
-	{"پاورمستر", "powermaster"}, {"تی فورس", "teamgroup"}, {"کراشیال", "crucial"},
+	{"دیپ کول", "deepcool"}, {"کولر مستر", "coolermaster"}, {"کولرمستر", "coolermaster"}, {"ان زد ایکس تی", "nzxt"}, {"ان زد ایکس", "nzxt"}, {"سیسونیک", "seasonic"},
+	{"پاورمستر", "powermaster"}, {"فاطر", "fater"}, {"اوست", "awest"}, {"تسکو", "tsco"}, {"گیم دیاس", "gamdias"}, {"گیمینگ دیاس", "gamdias"},
+	{"اف اس پی", "fsp"}, {"لیان لی", "lianli"}, {"ترمالتیک", "thermaltake"}, {"اورکول", "evercool"}, {"هایت", "hyte"}, {"مستر تک", "mastertech"},
+	{"نوکتوا", "noctua"}, {"آرکتیک", "arctic"}, {"فراکتال", "fractal"},
+}
+
+// latinMakers are the makers' names in Latin letters, as titles write them.
+var latinMakers = func() []latinMaker {
+	names := map[string]string{"westerndigital": `western\s*digital`, "coolermaster": `cooler\s*master`, "gskill": `g\.?\s*skill`,
+		"siliconpower": `silicon\s*power`, "teamgroup": `team\s*group|t-?force`, "dataplus": `data\s*plus`, "lianli": `lian\s*li`, "adata": `adata|xpg`,
+		"deepcool": `deep\s*cool`, "skhynix": `sk\s*hynix|hynix`, "oscoo": `oscoo?|osc`, "fdk": `fdk(?:\s+series)?`}
+	seen := map[string]bool{}
+	var out []latinMaker
+	for _, b := range brands {
+		if seen[b.en] {
+			continue
+		}
+		seen[b.en] = true
+		pattern := b.en
+		if p := names[b.en]; p != "" {
+			pattern = p
+		}
+		out = append(out, latinMaker{b.en, regexp.MustCompile(`(?i)\b(?:` + pattern + `)\b`)})
+	}
+	return out
+}()
+
+type latinMaker struct {
+	en string
+	re *regexp.Regexp
+}
+
+// makersOf returns every maker the text names, in Persian or Latin. Intel, AMD
+// and Nvidia count only alone: a board or card names them beside its maker.
+func makersOf(text string) []string {
+	s := persianSize.ReplaceAllString(sameLetters.Replace(text), " ")
+	s = strings.Join(strings.FieldsFunc(splitScripts(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '.'
+	}), " ")
+	words := " " + s + " "
+	var out, chips []string
+	add := func(en string) {
+		list := &out
+		if en == "intel" || en == "amd" || en == "nvidia" {
+			list = &chips
+		}
+		if !slices.Contains(*list, en) {
+			*list = append(*list, en)
+		}
+	}
+	for _, b := range brands {
+		if strings.Contains(words, " "+b.fa+" ") {
+			add(b.en)
+		}
+	}
+	for _, m := range latinMakers {
+		// "Green" and "Master" are also plain words; their Persian names are not.
+		if m.en != "green" && m.re.MatchString(s) {
+			add(m.en)
+		}
+	}
+	if len(out) == 0 {
+		return chips
+	}
+	return out
 }
 
 // Key returns "category|brand|model" for a listing, whatever its colour, or ""
@@ -77,7 +147,27 @@ func Key(category, brand, titleEn, title string) string {
 	if len(model) < 2 || len(joined) < 6 || !hasDigit(joined) {
 		return ""
 	}
-	return category + "|" + maker + "|" + joined
+	return category + "|" + maker + "|" + joined + qualifiers(title, titleEn)
+}
+
+// qualifiers names what only the words around the model say and makes another
+// product: laptop memory, a two-stick kit, a used item.
+func qualifiers(title, titleEn string) string {
+	text := strings.ToLower(sameLetters.Replace(title + " " + titleEn))
+	has := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(text, p) })
+	}
+	out := ""
+	if has("لپ تاپ", "لپتاپ", "sodimm", "so-dimm") {
+		out += "+laptop"
+	}
+	if has("دو کاناله", "دوکاناله", "dual channel") {
+		out += "+dual"
+	}
+	if has("استوک", "open box", "کارکرده", "دست دوم") {
+		out += "+used"
+	}
+	return out
 }
 
 // ModelWords returns the Latin words of a title that name its model, without
@@ -221,9 +311,12 @@ func brandOf(brand, text string) string {
 	if b := strings.Join(tokenize(brand), ""); b != "" {
 		return b
 	}
-	text = persianSize.ReplaceAllString(text, " ")
+	text = persianSize.ReplaceAllString(sameLetters.Replace(text), " ")
+	words := " " + strings.Join(strings.FieldsFunc(splitScripts(text), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), " ") + " "
 	for _, b := range brands {
-		if strings.Contains(text, b.fa) {
+		if strings.Contains(words, " "+b.fa+" ") {
 			return b.en
 		}
 	}

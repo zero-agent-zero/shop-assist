@@ -386,3 +386,32 @@ func TestSearchShowsAnOfferFoundTwiceOnce(t *testing.T) {
 		t.Fatalf("body %s, %v", w.Body, err)
 	}
 }
+
+// noChecks is a check whose model cannot be asked.
+type noChecks struct {
+	undecided
+	filled []shop.Listing
+}
+
+func (*noChecks) Filter(_ context.Context, _ builder.Category, l []shop.Listing) (kept, unchecked []shop.Listing) {
+	return nil, l
+}
+func (n *noChecks) Fill(_ context.Context, _ builder.Category, l []shop.Listing, _ int) []shop.Listing {
+	n.filled = l
+	return nil
+}
+
+// Production, 2026-12-16: with the relay refusing every call, no result was
+// looked up in the other shop.
+func TestSearchComparesShopsWhileTheCheckIsDown(t *testing.T) {
+	fake := &fakeSource{results: []shop.Listing{
+		{Ref: shop.Ref{Shop: "technolife", ID: "10707"}, Title: "کیس کامپیوتر گرین مدل ORAMAN PLUS"},
+		{Ref: shop.Ref{Shop: "technolife", ID: "8"}, Title: "کاور کیس اپل ایرپاد گرین مدل X10"},
+	}}
+	n := &noChecks{}
+	mux := http.NewServeMux()
+	RegisterCheckedPrices(mux, fake, testSigner, testOrigin, &knownParts{}, n, n, n)
+	if w := priceCall(mux, "GET", searchPath("case")+"&category=case", "", ""); w.Code != 200 || len(n.filled) != 1 || n.filled[0].Ref.ID != "10707" {
+		t.Fatalf("status %d, filled %+v", w.Code, n.filled)
+	}
+}

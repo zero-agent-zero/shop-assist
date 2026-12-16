@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/shop"
@@ -56,6 +57,38 @@ func (s *Store) PartShops(ctx context.Context, refs []shop.Ref) (map[shop.Ref][]
 			return nil, err
 		}
 		out[ref] = codes
+	}
+	return out, rows.Err()
+}
+
+// SingleShopListings returns, per category, the cheapest listing of each of
+// up to limit parts that one shop alone is known to sell and that were not
+// returned by it for the given time, longest ago first, and marks them.
+func (s *Store) SingleShopListings(ctx context.Context, every time.Duration, limit int) (map[builder.Category][]shop.Listing, error) {
+	rows, err := s.pool.Query(ctx, `
+		WITH due AS (
+			SELECT p.id FROM parts p
+			WHERE p.matches_category AND (p.compared_at IS NULL OR p.compared_at < now() - make_interval(secs => $1))
+				AND (SELECT count(DISTINCT shop) FROM offers WHERE part_id=p.id) = 1
+			ORDER BY p.compared_at NULLS FIRST, p.seen_at DESC LIMIT $2
+		), marked AS (
+			UPDATE parts p SET compared_at=now() FROM due WHERE p.id=due.id RETURNING p.id, p.category, p.title_en
+		)
+		SELECT DISTINCT ON (m.id) m.category, m.title_en, o.shop, o.listing_id, o.title, o.url, o.image, o.price_tomans, o.in_stock
+		FROM marked m JOIN offers o ON o.part_id=m.id
+		ORDER BY m.id, o.in_stock DESC, o.price_tomans NULLS LAST, o.listing_id`, every.Seconds(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[builder.Category][]shop.Listing{}
+	for rows.Next() {
+		var category builder.Category
+		var l shop.Listing
+		if err := rows.Scan(&category, &l.TitleEn, &l.Ref.Shop, &l.Ref.ID, &l.Title, &l.URL, &l.Image, &l.PriceTomans, &l.InStock); err != nil {
+			return nil, err
+		}
+		out[category] = append(out[category], l)
 	}
 	return out, rows.Err()
 }

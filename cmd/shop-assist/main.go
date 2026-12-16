@@ -118,6 +118,7 @@ func run() error {
 		match = matcher
 		filler := partfill.New(partfill.Options{Shops: shops, Store: db, Match: matcher, Chat: chat, Allow: daily.Allow})
 		go filler.Run(appCtx)
+		go filler.Sweep(appCtx)
 		fill = filler
 		readerOptions := specread.Options{Chat: chat, Store: db, Model: cfg.OpenAIModel}
 		if cfg.WebSpecLookup {
