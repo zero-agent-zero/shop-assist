@@ -64,7 +64,7 @@ var (
 // plain are the words that describe any part of a category and never name one.
 var plain = map[builder.Category]map[string]bool{
 	builder.Memory:      wordSet("udimm sodimm dimm so u desktop laptop pc gaming single dual channel kit headsink heatsink cl xmp ram"),
-	builder.Storage:     wordSet("nvme ssd hdd hard disk drive drives inch iii hs sata rpm gaming nas"),
+	builder.Storage:     wordSet("nvme ssd hdd hard disk drive drives inch iii hs sata rpm gaming nas surveillance"),
 	builder.Graphics:    wordSet("radeon gddr5 gddr6 gddr6x gddr7 pcie desktop"),
 	builder.CPU:         wordSet("core lake alder raptor rocket comet coffee arrow refresh skylake ivy sandy bridge haswell kaby desktop box boxed tray try"),
 	builder.Power:       wordSet("bronze platinum titanium atx watt w full modular non semi computer power"),
@@ -79,7 +79,7 @@ var colourCodes = wordSet("bk wh")
 // read takes a title apart.
 func read(category builder.Category, t Title) facts {
 	fa, _ := persianSizes(sameLetters.Replace(t.Fa))
-	en := t.En
+	en := sameLetters.Replace(t.En)
 	if strings.TrimSpace(fa) == "" {
 		fa, en = en, ""
 	}

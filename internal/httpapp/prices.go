@@ -317,8 +317,14 @@ func (p *prices) knownOffers(ctx context.Context, found []shop.Listing) []shop.L
 	}
 	live, cancel := context.WithTimeout(ctx, knownBudget)
 	defer cancel()
-	added := slices.Concat(partoffers.Missing(live, store, p.source, parts)...)
-	p.refreshKnown(ctx, added)
+	var added, read []shop.Listing
+	for _, o := range slices.Concat(partoffers.Missing(live, store, p.source, parts)...) {
+		added = append(added, o.Listing)
+		if o.Live {
+			read = append(read, o.Listing)
+		}
+	}
+	p.refreshKnown(ctx, read)
 	return added
 }
 

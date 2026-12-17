@@ -40,7 +40,11 @@ type Store interface {
 
 // lonely is implemented by a store that knows which parts one shop alone sells.
 type lonely interface {
-	SingleShopListings(ctx context.Context, every time.Duration, limit int) (map[builder.Category][]shop.Listing, error)
+	// SingleShopListings hands out the listings of parts not compared for
+	// every; a part not reported compared is handed out again after lease.
+	SingleShopListings(ctx context.Context, every, lease time.Duration, limit int) (map[builder.Category][]shop.Listing, error)
+	// PartsCompared records that the listings' parts were looked up and compared.
+	PartsCompared(ctx context.Context, refs []shop.Ref) error
 }
 
 // Matcher joins the parts of listings that are the same product
@@ -123,11 +127,13 @@ const (
 
 	// sweepEvery is how often stored parts that one shop alone sells are looked
 	// up in the others, sweepParts at a time, each at most once per sweepAgain.
-	// Small batches: a restart loses the queue, and with it at most one batch
-	// for sweepAgain.
+	// A part whose comparison did not finish (a restart lost the queue, a shop
+	// or the relay did not answer) is taken again after sweepLease, which is
+	// longer than retryAfter and the comparison's own retries.
 	sweepEvery = 4 * time.Minute
 	sweepParts = 40
 	sweepAgain = 24 * time.Hour
+	sweepLease = 40 * time.Minute
 )
 
 // Sweep queues stored parts that only one shop is known to sell, now and then
@@ -139,7 +145,7 @@ func (f *Filler) Sweep(ctx context.Context) {
 		return
 	}
 	for {
-		found, err := store.SingleShopListings(ctx, sweepAgain, sweepParts)
+		found, err := store.SingleShopListings(ctx, sweepAgain, sweepLease, sweepParts)
 		if err != nil && ctx.Err() == nil {
 			log.Print("partfill: could not list the parts of one shop")
 		}
@@ -354,7 +360,29 @@ func (f *Filler) Run(ctx context.Context) {
 }
 
 func (f *Filler) work(ctx context.Context, category builder.Category, listings []shop.Listing) {
-	f.compare(ctx, category, f.lookup(ctx, category, listings, len(listings), 2))
+	targets := f.lookup(ctx, category, listings, len(listings), 2)
+	f.compare(ctx, category, targets)
+	store, ok := f.o.Store.(lonely)
+	if !ok || ctx.Err() != nil {
+		return
+	}
+	open := map[shop.Ref]bool{}
+	for _, t := range targets {
+		if t.open {
+			for _, ref := range t.refs {
+				open[ref] = true
+			}
+		}
+	}
+	var done []shop.Ref
+	for _, l := range listings {
+		if !open[l.Ref] {
+			done = append(done, l.Ref)
+		}
+	}
+	if err := store.PartsCompared(ctx, done); err != nil {
+		log.Print("partfill: could not record compared parts")
+	}
 }
 
 // compare has the matcher compare each part with what its title search found.
@@ -368,7 +396,9 @@ func (f *Filler) compare(ctx context.Context, category builder.Category, targets
 			return
 		}
 		if len(t.found) > 0 && f.o.Match != nil {
-			f.decide(ctx, category, append([]shop.Listing{t.from}, withTwins(category, t.from, t.found)...), 0)
+			if !f.decide(ctx, category, append([]shop.Listing{t.from}, withTwins(category, t.from, t.found)...), 0) {
+				t.open = true
+			}
 		}
 	}
 }
@@ -379,6 +409,8 @@ type target struct {
 	from     shop.Listing
 	have     map[string]bool
 	found    []shop.Listing
+	refs     []shop.Ref // the listings looked up as this part
+	open     bool       // a shop did not answer, or the matcher could not decide
 }
 
 // huntAll lets the model search, for each pick, the shops that still do not
@@ -457,12 +489,15 @@ func (f *Filler) huntDue(code string, words []string) bool {
 }
 
 // decide has the matcher compare the listings; when it cannot decide them
-// now, they are queued to be compared again in a few minutes.
-func (f *Filler) decide(ctx context.Context, category builder.Category, listings []shop.Listing, tries int) {
-	if f.o.Match == nil || f.o.Match.Decide(ctx, category, listings) || ctx.Err() != nil {
-		return
+// now, it is false and they are queued to be compared again in a few minutes.
+func (f *Filler) decide(ctx context.Context, category builder.Category, listings []shop.Listing, tries int) bool {
+	if f.o.Match == nil || f.o.Match.Decide(ctx, category, listings) {
+		return true
 	}
-	f.later(category, listings, tries)
+	if ctx.Err() == nil {
+		f.later(category, listings, tries)
+	}
+	return false
 }
 
 // Later compares the listings again in a few minutes: for a search whose
@@ -594,6 +629,7 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 			targets = append(targets, byWords[key][at])
 		}
 		t := byWords[key][at]
+		t.refs = append(t.refs, l.Ref)
 		t.have[l.Ref.Shop] = true
 		for _, code := range selling[l.Ref] {
 			t.have[code] = true
@@ -639,6 +675,9 @@ func (f *Filler) lookup(ctx context.Context, category builder.Category, listings
 			found, ok := f.searchFor(ctx, j.t, j.code)
 			if !ok {
 				log.Printf("partfill: %s did not answer a %s search", j.code, category)
+				mu.Lock()
+				j.t.open = true
+				mu.Unlock()
 				f.unanswered(category, j.t.from)
 				return
 			}

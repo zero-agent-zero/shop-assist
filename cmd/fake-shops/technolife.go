@@ -43,6 +43,12 @@ var technolifeItems = []technolifeItem{
 		price: 27_790_000,
 		specs: [][2]string{{"فرم فاکتور", "ATX"}},
 	},
+	// No price: out of stock (soldOutCase).
+	{
+		code: "TLP-40000530", match: soldOutCase,
+		name:  "کیس کامپیوتر فاطر مدل FG-530",
+		specs: [][2]string{{"فرم فاکتور", "ATX"}},
+	},
 	// Digikala's two cases, cheaper here. A general search for cases does not
 	// list them, only their own names do, as on the real site.
 	{

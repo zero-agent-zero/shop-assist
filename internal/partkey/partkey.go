@@ -204,7 +204,9 @@ func modelTokens(titleEn, title string) []string {
 // fillers are the words of a Persian title that say nothing of the product.
 var fillers = map[string]bool{"کامپیوتر": true, "مدل": true, "گیمینگ": true}
 
-var sameLetters = strings.NewReplacer("ي", "ی", "ك", "ک", "ۀ", "ه", "أ", "ا", "\u200c", " ", "\u200f", " ", "\u200e", " ")
+var sameLetters = strings.NewReplacer("ي", "ی", "ك", "ک", "ۀ", "ه", "أ", "ا", "\u200c", " ", "\u200f", " ", "\u200e", " ",
+	// "RTX™ 4060": a sign would end the Latin text, and the model with it.
+	"™", " ", "®", " ", "©", " ", "\u00a0", " ")
 
 // SameTitle reports whether two shops' listings have the same title, however
 // each spells it: case, spacing, punctuation, letter forms, filler words,

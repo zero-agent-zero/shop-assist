@@ -359,10 +359,16 @@ func TestFillLeavesOutOtherKindsOfProduct(t *testing.T) {
 
 type lonelyStore struct {
 	fakeStore
-	listed chan struct{}
+	listed   chan struct{}
+	compared []shop.Ref
 }
 
-func (s *lonelyStore) SingleShopListings(context.Context, time.Duration, int) (map[builder.Category][]shop.Listing, error) {
+func (s *lonelyStore) PartsCompared(_ context.Context, refs []shop.Ref) error {
+	s.compared = append(s.compared, refs...)
+	return nil
+}
+
+func (s *lonelyStore) SingleShopListings(context.Context, time.Duration, time.Duration, int) (map[builder.Category][]shop.Listing, error) {
 	defer close(s.listed)
 	return map[builder.Category][]shop.Listing{builder.Case: {dk("485047", "کیس کامپیوتر گرین مدل AVA")}}, nil
 }
@@ -379,6 +385,34 @@ func TestSweepQueuesStoredPartsOfOneShop(t *testing.T) {
 	<-done
 	if len(f.queue[builder.Case]) != 1 {
 		t.Fatalf("queue %+v", f.queue)
+	}
+}
+
+// silentShops does not answer.
+type silentShops struct{ fakeShops }
+
+func (*silentShops) SearchShop(context.Context, string, string) ([]shop.Listing, error) {
+	return nil, shop.ErrUnavailable
+}
+
+// Production, 2026-12-18: the RTX 5050 both shops sell was marked compared
+// when it was queued, and a comparison that never ran hid it for a day.
+func TestOnlyFinishedComparisonsAreRecorded(t *testing.T) {
+	part := []shop.Listing{dk("485047", "کیس کامپیوتر گرین مدل AVA")}
+	for name, c := range map[string]struct {
+		shops Shops
+		match *fakeMatch
+		want  int
+	}{
+		"compared":                {technolifeCases(), &fakeMatch{}, 1},
+		"undecided":               {technolifeCases(), &fakeMatch{undecided: 1}, 0},
+		"the shop did not answer": {&silentShops{}, &fakeMatch{}, 0},
+	} {
+		store := &lonelyStore{}
+		New(Options{Shops: c.shops, Store: store, Match: c.match}).work(context.Background(), builder.Case, part)
+		if len(store.compared) != c.want {
+			t.Errorf("%s: recorded %v", name, store.compared)
+		}
 	}
 }
 

@@ -141,7 +141,9 @@ func main() {
 		case strings.Contains(query, lazyListSearch):
 			writeJSON(w, lazyListPage(page))
 		case page == 1 && strings.Contains(strings.ToLower(query), whiteCaseSearch):
-			writeJSON(w, whiteCasePage())
+			writeJSON(w, oneCasePage(17807892, "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C WHITE", 279_900_000))
+		case page == 1 && (strings.Contains(strings.ToLower(query), soldOutCase) || strings.Contains(query, soldOutCaseSearch)):
+			writeJSON(w, oneCasePage(17807893, "کیس کامپیوتر فاطر مدل FG-530", 61_000_000))
 		case page > 1: // every fixture is one page long
 			writeJSON(w, []byte(`{"status":200,"data":{"widgets":[]}}`))
 		default:
@@ -295,13 +297,21 @@ func load(dir string) (*fixtures, error) {
 // a title that names no colour.
 const whiteCaseSearch = "starker air"
 
-func whiteCasePage() []byte {
+// soldOutCase is a case the fake Technolife is out of. It is found there by its
+// name only, while Digikala also finds it for soldOutCaseSearch.
+const (
+	soldOutCase       = "fg-530"
+	soldOutCaseSearch = "sold-out-there"
+)
+
+// oneCasePage is a search that finds one case; the price is in rials.
+func oneCasePage(id int, title string, price int) []byte {
 	body, _ := json.Marshal(map[string]any{"status": 200, "data": map[string]any{"widgets": []any{
 		map[string]any{"type": "vertical_product_listing", "data": map[string]any{"total_hits": 1, "widgets": []any{
 			map[string]any{"type": "product", "data": map[string]any{
-				"id": 17807892, "title_fa": "کیس کامپیوتر ای دیتا ایکس پی جی مدل STARKER AIR C WHITE", "status": "marketable",
-				"url":             map[string]any{"uri": "/product/dkp-17807892/"},
-				"default_variant": map[string]any{"price": map[string]any{"selling_price": 279_900_000}},
+				"id": id, "title_fa": title, "status": "marketable",
+				"url":             map[string]any{"uri": fmt.Sprintf("/product/dkp-%d/", id)},
+				"default_variant": map[string]any{"price": map[string]any{"selling_price": price}},
 			}},
 		}}},
 	}}})

@@ -63,8 +63,9 @@ func (s *Store) PartShops(ctx context.Context, refs []shop.Ref) (map[shop.Ref][]
 
 // SingleShopListings returns, per category, the cheapest listing of each of
 // up to limit parts that one shop alone is known to sell and that were not
-// returned by it for the given time, longest ago first, and marks them.
-func (s *Store) SingleShopListings(ctx context.Context, every time.Duration, limit int) (map[builder.Category][]shop.Listing, error) {
+// compared for the given time, longest ago first. A part is returned again
+// after lease unless PartsCompared reports it by then.
+func (s *Store) SingleShopListings(ctx context.Context, every, lease time.Duration, limit int) (map[builder.Category][]shop.Listing, error) {
 	rows, err := s.pool.Query(ctx, `
 		WITH due AS (
 			SELECT p.id FROM parts p
@@ -72,11 +73,11 @@ func (s *Store) SingleShopListings(ctx context.Context, every time.Duration, lim
 				AND (SELECT count(DISTINCT shop) FROM offers WHERE part_id=p.id) = 1
 			ORDER BY p.compared_at NULLS FIRST, p.seen_at DESC LIMIT $2
 		), marked AS (
-			UPDATE parts p SET compared_at=now() FROM due WHERE p.id=due.id RETURNING p.id, p.category, p.title_en
+			UPDATE parts p SET compared_at=now() - make_interval(secs => $1) + make_interval(secs => $3) FROM due WHERE p.id=due.id RETURNING p.id, p.category, p.title_en
 		)
 		SELECT DISTINCT ON (m.id) m.category, m.title_en, o.shop, o.listing_id, o.title, o.url, o.image, o.price_tomans, o.in_stock
 		FROM marked m JOIN offers o ON o.part_id=m.id
-		ORDER BY m.id, o.in_stock DESC, o.price_tomans NULLS LAST, o.listing_id`, every.Seconds(), limit)
+		ORDER BY m.id, o.in_stock DESC, o.price_tomans NULLS LAST, o.listing_id`, every.Seconds(), limit, lease.Seconds())
 	if err != nil {
 		return nil, err
 	}
@@ -91,4 +92,20 @@ func (s *Store) SingleShopListings(ctx context.Context, every time.Duration, lim
 		out[category] = append(out[category], l)
 	}
 	return out, rows.Err()
+}
+
+// PartsCompared records that the listings' parts were compared with the other
+// shops' now.
+func (s *Store) PartsCompared(ctx context.Context, refs []shop.Ref) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	shops, ids := make([]string, len(refs)), make([]string, len(refs))
+	for i, r := range refs {
+		shops[i], ids[i] = r.Shop, r.ID
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE parts SET compared_at=now() WHERE id IN (
+			SELECT o.part_id FROM offers o JOIN unnest($1::text[], $2::text[]) AS r(shop, id) ON o.shop=r.shop AND o.listing_id=r.id)`, shops, ids)
+	return err
 }

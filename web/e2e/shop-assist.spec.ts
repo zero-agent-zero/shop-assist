@@ -334,6 +334,21 @@ test.describe('several shops', () => {
     await expect(offers.nth(1).getByTestId('offer-title')).toHaveText(/STARKER AIR C WHITE$/)
   })
 
+  test('a shop that is out of a part is still shown', async ({ page }) => {
+    const picker = await openPicker(page, 6, 'FG-530')
+    const offers = picker.getByTestId('digikala-result').filter({ hasText: 'FG-530' }).getByTestId('shop-offer')
+    await expect(offers).toHaveCount(2)
+    // This search finds the case in Digikala only; Technolife is known to have it.
+    await picker.getByRole('searchbox').fill('sold-out-there')
+    await expect(picker.getByText('sold-out-there')).toBeVisible()
+    await expect(offers).toHaveCount(2)
+    await expect(offers.nth(0)).toHaveAttribute('data-shop', 'digikala')
+    await expect(offers.nth(0)).toContainText(toman(6_100_000))
+    await expect(offers.nth(1)).toHaveAttribute('data-shop', 'technolife')
+    await expect(offers.nth(1)).toContainText(dk.outOfStock)
+    await expect(offers.nth(1).getByTestId('pick-offer')).toBeDisabled()
+  })
+
   test('a part shows both shops\' offers and marks the cheaper one', async ({ page }) => {
     const picker = await openPicker(page, 6, 'Dual GeForce RTX 4060')
     const part = picker.getByTestId('digikala-result').filter({ hasText: 'Dual GeForce RTX 4060 OC' })

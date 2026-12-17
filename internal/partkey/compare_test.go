@@ -42,6 +42,11 @@ func TestCompare(t *testing.T) {
 		{builder.Storage, "اس اس دی اینترنال SATA III ای دیتا مدل SU650 ظرفیت 256 گیگابایت", "هارد اس اس دی اینترنال ای دیتا مدل SU650 M.2 2280 ظرفیت 256 گیگابایت", Unsure},
 		{builder.Storage, "هارد دیسک اینترنال وسترن دیجیتال مدل WD500 ظرفیت 500 گیگابایت", "هارد دیسک اینترنال وسترن دیجیتال مدل Blue WD5000 ظرفیت 500 گیگابایت", Different},
 		{builder.Storage, "هارددیسک اینترنال وسترن دیجیتال مدل WD5003ABYX ظرفیت 500 گیگابایت", "هارد دیسک اینترنال استوک Open Box - وسترن دیجیتال مدل WD5003ABYX ظرفیت 500 گیگابایت", Different},
+		// Production, 2026-12-18.
+		{builder.Graphics, "کارت گرافیک ایسوس مدل Dual GeForce RTX™ 4060 OC Edition 8GB GDDR6", "کارت گرافیک ایسوس مدل Dual GeForce RTX 4060 OC Edition 8GB GDDR6", Same},
+		{builder.Graphics, "کارت گرافیک ایسوس مدل Dual GeForce RTX™ 4060 OC Edition 8GB GDDR6", "کارت گرافیک ایسوس مدل Dual GeForce RTX 5050 OC 8GB GDDR6", Different},
+		{builder.Storage, "هارد دیسک اینترنال توشیبا مدل S300 AI Surveillance ظرفیت 8 ترابایت", "هارددیسک اینترنال توشیبا مدل S300 Ai ظرفیت 8 ترابایت", Same},
+		{builder.Storage, "هارد دیسک اینترنال توشیبا مدل S300 AI Surveillance ظرفیت 8 ترابایت", "هارد دیسک اینترنال توشیبا مدل S300 Pro ظرفیت 8 ترابایت", Different},
 	}
 	for _, c := range cases {
 		a, b := Title{Fa: c.a}, Title{Fa: c.b}

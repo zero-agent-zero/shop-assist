@@ -42,8 +42,13 @@ func (s *Suggester) joinOffers(ctx context.Context, list []candidate) []candidat
 	}
 	out := slices.Clone(list)
 	var live []shop.Listing
-	for i, added := range partoffers.Missing(joinCtx, store, pricer, parts) {
-		added = slices.DeleteFunc(added, func(l shop.Listing) bool { return !sellable(l) })
+	for i, offers := range partoffers.Missing(joinCtx, store, pricer, parts) {
+		var added []shop.Listing
+		for _, o := range offers {
+			if sellable(o.Listing) {
+				added = append(added, o.Listing)
+			}
+		}
 		if len(added) > 0 {
 			out[i] = out[i].withOffers(added)
 			live = append(live, added...)
