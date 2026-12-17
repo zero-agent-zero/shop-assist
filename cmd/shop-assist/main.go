@@ -84,7 +84,7 @@ func run() error {
 	var fill httpapp.PartFiller   // nil without AI: parts show the shops their search returned
 	if cfg.AISpecsEnabled() {
 		// Each caller bounds its own calls with a context; this is only a backstop.
-		chat, err := llm.New(llm.Options{BaseURL: cfg.OpenAIBaseURL, APIKey: cfg.OpenAIAPIKey, Model: cfg.OpenAIModel, FallbackModels: cfg.OpenAIFallbackModels, ProxyURL: cfg.OpenAIProxyURL, Timeout: 60 * time.Second})
+		chat, err := llm.New(llm.Options{BaseURL: cfg.OpenAIBaseURL, APIKey: cfg.OpenAIAPIKey, Model: cfg.OpenAIModel, FallbackModels: cfg.OpenAIFallbackModels, ProxyURL: cfg.OpenAIProxyURL, Timeout: 150 * time.Second})
 		if err != nil {
 			return err
 		}

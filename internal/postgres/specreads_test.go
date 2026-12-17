@@ -117,3 +117,41 @@ func TestWebMissAndTableReadAreKeptAcrossSaves(t *testing.T) {
 		t.Fatalf("newer miss: %+v", got)
 	}
 }
+
+func TestPartsToReadAreClaimedThenAskedOnce(t *testing.T) {
+	ctx := context.Background()
+	db := testdb.Open(t)
+	ref := shop.Ref{Shop: "digikala", ID: "81"}
+	if err := db.ObserveProducts(ctx, builder.Power, "", []shop.Listing{{Ref: ref, Title: "Corsair CX650"}}); err != nil {
+		t.Fatal(err)
+	}
+	const week = 7 * 24 * time.Hour
+	next := func(every, lease time.Duration) []specread.StoredPart {
+		t.Helper()
+		parts, err := db.PartsToRead(ctx, every, lease, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parts
+	}
+	got := next(week, 0)
+	if len(got) != 1 || got[0].MakerAsked || len(got[0].Refs) != 1 || got[0].Refs[0] != ref {
+		t.Fatalf("first: %+v", got)
+	}
+	// Not reported read: handed out again once the lease is over.
+	if got := next(week, time.Hour); len(got) != 1 {
+		t.Fatalf("after the lease: %+v", got)
+	}
+	if got := next(week, time.Hour); len(got) != 0 {
+		t.Fatalf("during the lease: %+v", got)
+	}
+	if err := db.PartRead(ctx, got[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(week, time.Hour); len(got) != 0 {
+		t.Fatalf("after the read: %+v", got)
+	}
+	if got := next(0, 0); len(got) != 1 || !got[0].MakerAsked {
+		t.Fatalf("later: %+v", got)
+	}
+}

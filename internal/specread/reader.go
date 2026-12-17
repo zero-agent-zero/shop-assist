@@ -387,7 +387,7 @@ func (r *Reader) read(ctx, request context.Context, f *flight, ref shop.Ref, cat
 	// Missing fields go to the maker's site first: inline when the caller
 	// can wait for it, else queued so a later read finds them stored.
 	if len(Missing(category, res.Specs)) > 0 && r.o.Web != nil {
-		job := webJob{ref, category, table.Title, res}
+		job := webJob{ref: ref, category: category, title: table.Title, result: res}
 		if web {
 			res = r.webLookup(request, job, allow, true)
 		} else {

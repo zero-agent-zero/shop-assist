@@ -278,14 +278,14 @@ func (s *Store) PartsToRead(ctx context.Context, every, lease time.Duration, lim
 			ORDER BY specs_checked_at NULLS FIRST, seen_at DESC LIMIT $3
 		), claimed AS (
 			UPDATE parts p SET specs_checked_at=now() - make_interval(secs => $1) + make_interval(secs => $2)
-			FROM due WHERE p.id=due.id RETURNING p.id, p.category, p.title, p.title_en
+			FROM due WHERE p.id=due.id RETURNING p.id, p.category, p.title, p.title_en, p.maker_read_at IS NOT NULL AS asked
 		)
-		SELECT c.id, c.category, concat_ws(' / ', c.title, nullif(c.title_en,'')), array_agg(o.shop ORDER BY o.shop), array_agg(o.listing_id ORDER BY o.shop)
+		SELECT c.id, c.category, concat_ws(' / ', c.title, nullif(c.title_en,'')), c.asked, array_agg(o.shop ORDER BY o.shop), array_agg(o.listing_id ORDER BY o.shop)
 		FROM claimed c JOIN (
 			SELECT DISTINCT ON (part_id, shop) part_id, shop, listing_id FROM offers
 			ORDER BY part_id, shop, in_stock DESC, price_tomans NULLS LAST, listing_id
 		) o ON o.part_id=c.id
-		GROUP BY c.id, c.category, c.title, c.title_en ORDER BY c.id`, every.Seconds(), lease.Seconds(), limit)
+		GROUP BY c.id, c.category, c.title, c.title_en, c.asked ORDER BY c.id`, every.Seconds(), lease.Seconds(), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ func (s *Store) PartsToRead(ctx context.Context, every, lease time.Duration, lim
 	for rows.Next() {
 		var p specread.StoredPart
 		var shops, ids []string
-		if err := rows.Scan(&p.ID, &p.Category, &p.Title, &shops, &ids); err != nil {
+		if err := rows.Scan(&p.ID, &p.Category, &p.Title, &p.MakerAsked, &shops, &ids); err != nil {
 			return nil, err
 		}
 		for i := range shops {
@@ -305,8 +305,10 @@ func (s *Store) PartsToRead(ctx context.Context, every, lease time.Duration, lim
 	return out, rows.Err()
 }
 
-// PartRead records that the part's specs were read now.
-func (s *Store) PartRead(ctx context.Context, id int64) error {
-	_, err := s.pool.Exec(ctx, `UPDATE parts SET specs_checked_at=now() WHERE id=$1`, id)
+// PartRead records that the part's specs were read now, and whether the
+// maker's site was asked for them all.
+func (s *Store) PartRead(ctx context.Context, id int64, makerAsked bool) error {
+	_, err := s.pool.Exec(ctx, `UPDATE parts SET specs_checked_at=now(),
+		maker_read_at=CASE WHEN $2 THEN coalesce(maker_read_at,now()) ELSE maker_read_at END WHERE id=$1`, id, makerAsked)
 	return err
 }

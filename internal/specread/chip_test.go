@@ -182,7 +182,7 @@ func TestWebMissFallsBackToDigikalaTableOnce(t *testing.T) {
 			return builder.Specs{}, "", nil
 		})})
 	allow := func() bool { return true }
-	reader.processWeb(context.Background(), webJob{dk(9), builder.Power, "Data Plus PSU 500", Result{MatchesCategory: true}}, allow)
+	reader.processWeb(context.Background(), webJob{ref: dk(9), category: builder.Power, title: "Data Plus PSU 500", result: Result{MatchesCategory: true}}, allow)
 	row, ok := store.row(dk(9), builder.Power)
 	if !ok || row.Specs.Wattage != 500 || row.FieldSources["wattage"] != "table" || row.WebMissAt == nil || row.TableReadAt == nil {
 		t.Fatalf("stored %+v", row)
@@ -255,7 +255,7 @@ func TestWebMissIsStoredForPartWithNoSpecs(t *testing.T) {
 			lookups.Add(1)
 			return builder.Specs{}, "", nil
 		})})
-	reader.processWeb(context.Background(), webJob{dk(5), builder.Cooler, "Cooler A200", Result{MatchesCategory: true}}, func() bool { return true })
+	reader.processWeb(context.Background(), webJob{ref: dk(5), category: builder.Cooler, title: "Cooler A200", result: Result{MatchesCategory: true}}, func() bool { return true })
 	row, ok := store.row(dk(5), builder.Cooler)
 	if !ok || row.WebMissAt == nil || row.TableReadAt != nil {
 		t.Fatalf("stored %+v (ok=%v)", row, ok)

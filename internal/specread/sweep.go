@@ -3,6 +3,7 @@ package specread
 import (
 	"context"
 	"log"
+	"slices"
 	"time"
 
 	"shop-assist/internal/builder"
@@ -15,6 +16,8 @@ type StoredPart struct {
 	Category builder.Category
 	Title    string
 	Refs     []shop.Ref
+	// MakerAsked is true once the maker's site was asked for all its specs.
+	MakerAsked bool
 }
 
 // PartSource hands out stored parts whose specs are to be read.
@@ -22,7 +25,7 @@ type PartSource interface {
 	// PartsToRead returns parts not read for every, longest ago first. A part
 	// not reported read is returned again after lease.
 	PartsToRead(ctx context.Context, every, lease time.Duration, limit int) ([]StoredPart, error)
-	PartRead(ctx context.Context, id int64) error
+	PartRead(ctx context.Context, id int64, makerAsked bool) error
 }
 
 const (
@@ -36,46 +39,54 @@ const (
 
 // Sweep reads the specs of stored parts until ctx ends. A search stores every
 // part it shows, but only a chosen part's specs are read at once; without this
-// the builder's list has nothing to check the others by. allow is the
-// background's share of the AI budget: what the shops' tables and the titles
-// say is stored without it.
+// the builder's list has nothing to check the others by.
+//
+// Each part's specs come from its maker's site, which the model is asked to
+// search once for all of them; the shops' tables give what the site does not
+// have. The tables are read first only because they answer at once: their
+// values stand in until the maker's arrive. allow is the background's share of
+// the AI budget.
 func (r *Reader) Sweep(ctx context.Context, parts PartSource, allow func() bool) {
 	wait := sweepStart
-	var gaps []gap
+	var waiting []pendingPart
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		// The tables of every part come first: they take no model call, and for
-		// most parts they are enough.
 		found, full := r.sweepTables(ctx, parts)
-		gaps = append(gaps, found...)
+		for _, p := range found {
+			if !slices.ContainsFunc(waiting, func(w pendingPart) bool { return w.part.ID == p.part.ID }) {
+				waiting = append(waiting, p)
+			}
+		}
+		wait = sweepNext
 		if full {
-			wait = sweepNext
 			continue
 		}
-		r.sweepGaps(ctx, parts, gaps, allow)
-		gaps, wait = nil, sweepEvery
+		// One search at a time, so parts found meanwhile get their tables read.
+		if waiting = r.sweepMaker(ctx, parts, waiting, allow); len(waiting) == 0 {
+			wait = sweepEvery
+		}
 	}
 }
 
-// gap is a part whose tables left fields out.
-type gap struct {
+// pendingPart is a part whose specs the model is still to look for.
+type pendingPart struct {
 	part StoredPart
 	job  webJob
 }
 
-func partRead(ctx context.Context, parts PartSource, p StoredPart) {
-	if err := parts.PartRead(ctx, p.ID); err != nil && ctx.Err() == nil {
+func partRead(ctx context.Context, parts PartSource, p StoredPart, makerAsked bool) {
+	if err := parts.PartRead(ctx, p.ID, makerAsked); err != nil && ctx.Err() == nil {
 		log.Print("specread: could not record a read part")
 	}
 }
 
-// sweepTables reads the tables of one batch of parts. full reports that more
-// may be waiting.
-func (r *Reader) sweepTables(ctx context.Context, parts PartSource) (gaps []gap, full bool) {
+// sweepTables reads the tables of one batch of parts and returns those the
+// model is to look for. full reports that more may be waiting.
+func (r *Reader) sweepTables(ctx context.Context, parts PartSource) (pending []pendingPart, full bool) {
 	list, err := parts.PartsToRead(ctx, sweepAgain, sweepLease, sweepParts)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -87,33 +98,46 @@ func (r *Reader) sweepTables(ctx context.Context, parts PartSource) (gaps []gap,
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		job, ok := r.readTables(ctx, p)
+		job, answered := r.readTables(ctx, p)
+		job.all = r.o.Web != nil && !p.MakerAsked
 		switch {
-		case !ok:
-		case !job.result.MatchesCategory, len(Missing(p.Category, job.result.Specs)) == 0:
-			partRead(ctx, parts, p)
+		case !job.result.MatchesCategory:
+			partRead(ctx, parts, p, false)
+		case job.all:
+			pending = append(pending, pendingPart{p, job}) // no shop is needed to ask the maker
+		case !answered:
+		case len(Missing(p.Category, job.result.Specs)) == 0:
+			partRead(ctx, parts, p, false)
 		default:
-			gaps = append(gaps, gap{p, job})
+			pending = append(pending, pendingPart{p, job})
 		}
 	}
-	return gaps, len(list) == sweepParts
+	return pending, len(list) == sweepParts
 }
 
-func (r *Reader) sweepGaps(ctx context.Context, parts PartSource, gaps []gap, allow func() bool) {
-	for _, g := range gaps {
-		if ctx.Err() != nil {
-			return
-		}
-		if r.readGaps(ctx, g.job, allow) {
-			partRead(ctx, parts, g.part)
-		}
+// sweepMaker looks for one waiting part's specs, a part with gaps before one
+// the shops' tables already describe, and returns the parts still waiting.
+func (r *Reader) sweepMaker(ctx context.Context, parts PartSource, waiting []pendingPart, allow func() bool) []pendingPart {
+	if len(waiting) == 0 || ctx.Err() != nil {
+		return waiting
 	}
+	next := max(0, slices.IndexFunc(waiting, func(p pendingPart) bool {
+		return len(Missing(p.job.category, p.job.result.Specs)) > 0
+	}))
+	p := waiting[next]
+	if r.readGaps(ctx, p.job, allow) {
+		partRead(ctx, parts, p.part, p.job.all)
+	}
+	return slices.Delete(waiting, next, next+1)
 }
 
 // readTables reads the part's table in each shop until no field is missing.
 // It is false when no shop answered.
 func (r *Reader) readTables(ctx context.Context, p StoredPart) (webJob, bool) {
-	job, answered := webJob{category: p.Category, title: p.Title}, false
+	job, answered := webJob{category: p.Category, title: p.Title, result: Result{MatchesCategory: true}}, false
+	if len(p.Refs) > 0 {
+		job.ref = p.Refs[0]
+	}
 	for _, ref := range p.Refs {
 		res, title, err := r.preview(ctx, ref, p.Category, func(ctx context.Context) (shop.ProductSpecs, error) {
 			return r.o.Tables.Specs(ctx, ref)

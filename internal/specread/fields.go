@@ -65,7 +65,7 @@ func (r *Reader) Preview(ctx context.Context, ref shop.Ref, category builder.Cat
 	res, title, err := r.preview(ctx, ref, category, load)
 	if err == nil && res.MatchesCategory && len(Missing(category, res.Specs)) > 0 && r.o.Web != nil {
 		// Look the gaps up in the background, so the next interview finds them.
-		r.deferWeb(webJob{ref, category, title, res})
+		r.deferWeb(webJob{ref: ref, category: category, title: title, result: res})
 	}
 	return res, err
 }

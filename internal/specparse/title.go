@@ -43,6 +43,7 @@ var (
 	microATX = regexp.MustCompile(`(?:^|[^A-Z0-9])[ABHPXZ][0-9]{2,3}M(?:[^A-Z0-9]|$)`)
 	ddrName  = regexp.MustCompile(`(?:^|[^A-Z0-9])D(?:DR)?([345])(?:[^A-Z0-9]|$)`)
 	ddrWord  = regexp.MustCompile(`DDR ?([345])(?:[^A-Z0-9]|$)`)
+	driveGB  = regexp.MustCompile(`ظرفیت (\S+ ?(?:ترابایت|گیگابایت|TB|GB))`)
 	sizeGB   = regexp.MustCompile(`([0-9]+) ?(?:GB|گیگابایت)`)
 	// "Core i5 12400F", "i3-12100F", "CORE i7 14700 K"
 	intelCore = regexp.MustCompile(`(?:^|[^A-Z0-9])I[3579][ -]*([0-9]{4,5}) ?(KS|KF|K|F|T|S|[A-Z]{1,3})?(?:[^A-Z0-9]|$)`)
@@ -54,7 +55,7 @@ var (
 
 // FromTitle reads what a title fixes: a board's socket, memory type and size, a
 // CPU family's socket and whether it has built-in graphics, the generation and
-// size of a single memory stick, and a drive's kind. Shops' tables often leave
+// size of a single memory stick, and a drive's kind and size. Shops' tables often leave
 // these out, and without them parts that cannot work together look like an open
 // question. It returns no field a title leaves in doubt: two platforms named,
 // or a laptop, server or workstation model.
@@ -103,15 +104,19 @@ func driveFromTitle(title string) builder.Specs {
 	}
 	ssd, hdd := has("SSD", "اس اس دی"), has("HDD", "هارد دیسک", "هارددیسک")
 	nvme, sata := has("NVME", "PCIE", "PCI-E"), has("SATA")
+	var out builder.Specs
 	switch {
 	case hdd && !ssd && !nvme:
-		return builder.Specs{DriveType: "HDD"}
+		out.DriveType = "HDD"
 	case ssd && nvme && !sata:
-		return builder.Specs{DriveType: "NVME"}
+		out.DriveType = "NVME"
 	case ssd && sata && !nvme:
-		return builder.Specs{DriveType: "SATA"}
+		out.DriveType = "SATA"
 	}
-	return builder.Specs{}
+	if sizes := driveGB.FindAllStringSubmatch(title, -1); len(sizes) == 1 {
+		out.CapacityGB = capacityGB(strings.ToLower(sizes[0][1]))
+	}
+	return builder.KnownSpecs(builder.Storage, out)
 }
 
 func boardFromTitle(title string) builder.Specs {
