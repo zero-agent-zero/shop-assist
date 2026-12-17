@@ -1,7 +1,10 @@
 package specparse
 
 import (
+	"cmp"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"shop-assist/internal/builder"
@@ -36,6 +39,11 @@ var chipsets = func() map[string]platform {
 
 var (
 	chipsetName = regexp.MustCompile(`(?:^|[^A-Z0-9])([ABHPXZ][0-9]{2,3})(?:[^0-9]|$)`)
+	// "B760M": the letter after the chipset is the board's size.
+	microATX = regexp.MustCompile(`(?:^|[^A-Z0-9])[ABHPXZ][0-9]{2,3}M(?:[^A-Z0-9]|$)`)
+	ddrName  = regexp.MustCompile(`(?:^|[^A-Z0-9])D(?:DR)?([345])(?:[^A-Z0-9]|$)`)
+	ddrWord  = regexp.MustCompile(`DDR ?([345])(?:[^A-Z0-9]|$)`)
+	sizeGB   = regexp.MustCompile(`([0-9]+) ?(?:GB|گیگابایت)`)
 	// "Core i5 12400F", "i3-12100F", "CORE i7 14700 K"
 	intelCore = regexp.MustCompile(`(?:^|[^A-Z0-9])I[3579][ -]*([0-9]{4,5}) ?(KS|KF|K|F|T|S|[A-Z]{1,3})?(?:[^A-Z0-9]|$)`)
 	// "Core Ultra 7 265K"
@@ -44,12 +52,12 @@ var (
 	ryzen = regexp.MustCompile(`RYZEN[ -]*(?:[3579][ -]*)?([1-9][0-9]{3}) ?(X3D|XT|GT|GE|G|X|F|E|[A-Z]{1,3})?(?:[^A-Z0-9]|$)`)
 )
 
-// FromTitle reads what a motherboard's or CPU's model name fixes: the
-// chipset's socket and memory type, and the CPU family's socket and whether it
-// has built-in graphics. Shops' tables often leave these out, and without them
-// a CPU and a board that cannot work together look like an open question. It
-// returns no field a title leaves in doubt: two platforms named, or a laptop,
-// server or workstation model.
+// FromTitle reads what a title fixes: a board's socket, memory type and size, a
+// CPU family's socket and whether it has built-in graphics, the generation and
+// size of a single memory stick, and a drive's kind. Shops' tables often leave
+// these out, and without them parts that cannot work together look like an open
+// question. It returns no field a title leaves in doubt: two platforms named,
+// or a laptop, server or workstation model.
 func FromTitle(category builder.Category, title string) builder.Specs {
 	title = strings.ToUpper(latinDigits(title))
 	switch category {
@@ -57,6 +65,51 @@ func FromTitle(category builder.Category, title string) builder.Specs {
 		return boardFromTitle(title)
 	case builder.CPU:
 		return cpuFromTitle(title)
+	case builder.Memory:
+		return memoryFromTitle(title)
+	case builder.Storage:
+		return driveFromTitle(title)
+	}
+	return builder.Specs{}
+}
+
+func memoryFromTitle(title string) builder.Specs {
+	out := builder.Specs{Memory: onlyDDR(ddrWord, title)}
+	// A pack of two may be named by one stick's size or by both.
+	if strings.Contains(title, "تک کاناله") || strings.Contains(title, "تک\u200cکاناله") {
+		if sizes := sizeGB.FindAllStringSubmatch(title, -1); len(sizes) == 1 {
+			out.StickGB, _ = strconv.Atoi(sizes[0][1])
+			out.Sticks = 1
+		}
+	}
+	return builder.KnownSpecs(builder.Memory, out)
+}
+
+// onlyDDR returns the memory type a title names, unless it names two.
+func onlyDDR(re *regexp.Regexp, title string) string {
+	found := ""
+	for _, m := range re.FindAllStringSubmatch(title, -1) {
+		if found != "" && found != "DDR"+m[1] {
+			return ""
+		}
+		found = "DDR" + m[1]
+	}
+	return found
+}
+
+func driveFromTitle(title string) builder.Specs {
+	has := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(title, w) })
+	}
+	ssd, hdd := has("SSD", "اس اس دی"), has("HDD", "هارد دیسک", "هارددیسک")
+	nvme, sata := has("NVME", "PCIE", "PCI-E"), has("SATA")
+	switch {
+	case hdd && !ssd && !nvme:
+		return builder.Specs{DriveType: "HDD"}
+	case ssd && nvme && !sata:
+		return builder.Specs{DriveType: "NVME"}
+	case ssd && sata && !nvme:
+		return builder.Specs{DriveType: "SATA"}
 	}
 	return builder.Specs{}
 }
@@ -73,7 +126,14 @@ func boardFromTitle(title string) builder.Specs {
 		}
 		found = p
 	}
-	return builder.Specs{Socket: found.socket, Memory: found.memory}
+	if found == (platform{}) {
+		return builder.Specs{}
+	}
+	out := builder.Specs{Socket: found.socket, Memory: cmp.Or(found.memory, onlyDDR(ddrName, title))}
+	if microATX.MatchString(title) && !strings.Contains(title, "ITX") {
+		out.FormFactor = "MATX"
+	}
+	return out
 }
 
 func cpuFromTitle(title string) builder.Specs {

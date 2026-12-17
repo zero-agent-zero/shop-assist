@@ -46,6 +46,7 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 		return res
 	}
 	if ctx.Err() != nil || !allow() {
+		res.unfinished = true
 		return res
 	}
 	ctx, cancel := context.WithTimeout(ctx, webTimeout)
@@ -58,6 +59,7 @@ func (r *Reader) webLookup(ctx context.Context, job webJob, allow func() bool, c
 		res.WebMissAt, res.WebMissKey = r.o.Now(), r.domainsKey
 	}
 	if err != nil || sourceURL == "" {
+		res.unfinished = err != nil
 		return res
 	}
 	r.rememberChip(ctx, job.category, job.title, specs, sourceURL)
@@ -134,12 +136,12 @@ func (r *Reader) RunWebQueue(ctx context.Context, allow func() bool) {
 		case <-ctx.Done():
 			return
 		case job := <-r.webQueue:
-			r.processWeb(ctx, job, allow)
+			_ = r.processWeb(ctx, job, allow)
 		}
 	}
 }
 
-func (r *Reader) processWeb(ctx context.Context, job webJob, allow func() bool) {
+func (r *Reader) processWeb(ctx context.Context, job webJob, allow func() bool) Result {
 	defer func() {
 		r.mu.Lock()
 		delete(r.queuedWeb, flightKey(job.ref, job.category))
@@ -147,7 +149,7 @@ func (r *Reader) processWeb(ctx context.Context, job webJob, allow func() bool) 
 	}()
 	if stored, _, ok := r.cached(ctx, job.ref, job.category); ok {
 		if !stored.MatchesCategory {
-			return
+			return stored
 		}
 		stored.Specs = fillGaps(stored.Specs, job.result.Specs)
 		for field, source := range job.result.FieldSources {
@@ -166,6 +168,7 @@ func (r *Reader) processWeb(ctx context.Context, job webJob, allow func() bool) 
 			r.save(ctx, *row)
 		}
 	}
+	return out
 }
 
 // tableFallback reads Digikala's own table for a part the maker sites gave
@@ -179,13 +182,18 @@ func (r *Reader) tableFallback(ctx context.Context, job webJob, res Result, allo
 		res.WebMissAt, res.WebMissKey = r.o.Now(), r.domainsKey
 	}
 	fields := r.tableGaps(job.category, res)
-	if len(fields) == 0 || !allow() {
+	if len(fields) == 0 {
+		return res
+	}
+	if !allow() {
+		res.unfinished = true
 		return res
 	}
 	loadCtx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
 	table, err := r.o.Tables.Specs(loadCtx, job.ref)
 	cancel()
 	if err != nil {
+		res.unfinished = true
 		return res
 	}
 	if table.Title == "" {
@@ -193,6 +201,7 @@ func (r *Reader) tableFallback(ctx context.Context, job webJob, res Result, allo
 	}
 	out, err := r.readTable(ctx, job.ref, job.category, table, res, fields)
 	if err != nil {
+		res.unfinished = true
 		return res
 	}
 	out.AIFields = aiFieldsOf(out)

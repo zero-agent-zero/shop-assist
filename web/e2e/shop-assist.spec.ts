@@ -536,6 +536,26 @@ test.describe('AI spec reading', () => {
     await expect(picker).toHaveCount(0)
   }
 
+  test('a stored part is read when chosen, and not marked before there is something to check', async ({ page }) => {
+    // A search stores the part without its specs.
+    await page.request.get('/api/prices/search?category=cpu&q=' + encodeURIComponent('AMD Ryzen 5 7600'))
+    await page.route('**/api/catalog', async route => {
+      const response = await route.fetch()
+      const parts = (await response.json() as { specs: object }[]).map(part => ({ ...part, specs: {}, aiFields: undefined, fieldSources: undefined }))
+      await route.fulfill({ response, json: parts })
+    })
+    const rated = page.waitForResponse(response => response.url().includes('/api/suggestions') && response.request().postDataJSON().category === 'cpu')
+    await page.goto('/builder?start=1')
+    await closeFinder(page, en)
+    await rail(page).nth(2).click()
+    expect((await (await rated).json()).length).toBeGreaterThan(0)
+    const option = page.locator('.part-option', { hasText: 'Ryzen 5 7600' }).first()
+    await expect(option).toBeVisible()
+    await expect(page.locator('.part-fit')).toHaveCount(0)
+    await option.click()
+    await expect(page.getByTestId('part-specs')).toContainText('AM5')
+  })
+
   test('read, edit and save CPU specs from a Digikala table and the relay', async ({ page, browser }) => {
     await page.goto('/builder?start=1')
     await closeFinder(page, en)

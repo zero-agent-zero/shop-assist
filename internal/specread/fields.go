@@ -59,22 +59,33 @@ func aiFieldsOf(res Result) []string {
 }
 
 // Preview returns stored specs and any additional fields Go can read.
-// It uses no model quota. Persist only data read from a usable table.
+// It uses no model quota.
 func (r *Reader) Preview(ctx context.Context, ref shop.Ref, category builder.Category,
 	load func(context.Context) (shop.ProductSpecs, error)) (Result, error) {
+	res, title, err := r.preview(ctx, ref, category, load)
+	if err == nil && res.MatchesCategory && len(Missing(category, res.Specs)) > 0 && r.o.Web != nil {
+		// Look the gaps up in the background, so the next interview finds them.
+		r.deferWeb(webJob{ref, category, title, res})
+	}
+	return res, err
+}
+
+// preview is Preview without the lookup; it also returns the listing's title.
+func (r *Reader) preview(ctx context.Context, ref shop.Ref, category builder.Category,
+	load func(context.Context) (shop.ProductSpecs, error)) (Result, string, error) {
 	res, title, ok := r.cached(ctx, ref, category)
 	if ok {
 		res = fromTitle(category, title, res)
 		res = r.fromChip(ctx, category, title, res)
 	}
 	if ok && (!res.MatchesCategory || len(Missing(category, res.Specs)) == 0) {
-		return res, nil
+		return res, title, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.o.LoadTimeout)
 	defer cancel()
 	table, err := load(ctx)
 	if err != nil {
-		return res, err
+		return res, title, err
 	}
 	parsed, have := specparse.Parse(category, table.Rows)
 	res.setSources(intersection(have, Missing(category, res.Specs)), "parsed")
@@ -85,25 +96,25 @@ func (r *Reader) Preview(ctx context.Context, ref shop.Ref, category builder.Cat
 	}
 	res = fromTitle(category, table.Title, res)
 	res = r.fromChip(ctx, category, table.Title, res)
-	if len(have) > 0 {
+	if len(fieldsOf(res.Specs)) > 0 {
 		if row := r.cacheRow(ref, category, res, "go", table); row != nil {
 			r.save(ctx, *row)
 		}
 	}
-	if len(Missing(category, res.Specs)) > 0 && r.o.Web != nil {
-		// Look the gaps up in the background, so the next interview finds them.
-		r.deferWeb(webJob{ref, category, table.Title, res})
-	}
-	return res, nil
+	return res, table.Title, nil
 }
 
-// fromTitle fills gaps with what the model name in the title fixes: a board's
-// chipset and a CPU's family name their socket. No model call is made.
+// fromTitle fills gaps with what the title fixes: a board's chipset and a CPU's
+// family name their socket. A board's size in its name counts before a shop's
+// table, which may say ATX of a micro-ATX board. No model call is made.
 func fromTitle(category builder.Category, title string, res Result) Result {
 	if !res.MatchesCategory || title == "" {
 		return res
 	}
 	named := specparse.FromTitle(category, title)
+	if named.FormFactor != "" && res.Specs.FormFactor != named.FormFactor {
+		res.Specs.FormFactor = ""
+	}
 	added := intersection(fieldsOf(named), Missing(category, res.Specs))
 	if len(added) == 0 {
 		return res

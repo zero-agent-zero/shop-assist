@@ -51,6 +51,8 @@ type Result struct {
 	// MakerModel is the maker's model name the model read when the titles gave
 	// no part key; the store uses it once to match the part.
 	MakerModel string
+
+	unfinished bool // the model could not be asked for a missing field
 }
 
 // Cached is a stored read.

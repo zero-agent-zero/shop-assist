@@ -96,16 +96,18 @@ func run() error {
 		go filler.Run(appCtx)
 		go filler.Sweep(appCtx)
 		fill = filler
-		readerOptions := specread.Options{Chat: chat, Store: db, Model: cfg.OpenAIModel}
+		readerOptions := specread.Options{Chat: chat, Store: db, Model: cfg.OpenAIModel,
+			Tables: shops} // also reads a shop's table when no maker page has the specs
 		if cfg.WebSpecLookup {
 			domains := append(append([]string(nil), cfg.WebSpecMakerDomains...), cfg.SpecSourceHosts...)
 			readerOptions.Web = specread.NewWebLookup(chat, domains)
-			readerOptions.Tables = shops // reads a shop's table when no maker page has the specs
 		}
 		reader = specread.NewReader(readerOptions)
 		if cfg.WebSpecLookup {
 			go reader.RunWebQueue(appCtx, daily.Allow)
 		}
+		// Reading stored parts leaves half the AI budget to what users ask for.
+		go reader.Sweep(appCtx, db, aiquota.Both(aiquota.NewDaily(max(1, cfg.AIDailyLimit/2), time.Now), daily))
 		if cfg.InterviewEnabled() {
 			pages, err := specsource.New(specsource.Options{
 				Hosts:            cfg.SpecSourceHosts,

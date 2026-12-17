@@ -308,13 +308,20 @@ export function Builder() {
     const selected = keepCount(target, fallback)
     setPart(target, selected)
     if (!shopsEnabled || !part.ref) return
+    // A stored part nobody chose before may have no specs yet: read what is missing.
+    const category = categoryOf(target)
+    const read = aiSpecs && categoryFields[category].some(field => part.specs[field] === undefined) ? startRead(target) : undefined
     void api.shopQuote([{ ref: part.ref }]).then(result => {
       const signed = result.quotes[0]
-      if (!signed) return
+      if (!signed) {
+        if (read) endRead(target, read)
+        return
+      }
+      if (read) readSpecs(target, signed, read)
       edit(current => current.parts[target] === selected
         ? { ...current, parts: { ...current.parts, [target]: withShopPrice(selected, signed) } }
         : current)
-    }).catch(() => { /* The stored specs remain available with a manual price. */ })
+    }).catch(() => { if (read) endRead(target, read) /* The stored specs remain available with a manual price. */ })
   }
 
   function addCustom(target: Slot, name: string, specs: Specs) {
@@ -332,6 +339,34 @@ export function Builder() {
       fieldSources: edited?.fieldSources, sourceUrl: edited?.sourceUrl }))
   }
 
+  /** Marks the part's specs as being read; stopRead or another read takes its place. */
+  function startRead(target: Slot) {
+    const controller = new AbortController()
+    specReads.current[target] = controller
+    setReading(current => [...current.filter(item => item !== target), target])
+    return controller
+  }
+
+  function endRead(target: Slot, controller: AbortController) {
+    if (specReads.current[target] !== controller) return
+    delete specReads.current[target]
+    setReading(current => current.filter(item => item !== target))
+  }
+
+  function readSpecs(target: Slot, signed: SignedOffer, controller: AbortController) {
+    // A result applies while this is still the category's read: everything that replaces the part aborts it first.
+    // Typing a price or switching to a manual price keeps the part, so the result still lands.
+    const isCurrent = () => specReads.current[target] === controller
+    if (!isCurrent()) return
+    api.readSpecs(signed.token, categoryOf(target), controller.signal)
+      .then(read => { if (isCurrent()) updatePart(target, part => withSpecRead(part, () => true, read)) })
+      .catch(failure => {
+        if (controller.signal.aborted || !isCurrent()) return
+        updatePart(target, part => withSpecNote(part, () => true, errorCode(failure) === 'rate_limited' ? 'limited' : 'failed'))
+      })
+      .finally(() => endRead(target, controller))
+  }
+
   /** Uses a shop product as a custom part and, when AI reading is on, reads its specs for the user to check. */
   function findInShops(target: Slot, signed: SignedOffer) {
     stopRead(target)
@@ -339,23 +374,7 @@ export function Builder() {
     const needsSpecs = categoryFields[categoryOf(target)].length > 0
     setPart(target, keepCount(target, fromShopProduct(signed, aiSpecs || !needsSpecs ? undefined : 'manual')))
     if (!aiSpecs || !needsSpecs) return
-    const controller = new AbortController()
-    // A result applies while this is still the category's read: everything that replaces the part aborts it first.
-    // Typing a price or switching to a manual price keeps the part, so the result still lands.
-    const isCurrent = () => specReads.current[target] === controller
-    specReads.current[target] = controller
-    setReading(current => [...current.filter(item => item !== target), target])
-    api.readSpecs(signed.token, categoryOf(target), controller.signal)
-      .then(read => { if (isCurrent()) updatePart(target, part => withSpecRead(part, () => true, read)) })
-      .catch(failure => {
-        if (controller.signal.aborted || !isCurrent()) return
-        updatePart(target, part => withSpecNote(part, () => true, errorCode(failure) === 'rate_limited' ? 'limited' : 'failed'))
-      })
-      .finally(() => {
-        if (specReads.current[target] !== controller) return
-        delete specReads.current[target]
-        setReading(current => current.filter(item => item !== target))
-      })
+    readSpecs(target, signed, startRead(target))
   }
 
   function setPrice(target: Slot, price: string) {

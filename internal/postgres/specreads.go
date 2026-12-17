@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -263,4 +264,49 @@ func (s *Store) PartSummaries(ctx context.Context, ids []int64) (map[int64]build
 		out[id] = p
 	}
 	return out, rows.Err()
+}
+
+// PartsToRead returns up to limit parts whose specs were not read in the
+// background for every, longest ago first, with the cheapest listing of each
+// shop. A part is returned again after lease unless PartRead reports it.
+func (s *Store) PartsToRead(ctx context.Context, every, lease time.Duration, limit int) ([]specread.StoredPart, error) {
+	rows, err := s.pool.Query(ctx, `
+		WITH due AS (
+			SELECT id FROM parts p
+			WHERE matches_category AND (specs_checked_at IS NULL OR specs_checked_at < now() - make_interval(secs => $1))
+				AND EXISTS (SELECT 1 FROM offers WHERE part_id=p.id)
+			ORDER BY specs_checked_at NULLS FIRST, seen_at DESC LIMIT $3
+		), claimed AS (
+			UPDATE parts p SET specs_checked_at=now() - make_interval(secs => $1) + make_interval(secs => $2)
+			FROM due WHERE p.id=due.id RETURNING p.id, p.category, p.title, p.title_en
+		)
+		SELECT c.id, c.category, concat_ws(' / ', c.title, nullif(c.title_en,'')), array_agg(o.shop ORDER BY o.shop), array_agg(o.listing_id ORDER BY o.shop)
+		FROM claimed c JOIN (
+			SELECT DISTINCT ON (part_id, shop) part_id, shop, listing_id FROM offers
+			ORDER BY part_id, shop, in_stock DESC, price_tomans NULLS LAST, listing_id
+		) o ON o.part_id=c.id
+		GROUP BY c.id, c.category, c.title, c.title_en ORDER BY c.id`, every.Seconds(), lease.Seconds(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []specread.StoredPart
+	for rows.Next() {
+		var p specread.StoredPart
+		var shops, ids []string
+		if err := rows.Scan(&p.ID, &p.Category, &p.Title, &shops, &ids); err != nil {
+			return nil, err
+		}
+		for i := range shops {
+			p.Refs = append(p.Refs, shop.Ref{Shop: shops[i], ID: ids[i]})
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// PartRead records that the part's specs were read now.
+func (s *Store) PartRead(ctx context.Context, id int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE parts SET specs_checked_at=now() WHERE id=$1`, id)
+	return err
 }

@@ -405,7 +405,7 @@ export function PartStep({ category, slot = category, parts, selected, status, s
   const stored = parts.find(isSelected)
   // The chosen part is shown above the list, so the list holds only the others.
   const others = parts.filter(part => !isSelected(part))
-  const fit = new Map(suggestions?.map(suggestion => [suggestion.partId, suggestion.status]))
+  const fit = new Map(suggestions?.map(suggestion => [suggestion.partId, suggestion.status || undefined]))
   const needle = query.trim().toLowerCase()
   const matching = others
     .filter(part => !needle || `${part.manufacturer} ${part.model} ${part.modelEn ?? ''}`.toLowerCase().includes(needle))

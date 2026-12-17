@@ -143,7 +143,8 @@ export const ruleCategories: Record<Rule, Category[]> = {
 export type Check = { rule: Rule; status: Status; actual?: string; expected?: string }
 export type PowerEstimate = { estimatedWatts: number; recommendedWatts: number }
 export type Review = { totalTomans: number; missingPrices: number; prices: PriceBreakdown; checks: Check[]; power?: PowerEstimate }
-export type Suggestion = { partId: string; status: Status; checks: Check[] }
+/** status is '' while the build has no part to check this one against. */
+export type Suggestion = { partId: string; status: Status | ''; checks: Check[] }
 export type BuildSummary = {
   id: string
   name: string

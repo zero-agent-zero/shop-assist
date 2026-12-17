@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"slices"
 	"strconv"
 
 	"shop-assist/internal/builder"
@@ -48,10 +49,11 @@ type Suggestion struct {
 	Checks []builder.Check `json:"checks"`
 }
 
-var statusRank = map[string]int{builder.StatusInsufficient: 0, builder.StatusMatch: 1, builder.StatusWarning: 2, builder.StatusMismatch: 3}
+var statusRank = map[string]int{builder.StatusInsufficient: 1, builder.StatusMatch: 2, builder.StatusWarning: 3, builder.StatusMismatch: 4}
 
 // Suggest evaluates every part in category as if it replaced that category's
-// selection. Status is the worst rule result that the candidate takes part in.
+// selection. Status is the worst rule result that the candidate takes part in,
+// and empty while the build has no part to check it against.
 func Suggest(parts []Part, category builder.Category, selections []builder.Selection) []Suggestion {
 	base := make([]builder.Selection, 0, len(selections))
 	for _, selection := range selections {
@@ -59,6 +61,14 @@ func Suggest(parts []Part, category builder.Category, selections []builder.Selec
 			base = append(base, selection)
 		}
 	}
+	against := slices.ContainsFunc(base, func(s builder.Selection) bool {
+		for rule := range builder.RuleCategories {
+			if builder.RuleInvolves(rule, category) && builder.RuleInvolves(rule, s.Category) {
+				return true
+			}
+		}
+		return false
+	})
 	result := make([]Suggestion, 0)
 	for _, part := range parts {
 		if part.Category != category {
@@ -66,9 +76,12 @@ func Suggest(parts []Part, category builder.Category, selections []builder.Selec
 		}
 		candidate := append(append([]builder.Selection(nil), base...), builder.Selection{Category: category, CatalogID: part.ID, Specs: part.Specs})
 		checks := builder.CheckCompatibility(candidate)
-		status := builder.StatusInsufficient
+		status := ""
+		if against {
+			status = builder.StatusInsufficient
+		}
 		for _, check := range checks {
-			if builder.RuleInvolves(check.Rule, category) && statusRank[check.Status] > statusRank[status] {
+			if against && builder.RuleInvolves(check.Rule, category) && statusRank[check.Status] > statusRank[status] {
 				status = check.Status
 			}
 		}
