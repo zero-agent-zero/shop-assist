@@ -261,7 +261,13 @@ func (m *Matcher) ask(ctx context.Context, category builder.Category, listings [
 	if !m.o.Allow() || m.backedOff() {
 		return nil
 	}
-	callCtx, cancel := context.WithTimeout(ctx, m.o.Timeout)
+	// The time limit counts from when the call has a relay slot.
+	held, release, err := llm.Hold(ctx)
+	if err != nil {
+		return nil
+	}
+	defer release()
+	callCtx, cancel := context.WithTimeout(held, m.o.Timeout)
 	defer cancel()
 	reply, err := m.o.Chat.Chat(callCtx, Prompt(category, listings))
 	if err != nil {

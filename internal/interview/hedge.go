@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"shop-assist/internal/llm"
 )
 
 // hedgeDelay is how long an AI call may go unanswered before an identical
@@ -36,9 +38,19 @@ func hedged[T any](ctx context.Context, start func() error, call func(context.Co
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	results := make(chan hedgeOutcome[T], hedgeTries)
+	started := make(chan struct{}, hedgeTries)
 	launch := func() {
 		go func() {
-			callCtx, done := context.WithTimeout(ctx, pickTimeout)
+			// pickTimeout and the hedge count from when the call has a relay
+			// slot: waiting behind other calls is not a stall.
+			held, release, err := llm.Hold(ctx)
+			if err != nil {
+				results <- hedgeOutcome[T]{zero, err, false}
+				return
+			}
+			defer release()
+			started <- struct{}{}
+			callCtx, done := context.WithTimeout(held, pickTimeout)
 			defer done()
 			value, err := call(callCtx)
 			results <- hedgeOutcome[T]{value, err, err != nil && errors.Is(callCtx.Err(), context.DeadlineExceeded)}
@@ -57,12 +69,16 @@ func hedged[T any](ctx context.Context, start func() error, call func(context.Co
 			tries++
 		}
 	}
-	timer := time.NewTicker(hedgeDelay)
-	defer timer.Stop()
+	// hedge runs only while the newest call is out: a call still waiting for
+	// a slot gets no twin, which would only wait beside it.
+	var hedge <-chan time.Time
 	var last hedgeOutcome[T]
 	for running > 0 {
 		select {
-		case <-timer.C:
+		case <-started:
+			hedge = time.After(hedgeDelay)
+		case <-hedge:
+			hedge = nil
 			another()
 		case out := <-results:
 			running--

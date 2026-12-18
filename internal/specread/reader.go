@@ -334,11 +334,18 @@ func (r *Reader) tableGaps(category builder.Category, res Result) []string {
 // readTable asks the model for fields from Digikala's table.
 func (r *Reader) readTable(ctx context.Context, ref shop.Ref, category builder.Category,
 	table shop.ProductSpecs, res Result, fields []string) (Result, error) {
-	chatCtx, cancel := context.WithTimeout(ctx, r.o.ChatTimeout)
+	// The time limit counts from when the call has a relay slot.
+	held, release, err := llm.Hold(ctx)
+	if err != nil {
+		log.Printf("specread: chat for %s (%s): %v", ref, category, err)
+		return res, err
+	}
+	chatCtx, cancel := context.WithTimeout(held, r.o.ChatTimeout)
 	title, titleEn, _ := strings.Cut(table.Title, " / ")
 	wantMaker := partkey.Key(string(category), "", titleEn, title) == ""
 	reply, err := r.o.Chat.Chat(chatCtx, PromptWithMaker(category, table, fields, wantMaker))
 	cancel()
+	release()
 	if err != nil {
 		log.Printf("specread: chat for %s (%s): %v", ref, category, err)
 		return res, err

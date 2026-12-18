@@ -69,3 +69,35 @@ func TestWaitingCallHonoursContext(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+// A call made with a held slot uses it, without waiting for another, and
+// only once.
+func TestHeldSlotIsUsedOnce(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+	c := newClient(t, srv.URL+"/v1/")
+	ctx, release, err := Hold(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	for range maxInFlight - 1 {
+		inFlight <- struct{}{}
+	}
+	defer func() {
+		for range maxInFlight - 1 {
+			<-inFlight
+		}
+	}()
+	msgs := []Message{{Role: "user", Content: "hi"}}
+	if _, err := c.Chat(ctx, msgs); err != nil {
+		t.Fatalf("held call: %v", err)
+	}
+	short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer cancel()
+	if _, err := c.Chat(short, msgs); err == nil {
+		t.Fatal("a second call used the held slot")
+	}
+}

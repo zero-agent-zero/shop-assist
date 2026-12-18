@@ -161,9 +161,19 @@ func (c *Checker) chat(ctx context.Context, msgs []llm.Message) (string, error) 
 		err   error
 	}
 	results := make(chan outcome, maxTries)
+	started := make(chan struct{}, maxTries)
 	launch := func() {
 		go func() {
-			callCtx, done := context.WithTimeout(ctx, c.o.Timeout)
+			// The time limit and the hedge count from when the call has a
+			// slot: waiting behind other calls is not a stall.
+			held, release, err := llm.Hold(ctx)
+			if err != nil {
+				results <- outcome{"", err}
+				return
+			}
+			defer release()
+			started <- struct{}{}
+			callCtx, done := context.WithTimeout(held, c.o.Timeout)
 			defer done()
 			reply, err := c.o.Chat.Chat(callCtx, msgs)
 			results <- outcome{reply, err}
@@ -178,12 +188,16 @@ func (c *Checker) chat(ctx context.Context, msgs []llm.Message) (string, error) 
 		}
 		tries++
 	}
-	timer := time.NewTicker(c.o.HedgeDelay)
-	defer timer.Stop()
+	// hedge runs only while the newest call is out: a call still waiting for
+	// a slot gets no twin, which would only wait beside it.
+	var hedge <-chan time.Time
 	var failure error
 	for running > 0 {
 		select {
-		case <-timer.C:
+		case <-started:
+			hedge = time.After(c.o.HedgeDelay)
+		case <-hedge:
+			hedge = nil
 			again()
 		case out := <-results:
 			running--
