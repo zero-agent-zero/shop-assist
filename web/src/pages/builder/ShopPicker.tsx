@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Icon } from '../../components/Icon'
 import { LoadMore } from '../../components/LoadMore'
 import { OfferLine } from '../../components/Offers'
@@ -50,7 +50,7 @@ export function ProductImage({ src, size }: { src?: string; size: number }) {
   const [failed, setFailed] = useState<string>()
   return src && src !== failed
     ? <img className="product-image" src={src} onError={() => setFailed(src)} width={size} height={size} loading="lazy" decoding="async" alt="" referrerPolicy="no-referrer" />
-    : <span className="product-image is-empty" style={{ inlineSize: size, blockSize: size }} aria-hidden="true"><Icon name="bag" /></span>
+    : <span className="product-image is-empty" style={{ '--image-size': `${size}px` } as CSSProperties} aria-hidden="true"><Icon name="bag" /></span>
 }
 
 /**
@@ -74,6 +74,7 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
   const base = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState(purpose === 'price' ? partName.slice(0, maxQuery) : '')
   const [state, setState] = useState<SearchState>({ kind: 'loading' })
   const [retry, setRetry] = useState(0)
@@ -91,8 +92,11 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
     if (!element) return
     const opener = document.activeElement instanceof HTMLElement && !element.contains(document.activeElement) ? document.activeElement : null
     if (!element.open) element.showModal()
-    input.current?.focus()
-    input.current?.select()
+    // On a touch screen the keyboard would cover half of the results, so the list is shown first and the box is tapped to type.
+    if (!window.matchMedia('(pointer: coarse)').matches) {
+      input.current?.focus()
+      input.current?.select()
+    }
     return () => { if (opener?.isConnected) opener.focus({ preventScroll: true }) }
   }, [])
 
@@ -101,6 +105,8 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
     const controller = new AbortController()
     search.current = controller
     setState({ kind: 'loading' })
+    // New results start at their top, not where the last list was scrolled to.
+    list.current?.scrollTo({ top: 0 })
     // Opening, Enter, an idea and Retry search at once; typing waits for a pause.
     const delay = immediate.current ? 0 : debounceMs
     immediate.current = false
@@ -159,7 +165,12 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
         <button type="button" className="button ghost icon-button" aria-label={t('common.close')} onClick={onClose}>
           <Icon name="x" />
         </button>
-        <form className="field search-field" role="search" onSubmit={event => { event.preventDefault(); searchNow() }}>
+        <form className="field search-field" role="search" onSubmit={event => {
+          event.preventDefault()
+          searchNow()
+          // The keyboard's Search key puts it away on a touch screen, so the results show.
+          if (window.matchMedia('(pointer: coarse)').matches) input.current?.blur()
+        }}>
           <label htmlFor={base + '-query'} className="visually-hidden">{t('builder.picker.searchLabel', { category: categoryName })}</label>
           <Icon name="search" />
           <input ref={input} id={base + '-query'} type="search" dir={query ? 'auto' : undefined} value={query} maxLength={maxQuery} autoComplete="off"
@@ -177,7 +188,9 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
         </div>}
       </header>
 
-      <div className="picker-list">
+      {/* Scrolling the results puts the touch keyboard away, so it stops covering them. */}
+      <div className="picker-list" ref={list}
+        onTouchMove={() => { if (document.activeElement === input.current) input.current?.blur() }}>
         <div id={base + '-status'} className="picker-status" role="status" aria-live="polite">
           {state.kind === 'loading' && <p className="loading"><span className="spinner" aria-hidden="true" />{t('builder.picker.searching')}</p>}
           {state.kind === 'done' && !empty && <p className="picker-scope">

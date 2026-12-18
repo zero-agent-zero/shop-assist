@@ -71,6 +71,11 @@ button { cursor: pointer; }
 }
 .header-link:hover { border-color: var(--primary); color: var(--primary); }
 @media (max-width: 479px) { .brand-name { display: none; } .header-inner { gap: var(--s2); } }
+/* On the smallest phones the builds link keeps only its icon, so the header fits without scrolling the page sideways. */
+@media (max-width: 359px) {
+  .header-link { padding-inline: 10px; }
+  .header-link span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 .theme-switch button { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 36px; padding: 2px 8px; }
 .lang-switch button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
 @media (max-width: 599px) {
@@ -116,7 +121,7 @@ button { cursor: pointer; }
 .button.buy { background: var(--ok); color: var(--on-ok); box-shadow: var(--shadow-sm); }
 .button.buy:hover { background: var(--ok-hover); }
 .button.buy-soft { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 45%, transparent); color: var(--ok); }
-.button.buy-soft:hover { background: var(--ok); color: var(--on-ok); }
+@media (hover: hover) { .button.buy-soft:hover { background: var(--ok); color: var(--on-ok); } }
 .button.buy-link.ghost { border-color: var(--line-strong); }
 .button.danger { background: var(--bad); color: var(--on-bad); }
 .icon-button { padding-inline: 10px; min-inline-size: 44px; }

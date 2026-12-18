@@ -13,6 +13,18 @@ export function useLazyList<T>(items: T[], size: number, resetKey = '') {
 }
 
 /**
+ * The nearest box around the element that scrolls on its own, or null for the page. A box that could scroll but
+ * does not (as overflow-x: hidden makes overflow-y auto) is passed over: as the root it would always hold the end.
+ */
+function scrollingParent(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    const overflow = getComputedStyle(parent).overflowY
+    if ((overflow === 'auto' || overflow === 'scroll') && parent.scrollHeight > parent.clientHeight) return parent
+  }
+  return null
+}
+
+/**
  * The end of a lazily loaded list. It asks for more when scrolled near, and is a button too, for keyboards and
  * for trying again after an error (which stops the automatic loading).
  */
@@ -33,7 +45,10 @@ export function LoadMore({ shown, total, busy = false, error, onMore }: {
   useEffect(() => {
     const element = end.current
     if (!element || busy || error || !('IntersectionObserver' in window)) return
-    const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) more.current() }, { rootMargin: '240px' })
+    // Inside a scrolling box, such as the shop search's results, the margin only counts when the box is the root,
+    // so the next piece is asked for before its end is reached there too.
+    const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) more.current() },
+      { root: scrollingParent(element), rootMargin: '240px' })
     observer.observe(element)
     return () => observer.disconnect()
   }, [shown, busy, error])
