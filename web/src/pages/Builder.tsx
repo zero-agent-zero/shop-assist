@@ -8,7 +8,7 @@ import {
 } from '../lib/api'
 import {
   amountValue, categoryOf, driveSlots, emptyDraft, fromSelections, isCustomIncomplete, nextDriveSlot, readDraft, rememberDraft, slotOrder,
-  fromShopProduct, fromSuggestion, resolvedParts, toSelections, withShopPrice, withEditedSpecs, withManualPrice, withoutSlot, withSpecNote, withSpecRead,
+  fromShopProduct, fromSuggestion, resolvedParts, withCatalogSpecs, toSelections, withShopPrice, withEditedSpecs, withManualPrice, withoutSlot, withSpecNote, withSpecRead,
   type Draft, type DraftPart, type Slot,
 } from '../lib/draft'
 import { navigate, useLocation } from '../lib/router'
@@ -99,13 +99,14 @@ export function Builder() {
       // Without the feature flag the builder still works: manual prices only.
       api.features(controller.signal).catch(() => ({ shops: [] as string[], aiSpecs: false, interview: false })),
     ]).then(([parts, current, saved, legacy, features]) => {
+      const catalogParts = parts
       setShopsEnabled(features.shops.length > 0)
       setAiSpecs(features.shops.length > 0 && features.aiSpecs)
       setInterviewEnabled(features.interview)
       setCatalog(parts)
       setAccount(current)
       if (saved) {
-        const loaded = fromSelections(saved.name, saved.budgetTomans, saved.selections)
+        const loaded = withCatalogSpecs(fromSelections(saved.name, saved.budgetTomans, saved.selections), parts)
         setDraft(loaded)
         setSnapshot(JSON.stringify(loaded))
         setShareToken(saved.shareToken || undefined)
@@ -121,8 +122,10 @@ export function Builder() {
               parts[target] = { ...item, name: [retired.manufacturer, retired.model].filter(Boolean).join(' '), specs: retired.specs }
             }
           }
-          return { ...current, parts }
+          return withCatalogSpecs({ ...current, parts }, catalogParts)
         })
+      } else {
+        setDraft(current => withCatalogSpecs(current, catalogParts))
       }
     }).catch(failure => {
       if (!controller.signal.aborted) setLoadError(t(`errors.${errorCode(failure)}`))

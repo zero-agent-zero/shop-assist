@@ -73,6 +73,23 @@ test('language switch changes direction and copy', async ({ page }) => {
   await expect(page.getByRole('heading', { name: en.home.heroTitle })).toBeVisible()
 })
 
+test('a part chosen before its specs were read gets them from the catalog', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.route('**/api/catalog', route => route.fulfill({ json: [
+    { id: 'p-7', partId: 7, category: 'cpu', manufacturer: '', model: 'AMD Ryzen 5 7600', sourceUrl: 'https://www.amd.com/ryzen-5-7600',
+      specs: { socket: 'AM5', powerWatts: 88 }, fieldSources: { socket: 'web', powerWatts: 'web' } },
+  ] }))
+  // Saved by an older visit, when the part had no specs yet; the user typed nothing.
+  await page.addInitScript(() => localStorage.setItem('shop-assist:draft:v4', JSON.stringify({ name: '', budget: '', parts: {
+    cpu: { source: 'custom', name: 'AMD Ryzen 5 7600', storedPartId: 'p-7', specs: {}, price: '' } } })))
+  const checked = page.waitForRequest(request => request.url().includes('/api/compatibility') &&
+    request.postDataJSON().selections.some((s: { category: string; specs: { socket?: string } }) => s.category === 'cpu' && s.specs.socket === 'AM5'))
+  await page.goto('/builder')
+  await checked
+  await page.locator('.rail-step').nth(2).click()
+  await expect(page.getByTestId('part-specs')).toContainText('AM5')
+})
+
 test('a conflict shows on the part card and in the checks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.route('**/api/catalog', route => route.fulfill({ json: [

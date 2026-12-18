@@ -1,4 +1,4 @@
-import { categories, type Alternative, type Category, type FieldSources, type Part, type Selection, type SignedOffer, type SpecField, type SpecRead, type Specs, type SuggestResult } from './api'
+import { categories, categoryFields, type Alternative, type Category, type FieldSources, type Part, type Selection, type SignedOffer, type SpecField, type SpecRead, type Specs, type SuggestResult } from './api'
 
 /** One part slot as the builder edits it. Prices stay strings while typing. */
 export type SpecNote = 'failed' | 'limited' | 'mismatch' | 'manual'
@@ -278,6 +278,49 @@ export function withManualPrice(part: DraftPart): DraftPart {
     priceEdited: true,
     priceUpdatedAt: undefined,
   }
+}
+
+/** Whether a chosen part is the stored catalog part: picked from the list, or priced from one of its listings. */
+function isStoredPart(part: DraftPart, stored: Part) {
+  return part.storedPartId === stored.id || (part.partId !== undefined && part.partId === stored.partId)
+    || (Boolean(stored.ref) && part.signed?.ref === stored.ref)
+}
+
+/**
+ * Brings the specs of chosen stored parts up to date with the catalog. A draft keeps the specs a part had when it was
+ * chosen, and a part chosen before its specs were read kept none, so every check against it said there was not
+ * enough information. Values the user typed stay. Returns the same draft when nothing changes.
+ */
+export function withCatalogSpecs(draft: Draft, catalog: Part[]): Draft {
+  let changed = false
+  const parts = { ...draft.parts }
+  for (const slot of slotOrder) {
+    const part = parts[slot]
+    if (!part || part.source !== 'custom') continue
+    const category = categoryOf(slot)
+    const stored = catalog.find(item => item.category === category && isStoredPart(part, item))
+    if (!stored) continue
+    const specs: Specs = { ...part.specs }
+    const fieldSources: FieldSources = { ...part.fieldSources }
+    const fields: (SpecField | 'integratedGraphics')[] = [...categoryFields[category], ...(category === 'cpu' ? ['integratedGraphics' as const] : [])]
+    for (const field of fields) {
+      const value = stored.specs[field]
+      if (part.fieldSources?.[field] === 'user' || value === undefined || value === null) continue
+      Object.assign(specs, { [field]: value })
+      const source = stored.fieldSources?.[field]
+      if (source) fieldSources[field] = source
+      else delete fieldSources[field]
+    }
+    if (sameValue(specs, part.specs) && sameValue(fieldSources, part.fieldSources ?? {})) continue
+    const fromMaker = Object.values(fieldSources).includes('web')
+    const aiFields = (Object.keys(specs) as SpecField[]).filter(field => fieldSources[field] === 'table' || fieldSources[field] === 'web')
+    const { specNote, ...rest } = part
+    parts[slot] = { ...rest, specs, fieldSources, aiFields: aiFields.length ? aiFields : undefined,
+      sourceUrl: fromMaker ? (Object.values(stored.fieldSources ?? {}).includes('web') ? stored.sourceUrl : part.sourceUrl) || undefined : undefined,
+      ...(specNote && !hasAnySpec(specs) ? { specNote } : {}) }
+    changed = true
+  }
+  return changed ? { ...draft, parts } : draft
 }
 
 /** The parts and specs the case visual and summaries display, one per filled slot, drives in order. */
