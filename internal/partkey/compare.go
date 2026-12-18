@@ -395,11 +395,27 @@ var kinds = map[builder.Category]struct{ is, not []string }{
 	builder.Power:       {[]string{"منبع تغذیه", "پاور", "power supply", "psu"}, []string{"پاوربانک", "پاور بانک", "لپ تاپ", "سوییچ", "رم ", "اس اس دی", "هارد", "فلش"}},
 }
 
+// others lists, per category, phrases that name another product however the
+// rest of the title reads: a case fan's title holds the word for case, and
+// models have taken it for one. A case that comes with fans writes "fan"
+// after "case", never "case fan".
+var others = map[builder.Category][]string{
+	builder.Case:   {"فن کیس", "case fan", "هاب فن", "کنترلر فن", "fan hub", "fan controller"},
+	builder.Cooler: {"فن کیس", "case fan"},
+}
+
+// IsOther reports whether a title surely names another product than the
+// category's part, whatever a model said of it.
+func IsOther(category builder.Category, t Title) bool {
+	text := " " + strings.Join(strings.Fields(strings.ToLower(sameLetters.Replace(t.Fa+" "+t.En))), " ") + " "
+	return slices.ContainsFunc(others[category], func(p string) bool { return strings.Contains(text, p) })
+}
+
 // IsKind reports whether a title plainly names a part of the category: a
 // search for a case also returns office PCs of the same name.
 func IsKind(category builder.Category, t Title) bool {
 	k, ok := kinds[category]
-	if !ok {
+	if !ok || IsOther(category, t) {
 		return false
 	}
 	text := " " + strings.ToLower(sameLetters.Replace(t.Fa+" "+t.En)) + " "

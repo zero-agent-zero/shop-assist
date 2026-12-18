@@ -19,6 +19,7 @@ import (
 
 	"shop-assist/internal/builder"
 	"shop-assist/internal/llm"
+	"shop-assist/internal/partkey"
 	"shop-assist/internal/shop"
 )
 
@@ -73,8 +74,13 @@ const maxTries = 3
 // Filter splits listings, in their order, into those that are the
 // category's part and those that could not be checked (the model failed or
 // the budget said no); listings that are not the part are dropped. Stored
-// verdicts are reused; the rest are asked of the model and saved.
+// verdicts are reused; the rest are asked of the model and saved. Titles
+// that surely name another product (a case fan under case) are dropped
+// whatever the model says or once said.
 func (c *Checker) Filter(ctx context.Context, category builder.Category, listings []shop.Listing) (kept, unchecked []shop.Listing) {
+	listings = slices.DeleteFunc(slices.Clone(listings), func(l shop.Listing) bool {
+		return partkey.IsOther(category, partkey.Title{Fa: l.Title, En: l.TitleEn})
+	})
 	if len(listings) == 0 {
 		return nil, nil
 	}
@@ -172,7 +178,8 @@ var what = map[builder.Category]string{
 	builder.Cooler: "a CPU cooler for a desktop PC (air tower or AIO liquid cooler). " +
 		"Not case fans alone, thermal paste, a laptop cooling pad, or a GPU cooler.",
 	builder.Case: "a desktop PC case (computer chassis). " +
-		"Not a phone case or cover, laptop bag, server rack, or a complete desktop computer.",
+		"Not a case fan or fan pack, fan hub or controller, or other case accessory, " +
+		"not a phone case or cover, laptop bag, server rack, or a complete desktop computer.",
 }
 
 // Step is the system prompt's first line, which names the request.

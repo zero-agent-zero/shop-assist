@@ -115,3 +115,22 @@ func TestEveryCategoryIsDescribed(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterDropsCaseFansWhateverTheModelSays(t *testing.T) {
+	// A stored verdict from before the rule said the fan was a case.
+	store := memStore{{Shop: "digikala", ID: "2"}: true}
+	chat := &fakeChat{reply: `{"match":[1,2]}`}
+	c := New(Options{Chat: chat, Store: store})
+	in := []shop.Listing{
+		listing("1", "کیس کامپیوتر مستر تک مدل T300 Normal Fan"),
+		listing("2", "فن کیس گرین مدل GF120-FSB"),
+		listing("3", "فن\u200cکیس دیپ کول مدل XFAN 80"),
+	}
+	kept, unchecked := c.Filter(context.Background(), builder.Case, in)
+	if got := strings.Join(refs(kept), ","); got != "1" || len(unchecked) != 0 {
+		t.Fatalf("kept %s unchecked %d", got, len(unchecked))
+	}
+	if strings.Contains(chat.last[1].Content, "فن") && strings.Contains(chat.last[1].Content, "XFAN") {
+		t.Fatalf("a case fan was sent to the model: %s", chat.last[1].Content)
+	}
+}
