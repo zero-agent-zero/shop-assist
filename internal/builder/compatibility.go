@@ -216,3 +216,22 @@ var RuleCategories = map[string][]Category{
 func RuleInvolves(rule string, category Category) bool {
 	return slices.Contains(RuleCategories[rule], category)
 }
+
+// RuleReady reports whether a build with the given categories has the parts a
+// rule compares. Until then the rule waits for a part, which is not a lack of
+// information about the parts chosen. A graphics card is optional to the power
+// check, and the cooler check reads the socket from the CPU or the board.
+func RuleReady(rule string, present map[Category]bool) bool {
+	switch rule {
+	case RuleCoolerSocket:
+		return present[Cooler] && (present[CPU] || present[Motherboard])
+	case RulePowerSupply:
+		return present[Power] && present[CPU]
+	}
+	for _, category := range RuleCategories[rule] {
+		if !present[category] {
+			return false
+		}
+	}
+	return true
+}

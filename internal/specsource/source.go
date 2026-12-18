@@ -37,7 +37,7 @@ var DefaultHosts = []string{
 	"asus.com", "msi.com", "gigabyte.com", "asrock.com", "sapphiretech.com", "zotac.com", "xfxforce.com", "pny.com",
 	// Memory and storage
 	"corsair.com", "kingston.com", "gskill.com", "crucial.com", "micron.com", "samsung.com", "westerndigital.com",
-	"wdc.com", "seagate.com", "adata.com", "lexar.com", "hiksemitech.com", "kingmax.com", "twinmos.com", "acer.com",
+	"wdc.com", "seagate.com", "adata.com", "lexar.com", "patriotmemory.com", "addlink.com.tw", "hiksemitech.com", "kingmax.com", "twinmos.com", "acer.com",
 	// Cases, cooling and power
 	"seasonic.com", "coolermaster.com", "nzxt.com", "fractal-design.com", "deepcool.com", "noctua.at", "bequiet.com",
 	"lian-li.com", "thermaltake.com", "gamdias.com",

@@ -556,6 +556,20 @@ test.describe('AI spec reading', () => {
     await expect(page.getByTestId('part-specs')).toContainText('AM5')
   })
 
+  test('a graphics card is not marked while the power check waits for a power supply', async ({ page }) => {
+    await page.request.get('/api/prices/search?category=graphics&q=' + encodeURIComponent('RTX 4060'))
+    await page.goto('/builder?start=1')
+    await rail(page).nth(2).click()
+    await addCustom(page, 'Any CPU', en)
+    const rated = page.waitForResponse(response => response.url().includes('/api/suggestions') && response.request().postDataJSON().category === 'graphics')
+    await rail(page).nth(6).click()
+    const suggestions = await (await rated).json() as { status: string }[]
+    expect(suggestions.length).toBeGreaterThan(0)
+    expect(suggestions.filter(s => s.status !== '')).toEqual([])
+    await expect(page.locator('.part-option').first()).toBeVisible()
+    await expect(page.locator('.part-fit')).toHaveCount(0)
+  })
+
   test('read, edit and save CPU specs from a Digikala table and the relay', async ({ page, browser }) => {
     await page.goto('/builder?start=1')
     await closeFinder(page, en)

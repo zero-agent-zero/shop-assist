@@ -25,6 +25,25 @@ func TestSuggestRanksPartsAgainstTheBuild(t *testing.T) {
 			t.Fatalf("against %+v: %+v", selections, s)
 		}
 	}
+	// Production, 2026-12-18: with a CPU chosen, every graphics card said there
+	// was not enough information: the power check waited for a power supply.
+	cards := []Part{{ID: "rtx-4060", Category: builder.Graphics, Specs: builder.Specs{PowerWatts: 115}}}
+	cpu := builder.Selection{Category: builder.CPU, Specs: builder.Specs{Socket: "AM5", PowerWatts: 88}}
+	if s := Suggest(cards, builder.Graphics, []builder.Selection{board, cpu}); s[0].Status != "" {
+		t.Fatalf("card before a power supply: %+v", s[0])
+	}
+	psu := builder.Selection{Category: builder.Power, Specs: builder.Specs{Wattage: 650}}
+	if s := Suggest(cards, builder.Graphics, []builder.Selection{board, cpu, psu}); s[0].Status != builder.StatusMatch {
+		t.Fatalf("card with a power supply: %+v", s[0])
+	}
+	if s := Suggest([]Part{{ID: "unknown", Category: builder.Graphics}}, builder.Graphics, []builder.Selection{cpu, psu}); s[0].Status != builder.StatusInsufficient {
+		t.Fatalf("card with no power figure: %+v", s[0])
+	}
+	// A cooler is checked against the board's socket before a CPU is chosen.
+	coolers := []Part{{ID: "ag400", Category: builder.Cooler, Specs: builder.Specs{Sockets: []string{"LGA1700"}}}}
+	if s := Suggest(coolers, builder.Cooler, []builder.Selection{board}); s[0].Status != builder.StatusMismatch {
+		t.Fatalf("cooler against the board: %+v", s[0])
+	}
 	if s := Suggest([]Part{{ID: "unread", Category: builder.CPU}}, builder.CPU, []builder.Selection{board}); s[0].Status != builder.StatusInsufficient {
 		t.Fatalf("unread part: %+v", s)
 	}

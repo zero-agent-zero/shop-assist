@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 
@@ -53,7 +54,8 @@ var statusRank = map[string]int{builder.StatusInsufficient: 1, builder.StatusMat
 
 // Suggest evaluates every part in category as if it replaced that category's
 // selection. Status is the worst rule result that the candidate takes part in,
-// and empty while the build has no part to check it against.
+// and empty while the build has no part to check it against. A rule that waits
+// for a part not chosen yet does not count.
 func Suggest(parts []Part, category builder.Category, selections []builder.Selection) []Suggestion {
 	base := make([]builder.Selection, 0, len(selections))
 	for _, selection := range selections {
@@ -61,14 +63,16 @@ func Suggest(parts []Part, category builder.Category, selections []builder.Selec
 			base = append(base, selection)
 		}
 	}
-	against := slices.ContainsFunc(base, func(s builder.Selection) bool {
-		for rule := range builder.RuleCategories {
-			if builder.RuleInvolves(rule, category) && builder.RuleInvolves(rule, s.Category) {
-				return true
-			}
-		}
-		return false
-	})
+	// Only rules whose other parts are chosen say anything about a candidate.
+	present := map[builder.Category]bool{category: true}
+	for _, s := range base {
+		present[s.Category] = true
+	}
+	ready := map[string]bool{}
+	for rule := range builder.RuleCategories {
+		ready[rule] = builder.RuleInvolves(rule, category) && builder.RuleReady(rule, present)
+	}
+	against := slices.Contains(slices.Collect(maps.Values(ready)), true)
 	result := make([]Suggestion, 0)
 	for _, part := range parts {
 		if part.Category != category {
@@ -81,7 +85,7 @@ func Suggest(parts []Part, category builder.Category, selections []builder.Selec
 			status = builder.StatusInsufficient
 		}
 		for _, check := range checks {
-			if against && builder.RuleInvolves(check.Rule, category) && statusRank[check.Status] > statusRank[status] {
+			if ready[check.Rule] && statusRank[check.Status] > statusRank[status] {
 				status = check.Status
 			}
 		}
