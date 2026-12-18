@@ -19,6 +19,10 @@ type Config struct {
 	ExposeOTP      bool
 	SecureCookies  bool
 
+	// Melipayamak sends sign-in codes when its username, password and
+	// template body id are all set.
+	Melipayamak Melipayamak
+
 	// Shops are the enabled shops, in SHOPS order.
 	Shops []Shop
 
@@ -44,6 +48,18 @@ type Config struct {
 	Staging             bool
 	WikipediaHTTP       bool // WIKIPEDIA_BASE_URL uses plain http (staging only)
 }
+
+// Melipayamak holds the SMS provider settings. Empty BaseURL means the
+// client's own default.
+type Melipayamak struct {
+	BaseURL  string
+	Username string
+	Password string // secret: console API key or panel password, never logged
+	BodyID   int
+}
+
+// Enabled reports whether Melipayamak SMS delivery is configured.
+func (m Melipayamak) Enabled() bool { return m.Username != "" }
 
 // Shop is one enabled shop. Empty BaseURL means the client's own default.
 type Shop struct {
@@ -83,7 +99,12 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	if production && cfg.ExposeOTP {
 		return Config{}, errors.New("OTP exposure is forbidden in production")
 	}
-	if !deliveryConfigured && !cfg.ExposeOTP {
+	sms, err := readMelipayamak(get, production)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Melipayamak = sms
+	if !deliveryConfigured && !sms.Enabled() && !cfg.ExposeOTP {
 		return Config{}, errors.New("SMS delivery is not configured")
 	}
 	if cfg.DatabaseURL == "" || len(cfg.OTPSecret) < 32 {
@@ -209,6 +230,41 @@ func Read(get func(string) string, deliveryConfigured bool) (Config, error) {
 	cfg.WikipediaHTTP = wiki.Scheme == "http"
 	cfg.SecureCookies = origin.Scheme == "https"
 	return cfg, nil
+}
+
+// readMelipayamak reads MELIPAYAMAK_USERNAME, MELIPAYAMAK_PASSWORD,
+// MELIPAYAMAK_BODY_ID and MELIPAYAMAK_BASE_URL: all or none of the first three.
+func readMelipayamak(get func(string) string, production bool) (Melipayamak, error) {
+	m := Melipayamak{
+		Username: strings.TrimSpace(get("MELIPAYAMAK_USERNAME")),
+		Password: get("MELIPAYAMAK_PASSWORD"),
+		BaseURL:  strings.TrimSuffix(get("MELIPAYAMAK_BASE_URL"), "/"),
+	}
+	rawBody := strings.TrimSpace(get("MELIPAYAMAK_BODY_ID"))
+	if m.Username == "" && m.Password == "" && rawBody == "" {
+		if m.BaseURL != "" {
+			return Melipayamak{}, errors.New("MELIPAYAMAK_BASE_URL needs MELIPAYAMAK_USERNAME, MELIPAYAMAK_PASSWORD and MELIPAYAMAK_BODY_ID")
+		}
+		return Melipayamak{}, nil
+	}
+	if m.Username == "" || m.Password == "" || rawBody == "" {
+		return Melipayamak{}, errors.New("MELIPAYAMAK_USERNAME, MELIPAYAMAK_PASSWORD and MELIPAYAMAK_BODY_ID must be set together")
+	}
+	body, err := strconv.Atoi(rawBody)
+	if err != nil || body < 1 {
+		return Melipayamak{}, errors.New("MELIPAYAMAK_BODY_ID must be a positive integer")
+	}
+	m.BodyID = body
+	if m.BaseURL != "" {
+		base, err := url.Parse(m.BaseURL)
+		if err != nil || base.Hostname() == "" || base.User != nil || base.Path != "" || base.ForceQuery || base.RawQuery != "" || strings.Contains(m.BaseURL, "#") || (base.Scheme != "https" && base.Scheme != "http") {
+			return Melipayamak{}, errors.New("MELIPAYAMAK_BASE_URL must be an HTTP(S) origin")
+		}
+		if production && base.Scheme != "https" {
+			return Melipayamak{}, errors.New("MELIPAYAMAK_BASE_URL must be HTTPS in production")
+		}
+	}
+	return m, nil
 }
 
 var shopCode = regexp.MustCompile(`^[a-z0-9-]{2,32}$`)

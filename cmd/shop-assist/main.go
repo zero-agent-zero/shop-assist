@@ -25,6 +25,7 @@ import (
 	"shop-assist/internal/shop"
 	"shop-assist/internal/shop/digikala"
 	"shop-assist/internal/shop/technolife"
+	"shop-assist/internal/sms/melipayamak"
 	"shop-assist/internal/specread"
 	"shop-assist/internal/specsource"
 	"shop-assist/internal/specverify"
@@ -44,11 +45,16 @@ func run() error {
 		return runCommand(ctx, os.Args[1:])
 	}
 
-	// Supply the approved SMS adapter here once its provider is configured.
-	var sender auth.Sender
-	cfg, err := config.Read(os.Getenv, sender != nil)
+	cfg, err := config.Read(os.Getenv, false)
 	if err != nil {
 		return err
+	}
+	var sender auth.Sender
+	if m := cfg.Melipayamak; m.Enabled() {
+		sender, err = melipayamak.New(melipayamak.Options{BaseURL: m.BaseURL, Username: m.Username, Password: m.Password, BodyID: m.BodyID})
+		if err != nil {
+			return err
+		}
 	}
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {

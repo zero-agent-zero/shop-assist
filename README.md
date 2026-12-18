@@ -91,6 +91,6 @@ The browser tests cover both locales at 390, 768 and 1440 px, conflict highlight
 
 ## Deploy
 
-See [docs/deployment.md](docs/deployment.md) for production settings, TLS, backups and rollback. Production refuses to start without an SMS adapter and refuses `EXPOSE_OTP=true`.
+See [docs/deployment.md](docs/deployment.md) for production settings, TLS, backups and rollback. Production refuses to start without SMS delivery (Melipayamak: `MELIPAYAMAK_USERNAME`, `MELIPAYAMAK_PASSWORD` and `MELIPAYAMAK_BODY_ID`, see `.env.example`) and refuses `EXPOSE_OTP=true`.
 
 [Design system](docs/design-system.md) · [Design document](docs/specs/2026-12-04-shop-assist-design.md) · [First-release plan](docs/plans/2026-12-04-shop-assist.md)

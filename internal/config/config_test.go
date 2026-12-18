@@ -187,3 +187,36 @@ func TestWikipediaBaseURLRules(t *testing.T) {
 		}
 	}
 }
+
+func TestMelipayamakSettings(t *testing.T) {
+	read := func(extra map[string]string) (Config, error) {
+		env := map[string]string{
+			"APP_ENV":       "production",
+			"PUBLIC_ORIGIN": "https://shop.example",
+			"DATABASE_URL":  "postgres://db/example",
+			"OTP_SECRET":    strings.Repeat("x", 32),
+		}
+		for key, value := range extra {
+			env[key] = value
+		}
+		return Read(func(key string) string { return env[key] }, false)
+	}
+	full := map[string]string{"MELIPAYAMAK_USERNAME": "user", "MELIPAYAMAK_PASSWORD": "key", "MELIPAYAMAK_BODY_ID": "12345"}
+	cfg, err := read(full)
+	if err != nil || !cfg.Melipayamak.Enabled() || cfg.Melipayamak.BodyID != 12345 {
+		t.Fatalf("configured SMS: %+v, %v", cfg.Melipayamak, err)
+	}
+	if _, err := read(nil); err == nil {
+		t.Fatal("production started without SMS")
+	}
+	for name, extra := range map[string]map[string]string{
+		"missing password": {"MELIPAYAMAK_USERNAME": "user", "MELIPAYAMAK_BODY_ID": "1"},
+		"bad body id":      {"MELIPAYAMAK_USERNAME": "user", "MELIPAYAMAK_PASSWORD": "key", "MELIPAYAMAK_BODY_ID": "x"},
+		"http in prod":     {"MELIPAYAMAK_USERNAME": "user", "MELIPAYAMAK_PASSWORD": "key", "MELIPAYAMAK_BODY_ID": "1", "MELIPAYAMAK_BASE_URL": "http://sms.example"},
+		"base url alone":   {"MELIPAYAMAK_BASE_URL": "https://sms.example"},
+	} {
+		if _, err := read(extra); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
