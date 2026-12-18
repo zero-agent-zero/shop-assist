@@ -210,3 +210,14 @@ func TestPersianColoursAreIgnored(t *testing.T) {
 		}
 	}
 }
+
+// Digikala and Technolife write NZXT as "ان زی ایکس تی" (2026-12-18).
+func TestShopsSpellingOfNZXTNamesTheMaker(t *testing.T) {
+	title := Title{Fa: "کیس کامپیوتر گیمینگ ان زی ایکس تی مدل H9 Flow"}
+	if !Sure(builder.Case, title) {
+		t.Fatal("not sure of an NZXT case")
+	}
+	if got, want := Key("case", "", "", title.Fa), Key("case", "", "NZXT H9 Flow", ""); got != want {
+		t.Fatalf("key %q, want %q", got, want)
+	}
+}

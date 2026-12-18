@@ -206,7 +206,10 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	// Comparing the shops can pass the server's default write deadline.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(searchWrite))
+	st := newStages()
+	defer st.log()
 	found, failed, more := p.searchPage(r.Context(), query, page)
+	st.mark("search")
 	if len(found) == 0 && len(failed) > 0 {
 		apiError(w, http.StatusBadGateway, "shop_unavailable")
 		return
@@ -218,7 +221,11 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		// Results the AI could not check are shown, and stored only when their
 		// title names the category, a known maker and a model: a relay failure
 		// must not hide the other shops' prices.
+		// Results whose title surely names the part are looked up in the other
+		// shops while the AI checks them all: the two used to take turns.
+		early := p.startFill(r.Context(), category, found)
 		kept, unchecked := p.check.Filter(r.Context(), category, found)
+		st.mark("check")
 		unchecked = slices.DeleteFunc(slices.Clone(unchecked), func(l shop.Listing) bool {
 			if !partkey.Sure(category, partkey.Title{Fa: l.Title, En: l.TitleEn}) {
 				return false
@@ -226,18 +233,20 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 			kept = append(kept, l)
 			return true
 		})
+		// The early lookup stores what it finds: it ends before this request
+		// stores its own results, so the two never write the same rows at once.
+		early.wait()
 		p.observe(r.Context(), category, kept)
-		var added []shop.Listing
+		added := early.finish(r.Context(), category, kept)
 		if p.fill != nil {
-			ctx, cancel := context.WithTimeout(r.Context(), fillBudget)
-			added = p.fill.Fill(ctx, category, kept, fillParts)
-			cancel()
 			p.fill.Enqueue(category, kept)
 		}
+		st.mark("fill")
 		kept = append(kept, added...)
 		if p.match != nil && !p.match.Decide(r.Context(), category, kept) && p.fill != nil {
 			p.fill.Later(category, kept)
 		}
+		st.mark("match")
 		p.refreshKnown(r.Context(), unchecked)
 		found = keepOrder(found, kept, unchecked)
 		// What the fill found may be an unchecked result already shown.
@@ -255,6 +264,7 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		p.refreshKnown(r.Context(), found)
 	}
 	found = append(found, p.knownOffers(r.Context(), found)...)
+	st.mark("known")
 	now := p.now().UTC()
 	refs := make([]shop.Ref, 0, len(found))
 	for _, listing := range found {
@@ -528,4 +538,98 @@ func latinDigits(value string) string {
 		}
 		return r
 	}, value)
+}
+
+// stages times the steps of one search for the log.
+type stages struct {
+	start, last time.Time
+	parts       []string
+}
+
+func newStages() *stages {
+	now := time.Now()
+	return &stages{start: now, last: now}
+}
+
+func (s *stages) mark(name string) {
+	now := time.Now()
+	s.parts = append(s.parts, name+"="+now.Sub(s.last).Round(time.Millisecond).String())
+	s.last = now
+}
+
+func (s *stages) log() {
+	log.Printf("prices: search took %s (%s)", time.Since(s.start).Round(time.Millisecond), strings.Join(s.parts, " "))
+}
+
+// earlyFill is a lookup of a search's results in the other shops that runs
+// while the AI checks them, on the results whose title surely names the part.
+type earlyFill struct {
+	p        *prices
+	deadline time.Time
+	from     map[shop.Ref]bool // the results looked up early
+	done     chan struct{}
+	added    []shop.Listing
+}
+
+// startFill starts the early lookup; the fill budget counts from now.
+func (p *prices) startFill(ctx context.Context, category builder.Category, found []shop.Listing) *earlyFill {
+	e := &earlyFill{p: p, deadline: time.Now().Add(fillBudget), from: map[shop.Ref]bool{}, done: make(chan struct{})}
+	var sure []shop.Listing
+	if p.fill != nil {
+		for _, l := range found {
+			if !e.from[l.Ref] && partkey.Sure(category, partkey.Title{Fa: l.Title, En: l.TitleEn}) {
+				e.from[l.Ref] = true
+				sure = append(sure, l)
+			}
+		}
+	}
+	if len(sure) == 0 {
+		close(e.done)
+		return e
+	}
+	go func() {
+		defer close(e.done)
+		ctx, cancel := context.WithDeadline(ctx, e.deadline)
+		defer cancel()
+		e.added = p.fill.Fill(ctx, category, sure, fillParts)
+	}()
+	return e
+}
+
+func (e *earlyFill) wait() { <-e.done }
+
+// finish looks up the kept results the early lookup did not take, within
+// what is left of the budget, and returns all that was found. When the AI
+// dropped a result that was looked up early, only what may be a kept result's
+// part is returned: the rest was found for a listing that is not the part.
+func (e *earlyFill) finish(ctx context.Context, category builder.Category, kept []shop.Listing) []shop.Listing {
+	e.wait()
+	if e.p.fill == nil {
+		return nil
+	}
+	in := make(map[shop.Ref]bool, len(kept))
+	var rest []shop.Listing
+	for _, l := range kept {
+		in[l.Ref] = true
+		if !e.from[l.Ref] {
+			rest = append(rest, l)
+		}
+	}
+	added := e.added
+	for ref := range e.from {
+		if !in[ref] {
+			added = slices.DeleteFunc(slices.Clone(added), func(a shop.Listing) bool {
+				return !slices.ContainsFunc(kept, func(k shop.Listing) bool {
+					return partkey.Compare(category, partkey.Title{Fa: k.Title, En: k.TitleEn}, partkey.Title{Fa: a.Title, En: a.TitleEn}) != partkey.Different
+				})
+			})
+			break
+		}
+	}
+	if limit := fillParts - len(e.from); len(rest) > 0 && limit > 0 && time.Now().Before(e.deadline) {
+		ctx, cancel := context.WithDeadline(ctx, e.deadline)
+		added = append(added, e.p.fill.Fill(ctx, category, rest, limit)...)
+		cancel()
+	}
+	return added
 }

@@ -41,6 +41,11 @@ type Options struct {
 	Store   Store
 	Allow   func() bool   // optional: the daily AI budget
 	Timeout time.Duration // per call, default 10s
+	// HedgeDelay is how long a call may go unanswered before a second one
+	// starts beside it (default 7s): the relay stalls on some requests. A
+	// comparison the model reasons over takes 4-10 s unstalled (2026-12-18),
+	// so a shorter delay would mostly pay for a twin that is not faster.
+	HedgeDelay time.Duration
 	// Backoff is how long after a failed call the model is not asked again
 	// (default 1 minute): a slow relay would delay every search by a timeout.
 	Backoff time.Duration
@@ -63,6 +68,9 @@ func New(o Options) *Matcher {
 	if o.Timeout <= 0 {
 		o.Timeout = 10 * time.Second
 	}
+	if o.HedgeDelay <= 0 {
+		o.HedgeDelay = 7 * time.Second
+	}
 	if o.Backoff <= 0 {
 		o.Backoff = time.Minute
 	}
@@ -80,6 +88,9 @@ const maxListings = 30
 
 // maxCalls bounds the model calls of one comparison.
 const maxCalls = 3
+
+// maxTries bounds the calls made for one batch while the relay stalls.
+const maxTries = 3
 
 const maxTitleRunes = 160
 
@@ -258,18 +269,12 @@ func batches(listings []shop.Listing, ids map[shop.Ref]int64, pairs []postgres.M
 // ask has the model group the listings and returns a verdict for every
 // cross-shop pair without a stored one, after saving them.
 func (m *Matcher) ask(ctx context.Context, category builder.Category, listings []shop.Listing, ids map[shop.Ref]int64, known map[postgres.MatchPair]bool) map[postgres.MatchPair]bool {
-	if !m.o.Allow() || m.backedOff() {
+	if m.backedOff() { // Hedged asks the daily budget before each call
 		return nil
 	}
-	// The time limit counts from when the call has a relay slot.
-	held, release, err := llm.Hold(ctx)
-	if err != nil {
-		return nil
-	}
-	defer release()
-	callCtx, cancel := context.WithTimeout(held, m.o.Timeout)
-	defer cancel()
-	reply, err := m.o.Chat.Chat(callCtx, Prompt(category, listings))
+	// A stalled call gets a twin; the time limit counts from when a call has a relay slot.
+	reply, err := llm.Hedged(ctx, m.o.Chat.Chat, Prompt(category, listings),
+		llm.Hedge{Timeout: m.o.Timeout, Delay: m.o.HedgeDelay, Tries: maxTries, Allow: m.o.Allow})
 	if err != nil {
 		log.Printf("partmatch: %s match failed: %v", category, err)
 		m.fail()

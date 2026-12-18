@@ -415,3 +415,70 @@ func TestSearchComparesShopsWhileTheCheckIsDown(t *testing.T) {
 		t.Fatalf("status %d, filled %+v", w.Code, n.filled)
 	}
 }
+
+// overlapping is a check that answers only once the other shops are being
+// searched, and a fill that records what it was given.
+type overlapping struct {
+	undecided
+	mu       sync.Mutex
+	filling  chan struct{}
+	once     sync.Once
+	reject   bool // the check drops every result
+	filled   [][]shop.Listing
+	overlaps bool
+	found    shop.Listing
+}
+
+func (o *overlapping) Filter(_ context.Context, _ builder.Category, l []shop.Listing) (kept, unchecked []shop.Listing) {
+	select {
+	case <-o.filling:
+		o.overlaps = true
+	case <-time.After(2 * time.Second):
+	}
+	if o.reject {
+		return nil, nil
+	}
+	return l, nil
+}
+
+func (o *overlapping) Fill(_ context.Context, _ builder.Category, l []shop.Listing, _ int) []shop.Listing {
+	o.mu.Lock()
+	o.filled = append(o.filled, l)
+	o.mu.Unlock()
+	o.once.Do(func() { close(o.filling) })
+	return []shop.Listing{o.found}
+}
+
+// A first search for a part used to wait for the AI check before it searched
+// the other shops for the results; a title that surely names the part is now
+// looked up while the AI checks it.
+func TestSearchLooksUpSurePartsWhileTheCheckRuns(t *testing.T) {
+	sure := shop.Listing{Ref: shop.Ref{Shop: "technolife", ID: "10707"}, Title: "کیس کامپیوتر گرین مدل ORAMAN PLUS"}
+	vague := shop.Listing{Ref: shop.Ref{Shop: "technolife", ID: "8"}, Title: "کیس گیمینگ"}
+	o := &overlapping{filling: make(chan struct{}), found: shop.Listing{Ref: dkRef(70), Title: "کیس کامپیوتر گرین ORAMAN PLUS"}}
+	mux := http.NewServeMux()
+	RegisterCheckedPrices(mux, &fakeSource{results: []shop.Listing{sure, vague}}, testSigner, testOrigin, &knownParts{}, o, o, o)
+	w := priceCall(mux, "GET", searchPath("case")+"&category=case", "", "")
+	if w.Code != 200 || !o.overlaps {
+		t.Fatalf("status %d, looked up while checking: %v", w.Code, o.overlaps)
+	}
+	// The early lookup takes the sure title; the rest follows the check.
+	if len(o.filled) != 2 || len(o.filled[0]) != 1 || o.filled[0][0].Ref != sure.Ref || len(o.filled[1]) != 1 || o.filled[1][0].Ref != vague.Ref {
+		t.Fatalf("filled %+v", o.filled)
+	}
+	if !strings.Contains(w.Body.String(), `"listingId":"70"`) {
+		t.Fatalf("found listing not shown: %s", w.Body)
+	}
+}
+
+// What was found for a result the AI then drops is not shown.
+func TestSearchDropsWhatWasFoundForARejectedResult(t *testing.T) {
+	sure := shop.Listing{Ref: shop.Ref{Shop: "technolife", ID: "10707"}, Title: "کیس کامپیوتر گرین مدل ORAMAN PLUS"}
+	o := &overlapping{filling: make(chan struct{}), reject: true, found: shop.Listing{Ref: dkRef(70), Title: "کیس کامپیوتر گرین ORAMAN PLUS"}}
+	mux := http.NewServeMux()
+	RegisterCheckedPrices(mux, &fakeSource{results: []shop.Listing{sure}}, testSigner, testOrigin, &knownParts{}, o, o, o)
+	w := priceCall(mux, "GET", searchPath("case")+"&category=case", "", "")
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"listingId":"70"`) {
+		t.Fatalf("status %d, body %s", w.Code, w.Body)
+	}
+}

@@ -39,7 +39,7 @@ var brands = []struct{ fa, en string }{
 	{"ایکس انرژی", "xenergy"}, {"اس کی هاینیکس", "skhynix"}, {"تیم گروپ", "teamgroup"}, {"تی فورس", "teamgroup"}, {"کلو", "klevv"},
 	{"نئو فورزا", "neoforza"}, {"داهوا", "dahua"}, {"فیلیپس", "philips"}, {"ویوشیر", "waveshare"},
 	{"ای ام دی", "amd"}, {"اینتل", "intel"}, {"انویدیا", "nvidia"}, {"گرین", "green"},
-	{"دیپ کول", "deepcool"}, {"کولر مستر", "coolermaster"}, {"کولرمستر", "coolermaster"}, {"ان زد ایکس تی", "nzxt"}, {"ان زد ایکس", "nzxt"}, {"سیسونیک", "seasonic"},
+	{"دیپ کول", "deepcool"}, {"کولر مستر", "coolermaster"}, {"کولرمستر", "coolermaster"}, {"ان زد ایکس تی", "nzxt"}, {"ان زی ایکس تی", "nzxt"}, {"ان زد ایکس", "nzxt"}, {"سیسونیک", "seasonic"},
 	{"پاورمستر", "powermaster"}, {"فاطر", "fater"}, {"اوست", "awest"}, {"تسکو", "tsco"}, {"گیم دیاس", "gamdias"}, {"گیمینگ دیاس", "gamdias"},
 	{"اف اس پی", "fsp"}, {"لیان لی", "lianli"}, {"ترمالتیک", "thermaltake"}, {"اورکول", "evercool"}, {"هایت", "hyte"}, {"مستر تک", "mastertech"},
 	{"نوکتوا", "noctua"}, {"آرکتیک", "arctic"}, {"فراکتال", "fractal"},

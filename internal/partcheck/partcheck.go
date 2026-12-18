@@ -151,64 +151,7 @@ func (c *Checker) ask(ctx context.Context, category builder.Category, batch []sh
 // chat sends the messages, and again, up to maxTries times, while a call
 // stalls or fails; the first answer wins. Each call takes from the AI budget.
 func (c *Checker) chat(ctx context.Context, msgs []llm.Message) (string, error) {
-	if !c.o.Allow() {
-		return "", fmt.Errorf("ai budget used")
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	type outcome struct {
-		reply string
-		err   error
-	}
-	results := make(chan outcome, maxTries)
-	started := make(chan struct{}, maxTries)
-	launch := func() {
-		go func() {
-			// The time limit and the hedge count from when the call has a
-			// slot: waiting behind other calls is not a stall.
-			held, release, err := llm.Hold(ctx)
-			if err != nil {
-				results <- outcome{"", err}
-				return
-			}
-			defer release()
-			started <- struct{}{}
-			callCtx, done := context.WithTimeout(held, c.o.Timeout)
-			defer done()
-			reply, err := c.o.Chat.Chat(callCtx, msgs)
-			results <- outcome{reply, err}
-		}()
-	}
-	launch()
-	running, tries := 1, 1
-	again := func() {
-		if tries < maxTries && ctx.Err() == nil && c.o.Allow() {
-			launch()
-			running++
-		}
-		tries++
-	}
-	// hedge runs only while the newest call is out: a call still waiting for
-	// a slot gets no twin, which would only wait beside it.
-	var hedge <-chan time.Time
-	var failure error
-	for running > 0 {
-		select {
-		case <-started:
-			hedge = time.After(c.o.HedgeDelay)
-		case <-hedge:
-			hedge = nil
-			again()
-		case out := <-results:
-			running--
-			if out.err == nil {
-				return out.reply, nil
-			}
-			failure = out.err
-			again()
-		}
-	}
-	return "", failure
+	return llm.Hedged(ctx, c.o.Chat.Chat, msgs, llm.Hedge{Timeout: c.o.Timeout, Delay: c.o.HedgeDelay, Tries: maxTries, Allow: c.o.Allow})
 }
 
 // what says, per category, what a listing must be and what it must not be.

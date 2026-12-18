@@ -64,22 +64,30 @@ func missing(ctx context.Context, store Store, pricer Pricer, slots chan struct{
 	if err != nil {
 		return nil
 	}
-	var out []Offer
-	asked := 0
-	sells := map[string]bool{}
+	var ask []builder.Offer
 	for _, o := range stored {
-		if asked == perPart {
+		if len(ask) == perPart {
 			break
 		}
-		if slices.ContainsFunc(known, func(l shop.Listing) bool { return l.Ref.Shop == o.Shop }) {
+		if !slices.ContainsFunc(known, func(l shop.Listing) bool { return l.Ref.Shop == o.Shop }) {
+			ask = append(ask, o)
+		}
+	}
+	// Read at once, kept in the stored order.
+	read := make([]Offer, len(ask))
+	have := make([]bool, len(ask))
+	var wg sync.WaitGroup
+	for i, o := range ask {
+		wg.Go(func() { read[i], have[i] = readLive(ctx, pricer, slots, o) })
+	}
+	wg.Wait()
+	var out []Offer
+	sells := map[string]bool{}
+	for i, offer := range read {
+		if !have[i] {
 			continue
 		}
-		asked++
-		offer, ok := read(ctx, pricer, slots, o)
-		if !ok {
-			continue
-		}
-		sells[o.Shop] = sells[o.Shop] || sellable(offer)
+		sells[ask[i].Shop] = sells[ask[i].Shop] || sellable(offer)
 		out = append(out, offer)
 	}
 	// A shop out of the part is shown once, and not next to its own offer.
@@ -96,9 +104,9 @@ func missing(ctx context.Context, store Store, pricer Pricer, slots chan struct{
 
 func sellable(o Offer) bool { return o.InStock && o.PriceTomans != nil && *o.PriceTomans > 0 }
 
-// read prices a stored offer live. It is false when the shop no longer has
+// readLive prices a stored offer live. It is false when the shop no longer has
 // the listing.
-func read(ctx context.Context, pricer Pricer, slots chan struct{}, o builder.Offer) (Offer, bool) {
+func readLive(ctx context.Context, pricer Pricer, slots chan struct{}, o builder.Offer) (Offer, bool) {
 	ref := shop.Ref{Shop: o.Shop, ID: o.ListingID}
 	unread := Offer{Listing: shop.Listing{Ref: ref, Title: o.Title, URL: o.URL, Image: o.Image, InStock: o.InStock}}
 	select {

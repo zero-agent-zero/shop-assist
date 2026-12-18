@@ -178,12 +178,13 @@ func TestMergeBacksOffAfterAFailedCall(t *testing.T) {
 	m.Merge(context.Background(), builder.CPU, list)
 	now = now.Add(30 * time.Second)
 	m.Merge(context.Background(), builder.CPU, list)
-	if chat.calls != 1 {
+	// A failed call is sent again, maxTries calls in all, before the pause.
+	if chat.calls != maxTries {
 		t.Fatalf("calls = %d during backoff", chat.calls)
 	}
 	now = now.Add(time.Minute)
 	m.Merge(context.Background(), builder.CPU, list)
-	if chat.calls != 2 {
+	if chat.calls != 2*maxTries {
 		t.Fatalf("calls = %d after backoff", chat.calls)
 	}
 }
@@ -214,15 +215,15 @@ func TestDecideReportsPairsLeftWithoutAVerdict(t *testing.T) {
 	// During the pause after a failure the model is not asked: still undecided.
 	chat.err, chat.reply = nil, `{"groups":[]}`
 	now = now.Add(20 * time.Second)
-	if m.Decide(context.Background(), builder.Power, list) || chat.calls != 1 {
+	if m.Decide(context.Background(), builder.Power, list) || chat.calls != maxTries {
 		t.Fatalf("decided during the pause (calls %d)", chat.calls)
 	}
 	now = now.Add(time.Minute)
-	if !m.Decide(context.Background(), builder.Power, list) || chat.calls != 2 {
+	if !m.Decide(context.Background(), builder.Power, list) || chat.calls != maxTries+1 {
 		t.Fatalf("not decided after the pause (calls %d)", chat.calls)
 	}
 	// A stored verdict, "not the same" included, decides it without a call.
-	if !m.Decide(context.Background(), builder.Power, list) || chat.calls != 2 {
+	if !m.Decide(context.Background(), builder.Power, list) || chat.calls != maxTries+1 {
 		t.Fatalf("asked again (calls %d)", chat.calls)
 	}
 }
