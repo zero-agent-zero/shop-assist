@@ -85,9 +85,7 @@ test('back keeps answers and changing use clears detail', async ({ page }) => {
   await choose(page, steps.use.office)
   await next(page)
   await expect(page.getByText(steps.budget)).toBeVisible()
-  await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
-  await next(page)
-  await expect(page.getByText(steps.tier)).toBeVisible()
+  await choose(page, t.interview.tiers.economy)
   await next(page)
   await expect(page.getByText(steps.brands)).toBeVisible()
   await expect(page.getByTestId('step-group-cpu')).toHaveCount(0)
@@ -103,10 +101,10 @@ test('back keeps answers and changing use clears detail', async ({ page }) => {
   await next(page)
   await expect(page.getByText(steps.priorities)).toBeVisible()
   await expect(page.getByTestId('step-build')).toBeEnabled()
-  await expect(page.getByTestId('step-progress')).toContainText('۸')
+  await expect(page.getByTestId('step-progress')).toContainText('۷')
 
   // Back to the start: the gaming detail was cleared when the use changed.
-  for (let i = 0; i < 7; i++) await page.getByTestId('step-back').click()
+  for (let i = 0; i < 6; i++) await page.getByTestId('step-back').click()
   await choose(page, steps.use.gaming)
   await next(page)
   await expect(page.getByTestId('step-option').filter({ hasText: steps.detail['1440p'] })).toHaveAttribute('aria-pressed', 'false')
@@ -124,9 +122,33 @@ test('custom budget validates', async ({ page }) => {
     await expect(page.getByTestId('step-next')).toBeDisabled()
     await expect(page.getByTestId('step-budget-hint')).toBeVisible()
   }
+  // Below the use's economy build the visitor is told what builds start at, and may still go on.
   await input.fill('۸۵')
   await expect(page.getByTestId('step-next')).toBeEnabled()
+  await expect(page.getByTestId('step-budget-level')).toContainText(steps.budgetLow.replace('{{amount}}', '۲۰۰'))
+  await input.fill('۳۰۰')
+  await expect(page.getByTestId('step-budget-level')).toContainText(t.interview.tiers.balanced)
+  await expect(page.getByTestId('step-option').filter({ hasText: t.interview.tiers.balanced })).toHaveAttribute('aria-pressed', 'false')
   expect(suggests).toBe(0)
+})
+
+test('a budget level shows its total for the use and follows a change of use', async ({ page }) => {
+  await openInterview(page)
+  await choose(page, steps.use.mixed)
+  await next(page)
+  const levels = page.getByTestId('step-levels').getByTestId('step-option')
+  await expect(levels).toHaveCount(3)
+  await expect(levels.filter({ hasText: t.interview.tiers.balanced })).toContainText(steps.budgetAbout.replace('{{amount}}', '۳۰۰'))
+  await choose(page, t.interview.tiers.balanced)
+  await expect(page.getByTestId('step-budget-guide')).toBeVisible()
+  await fitsViewport(page)
+  // Office builds cost less: the same level is kept at office's total.
+  await page.getByTestId('step-back').click()
+  await choose(page, steps.use.office)
+  await next(page)
+  const balanced = levels.filter({ hasText: t.interview.tiers.balanced })
+  await expect(balanced).toHaveAttribute('aria-pressed', 'true')
+  await expect(balanced).toContainText(steps.budgetAbout.replace('{{amount}}', '۱۵۰'))
 })
 
 test('a priced build skips AI reads for parsed tables, swaps an alternative and opens in the builder', async ({ page, request }) => {
@@ -139,8 +161,6 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   await choose(page, steps.use.gaming)
   await next(page)
   await choose(page, steps.detail['1440p'])
-  await next(page)
-  await choose(page, steps.budgetMillions.replace('{{amount}}', '۱۰۰'))
   await next(page)
   await choose(page, t.interview.tiers.premium)
   await next(page)
@@ -228,7 +248,7 @@ test('a priced build skips AI reads for parsed tables, swaps an alternative and 
   // only for a card whose lookup found nothing.
   expect(stats.specReads.graphics ?? 0).toBeLessThanOrEqual(stats.webReads)
   expect(sent.answers).toMatchObject({
-    use: 'gaming', detail: '1440p', budgetTomans: 100_000_000, tier: 'premium', cpuBrand: 'amd', gpuBrand: 'nvidia',
+    use: 'gaming', detail: '1440p', budgetTomans: 900_000_000, tier: 'premium', cpuBrand: 'amd', gpuBrand: 'nvidia',
     priorities: ['upgrade'], note: 'برای بازی‌های آنلاین', boardBrand: 'asus', memoryGB: 32, memorySticks: 2,
     storage: 'ssd_hdd', ssdGB: 512, hddGB: 2000, hddBrand: 'seagate', ssdBrand: '',
     gpuMaker: '', powerBrand: '', caseBrand: '', coolerBrand: '',
@@ -342,8 +362,8 @@ test('a build that fails its checks says which ones and why', async ({ page }) =
   await next(page)
   await page.getByTestId('step-budget-input').fill('100')
   await next(page)
-  await expect(page.getByText(steps.tier)).toBeVisible()
-  for (let i = 0; i < 5; i++) await next(page)
+  await expect(page.getByText(steps.brands)).toBeVisible()
+  for (let i = 0; i < 4; i++) await next(page)
   await page.getByTestId('step-build').click()
   const failed = page.getByTestId('interview-failed')
   await expect(failed).toBeVisible({ timeout: 95_000 })
@@ -397,8 +417,8 @@ test('an over-budget build reports the shortfall', async ({ page }) => {
   await next(page)
   await page.getByTestId('step-budget-input').fill('10')
   await next(page)
-  await expect(page.getByText(steps.tier)).toBeVisible()
-  for (let i = 0; i < 5; i++) await next(page) // brands, memory (16 GB as 2 × 8 GB), storage, makers
+  await expect(page.getByText(steps.brands)).toBeVisible()
+  for (let i = 0; i < 4; i++) await next(page) // brands, memory (16 GB as 2 × 8 GB), storage, makers
   await expect(page.getByText(steps.priorities)).toBeVisible()
   await page.getByTestId('step-build').click()
   // 10 million cannot cover the cheapest parts: the visitor is told first.
@@ -425,9 +445,8 @@ test('excluded brands are sent with the answers', async ({ page }) => {
   await openInterview(page)
   await choose(page, steps.use.office)
   await next(page)
-  await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
-  await next(page) // budget → tier
-  await next(page) // tier → brands
+  await choose(page, t.interview.tiers.economy)
+  await next(page) // budget → brands
   const board = page.getByTestId('step-group-motherboard-brand')
   await board.getByTestId('step-brand-mode-except').click()
   await board.getByTestId('step-option').filter({ hasText: 'MSI' }).click()
@@ -451,9 +470,8 @@ async function walkToBuild(page: Page, options: { note?: string; motherboard?: s
   await choose(page, steps.use.gaming)
   await next(page)
   await next(page) // 1080p is chosen by default
-  await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
-  await next(page) // budget → tier
-  await next(page) // tier → brands
+  await choose(page, t.interview.tiers.economy)
+  await next(page) // budget → brands
   if (options.motherboard) {
     await page.getByTestId('step-group-motherboard-brand').getByTestId('step-option').filter({ hasText: options.motherboard }).click()
   }
@@ -507,8 +525,7 @@ test('work on AI suggests Nvidia with a reason', async ({ page }) => {
   await next(page)
   await choose(page, steps.detail.ai)
   await next(page)
-  await choose(page, steps.budgetMillions.replace('{{amount}}', '۱۵۰'))
-  await next(page)
+  await choose(page, t.interview.tiers.economy)
   await next(page)
   await expect(page.getByTestId('step-group-gpu').getByTestId('step-option').filter({ hasText: 'Nvidia' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText(steps.aiReason)).toBeVisible()
@@ -520,8 +537,7 @@ test('the steps still work when Digikala choices fail to load', async ({ page })
   await openInterview(page)
   await choose(page, steps.use.mixed)
   await next(page)
-  await choose(page, steps.budgetMillions.replace('{{amount}}', '۷۰'))
-  await next(page)
+  await choose(page, t.interview.tiers.economy)
   await next(page)
   await expect(page.getByTestId('step-choices-failed')).toBeVisible()
   await expect(page.getByTestId('step-group-motherboard-brand').getByTestId('step-option')).toHaveCount(1)

@@ -13,13 +13,28 @@ import {
 } from '../../lib/api'
 import { slotsOf, withAlternative } from '../../lib/draft'
 
-type StepId = 'use' | 'detail' | 'budget' | 'tier' | 'brands' | 'memory' | 'storage' | 'makers' | 'priorities'
+type StepId = 'use' | 'detail' | 'budget' | 'brands' | 'memory' | 'storage' | 'makers' | 'priorities'
 type Detail = '1080p' | '1440p' | '4k' | 'photo' | 'video' | 'render' | 'ai'
 
 const uses: Use[] = ['gaming', 'work', 'office', 'mixed']
 const details: Record<Use, Detail[]> = { gaming: ['1080p', '1440p', '4k'], work: ['photo', 'video', 'render', 'ai'], office: [], mixed: [] }
 const defaultDetail: Partial<Record<Use, Detail>> = { gaming: '1080p', work: 'video' }
-const budgetPresets = [40, 70, 100, 150, 250]
+/**
+ * The budget step's economy, balanced and premium totals per use, in million tomans: builds priced on
+ * Digikala on 2026-12-18. The balanced builds are the ones listed above the share table in
+ * internal/interview/profile.go; update both together when prices move.
+ */
+const budgetGuide: Record<string, Record<Tier, number>> = {
+  'gaming/1080p': { economy: 200, balanced: 350, premium: 580 },
+  'gaming/1440p': { economy: 390, balanced: 640, premium: 900 },
+  'gaming/4k': { economy: 640, balanced: 900, premium: 1200 },
+  'work/photo': { economy: 160, balanced: 210, premium: 420 },
+  'work/video': { economy: 330, balanced: 530, premium: 720 },
+  'work/render': { economy: 330, balanced: 590, premium: 840 },
+  'work/ai': { economy: 320, balanced: 630, premium: 900 },
+  office: { economy: 110, balanced: 150, premium: 210 },
+  mixed: { economy: 200, balanced: 300, premium: 400 },
+}
 /** Million tomans; the server accepts up to 1,000,000,000,000 tomans. */
 const maxBudgetMillions = 1_000_000
 const tiers: Tier[] = ['economy', 'balanced', 'premium']
@@ -100,8 +115,23 @@ function stepsFor(answers: Answers): StepId[] {
   return [
     'use',
     ...(use && details[use].length ? ['detail' as const] : []),
-    'budget', 'tier', 'brands', 'memory', 'storage', 'makers', 'priorities',
+    'budget', 'brands', 'memory', 'storage', 'makers', 'priorities',
   ]
+}
+
+/** The budget guide of a use and its detail (the use's default detail when none is chosen). */
+function guideFor(answers: Answers): Record<Tier, number> | undefined {
+  const use = answers.use || undefined
+  if (!use) return undefined
+  return budgetGuide[details[use].length ? `${use}/${answers.detail || defaultDetail[use]}` : use]
+}
+
+/** The build level a typed budget falls in: nearer economy, balanced or premium. */
+function tierOf(millions: number, guide: Record<Tier, number> | undefined): Tier {
+  if (!guide) return 'balanced'
+  if (millions < (guide.economy + guide.balanced) / 2) return 'economy'
+  if (millions >= (guide.balanced + guide.premium) / 2) return 'premium'
+  return 'balanced'
 }
 
 /** Million tomans typed in Latin, Persian or Arabic digits; 0 when it is not a whole number in range. */
@@ -201,14 +231,24 @@ export function Interview({ catalog, onUse, onCancel }: {
     if (use === answers.use) return
     // A new use clears the answers that depended on the old one; its recommended sizes load with its choices.
     choicesKey.current = ''
-    update({ use, detail: defaultDetail[use] ?? '', gpuBrand: '', ...unsized })
+    const change: Partial<Answers> = { use, detail: defaultDetail[use] ?? '', gpuBrand: '', ...unsized }
+    update({ ...change, ...levelBudget({ ...answers, ...change }) })
   }
 
   function chooseDetail(detail: Detail) {
     if (detail === answers.detail) return
     choicesKey.current = ''
     // AI work runs best on CUDA, so Nvidia is suggested unless the visitor already chose a GPU brand.
-    update(detail === 'ai' && !answers.gpuBrand ? { detail, gpuBrand: 'nvidia', ...unsized } : { detail, ...unsized })
+    const change: Partial<Answers> = detail === 'ai' && !answers.gpuBrand ? { detail, gpuBrand: 'nvidia', ...unsized } : { detail, ...unsized }
+    update({ ...change, ...levelBudget({ ...answers, ...change }) })
+  }
+
+  /** A budget picked by level moves to that level's total for the new use; a typed one keeps its amount and gets the new use's level. */
+  function levelBudget(next: Answers): Partial<Answers> {
+    if (next.budgetTomans <= 0) return {}
+    const guide = guideFor(next)
+    if (budgetText) return { tier: tierOf(next.budgetTomans / 1_000_000, guide) }
+    return guide ? { budgetTomans: guide[next.tier] * 1_000_000 } : {}
   }
 
   function chooseMemory(memoryGB: number) {
@@ -238,7 +278,13 @@ export function Interview({ catalog, onUse, onCancel }: {
 
   function typeBudget(text: string) {
     setBudgetText(text)
-    update({ budgetTomans: parseMillions(text) * 1_000_000 })
+    const millions = parseMillions(text)
+    update({ budgetTomans: millions * 1_000_000, ...(millions > 0 ? { tier: tierOf(millions, guideFor(answers)) } : {}) })
+  }
+
+  function chooseLevel(tier: Tier, millions: number) {
+    setBudgetText('')
+    update({ tier, budgetTomans: millions * 1_000_000 })
   }
 
   function togglePriority(id: string) {
@@ -612,13 +658,21 @@ export function Interview({ catalog, onUse, onCancel }: {
         {(answers.use ? details[answers.use] : []).map(detail => chip(t(`interview.steps.detail.${detail}`), answers.detail === detail, () => chooseDetail(detail)))}
       </div>
       break
-    case 'budget':
+    case 'budget': {
       title = t('interview.steps.budget')
+      const guide = guideFor(answers)
+      const typed = parseMillions(budgetText)
       body = <>
-        <div className="step-options">
-          {budgetPresets.map(millions => chip(t('interview.steps.budgetMillions', { amount: formatNumber(millions) }),
-            !budgetText && answers.budgetTomans === millions * 1_000_000, () => { setBudgetText(''); update({ budgetTomans: millions * 1_000_000 }) }))}
-        </div>
+        {guide && <div className="step-levels" data-testid="step-levels">
+          {tiers.map(tier => <button key={tier} type="button" className="button secondary step-option step-level" data-testid="step-option"
+            data-tier={tier} aria-pressed={!budgetText && answers.budgetTomans === guide[tier] * 1_000_000} disabled={busy}
+            onClick={() => chooseLevel(tier, guide[tier])}>
+            <span className="step-level-name">{t(`interview.tiers.${tier}`)}</span>
+            <span className="step-level-amount">{t('interview.steps.budgetAbout', { amount: formatNumber(guide[tier]) })}</span>
+            <span className="step-level-hint">{t(`interview.steps.levelHint.${tier}`)}</span>
+          </button>)}
+        </div>}
+        {guide && <p className="field-hint" data-testid="step-budget-guide">{t('interview.steps.budgetGuide')}</p>}
         <div className="field step-budget">
           <label htmlFor="step-budget">{t('interview.steps.budgetCustom')}</label>
           <input id="step-budget" data-testid="step-budget-input" inputMode="numeric" value={budgetText} disabled={busy}
@@ -626,13 +680,15 @@ export function Interview({ catalog, onUse, onCancel }: {
           {budgetInvalid && <span className="field-error" data-testid="step-budget-hint">
             {t('interview.steps.budgetHint', { max: formatNumber(maxBudgetMillions) })}
           </span>}
+          {!budgetInvalid && typed > 0 && guide && <span className="field-hint" data-testid="step-budget-level">
+            {typed < guide.economy
+              ? t('interview.steps.budgetLow', { amount: formatNumber(guide.economy) })
+              : t('interview.steps.budgetLevel', { tier: t(`interview.tiers.${tierOf(typed, guide)}`) })}
+          </span>}
         </div>
       </>
       break
-    case 'tier':
-      title = t('interview.steps.tier')
-      body = <div className="step-options">{tiers.map(tier => chip(t(`interview.tiers.${tier}`), answers.tier === tier, () => update({ tier })))}</div>
-      break
+    }
     case 'brands':
       title = t('interview.steps.brands')
       body = <>

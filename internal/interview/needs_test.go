@@ -60,7 +60,7 @@ func TestNormalizeIdempotentAndDefaults(t *testing.T) {
 	if once.Parts[builder.CPU].Query != "a b" {
 		t.Fatalf("query %q", once.Parts[builder.CPU].Query)
 	}
-	if math.Abs(once.Parts[builder.CPU].Share-0.20/0.64) > 1e-9 || len(once.Parts) != 7 {
+	if math.Abs(once.Parts[builder.CPU].Share-defaultShares[builder.CPU]/(1-defaultShares[builder.Graphics])) > 1e-9 || len(once.Parts) != 7 {
 		t.Fatalf("shares %+v", once.Parts)
 	}
 	var sum float64

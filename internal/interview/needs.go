@@ -214,16 +214,8 @@ var ErrBudgetNeeded = errors.New("budget needed")
 
 const minBudgetTomans = 1_000_000
 
-var defaultShares = map[builder.Category]float64{
-	builder.CPU:         0.20,
-	builder.Graphics:    0.30,
-	builder.Motherboard: 0.12,
-	builder.Memory:      0.07,
-	builder.Storage:     0.07,
-	builder.Power:       0.08,
-	builder.Case:        0.06,
-	builder.Cooler:      0.04,
-}
+// defaultShares fill a share the needs lack: the "mixed" profile's.
+var defaultShares = profiles["mixed"].shares
 
 var defaultQueries = map[builder.Category]string{
 	builder.CPU:         "پردازنده",
@@ -306,9 +298,13 @@ func (n Needs) Normalize() (Needs, error) {
 		total += part.Share
 		out.Parts[c] = part
 	}
-	for c, part := range out.Parts {
-		part.Share /= total
-		out.Parts[c] = part
+	// Shares that already sum to 1 stay as they are, so normalizing twice
+	// gives the same needs (dividing by a total off by rounding would not).
+	if math.Abs(total-1) > 1e-9 {
+		for c, part := range out.Parts {
+			part.Share /= total
+			out.Parts[c] = part
+		}
 	}
 	return out, nil
 }

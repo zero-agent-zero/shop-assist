@@ -576,11 +576,9 @@
         "render": "3D rendering",
         "ai": "AI & machine learning"
       },
-      "budget": "What is your budget?",
-      "budgetMillions": "{{amount}} million tomans",
-      "budgetCustom": "Or another amount, in million tomans",
+      "budget": "How much do you want to spend?",
+      "budgetCustom": "Or your own amount, in million tomans",
       "budgetHint": "Enter a whole number from 1 to {{max}} million tomans.",
-      "tier": "What level of build?",
       "brands": "Any brand preference?",
       "cpuBrand": "Processor",
       "gpuBrand": "Graphics card",
@@ -636,7 +634,16 @@
       "previous": "Previous",
       "next": "Next",
       "build": "Build my PC",
-      "progress": "Step {{current}} of {{total}}"
+      "progress": "Step {{current}} of {{total}}",
+      "budgetAbout": "about {{amount}} million tomans",
+      "budgetGuide": "Totals of builds for this use priced on Digikala. The build you get is priced live.",
+      "budgetLow": "Builds for this use usually start at about {{amount}} million tomans. You can still try.",
+      "budgetLevel": "That is a {{tier}} budget for this use.",
+      "levelHint": {
+        "economy": "Lowest price that still does the job",
+        "balanced": "Best value for the money",
+        "premium": "Faster parts, better board and power supply"
+      }
     },
     "choiceUnavailable": "No shop has anything in stock that matches your brand, size or memory choice. Change one and try again.",
     "startCta": "Answer the questions",

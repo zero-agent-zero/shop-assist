@@ -89,26 +89,43 @@ func wants(cpu, graphics, memory, storage string) map[builder.Category]string {
 	}
 }
 
-// profiles holds the starting shares and wants per use, or use/detail.
-// The numbers are starting values, kept in one table to tune.
+// profiles holds the shares and wants per use, or use/detail.
+//
+// The shares are each part's part of a "balanced" build for the use, priced
+// on Digikala on 2026-12-18 (million tomans, cheapest in-stock listing):
+//
+//	gaming/1080p  348: i5-12400F 32, RTX 5060 203, H610 DDR4 23, 16 GB DDR4 28, 1 TB NVMe 29, 650 W 18, case 12, air cooler 4
+//	gaming/1440p  641: i5-14600K 58, RTX 5070 405, B760 DDR4 37, 2×16 GB DDR4 57, 1 TB NVMe 33, 750 W Gold 22, case 14, AIO 240 15
+//	gaming/4k     898: i7-14700K 110, RX 9070 XT 412, Z790 63, 32 GB DDR5 133, 2 TB NVMe 110, 850 W 30, case 20, AIO 360 20
+//	work/photo    205: i5-14400 44, B760 DDR4 37, 2×16 GB DDR4 57, 1 TB NVMe 33, 650 W 18, case 10, air cooler 6
+//	work/video    530: i5-14600K 58, RTX 5060 Ti 217, B760 DDR4 37, 2×16 GB DDR4 57, 2 TB NVMe 110, 750 W 22, case 14, AIO 240 15
+//	work/render   587: as video with an i7-14700K 110 and an AIO 360 20
+//	work/ai       631: i5-14400F 38, RTX 5060 Ti 16 GB 347, B760 DDR4 37, 2×16 GB DDR4 57, 2 TB NVMe 110, 750 W 22, case 14, air cooler 6
+//	office        148: i5-12400 39, H610 Wi-Fi 20, 16 GB DDR4 28, 1 TB NVMe 29, 650 W 18, case 10, air cooler 4
+//	mixed         294: i5-12400F 32, RTX 3060 12 GB 150, H610 DDR4 23, 16 GB DDR4 28, 1 TB NVMe 29, 650 W 18, case 10, air cooler 4
+//
+// Graphics cards and memory cost far more in Iran than abroad, so they take
+// most of a build. priceTargets reserves each slot's cheapest price first and
+// splits only the rest by these shares. The web budget step's presets
+// (web/src/pages/builder/Interview.tsx) come from the same survey.
 var profiles = map[string]profile{
-	"gaming/1080p": {true, shares(.18, .34, .11, .08, .08, .09, .07, .05),
+	"gaming/1080p": {true, shares(.091, .582, .066, .081, .083, .052, .034, .011),
 		wants("6-core gaming CPU", "graphics card for 1080p high settings", "16 GB DDR4 or DDR5", "1 TB NVMe SSD"), rec(16, 1000, 512, 1000)},
-	"gaming/1440p": {true, shares(.17, .40, .10, .07, .07, .09, .06, .04),
+	"gaming/1440p": {true, shares(.091, .633, .058, .088, .051, .034, .022, .023),
 		wants("fast gaming CPU", "graphics card for 1440p high settings", "32 GB", "1 TB NVMe SSD"), rec(32, 1000, 512, 2000)},
-	"gaming/4k": {true, shares(.17, .40, .10, .07, .07, .09, .06, .04),
+	"gaming/4k": {true, shares(.122, .461, .070, .148, .122, .033, .022, .022),
 		wants("fast gaming CPU", "high-end graphics card for 4K", "32 GB", "2 TB NVMe SSD"), rec(32, 2000, 1000, 2000)},
-	"work/photo": {false, shares(.30, 0, .16, .18, .14, .08, .08, .06),
+	"work/photo": {false, shares(.213, 0, .183, .277, .161, .088, .049, .029),
 		wants("CPU with integrated graphics for photo editing", "", "32 GB", "fast NVMe SSD, 1 TB or more"), rec(32, 1000, 512, 2000)},
-	"work/video": {true, shares(.26, .24, .12, .12, .10, .07, .05, .04),
+	"work/video": {true, shares(.110, .410, .071, .107, .207, .041, .026, .028),
 		wants("many-core CPU for video editing", "graphics card with good video encoding", "32 GB or more", "fast NVMe SSD, 2 TB"), rec(32, 2000, 1000, 4000)},
-	"work/render": {true, shares(.26, .24, .12, .12, .10, .07, .05, .04),
+	"work/render": {true, shares(.187, .370, .064, .097, .187, .037, .024, .034),
 		wants("many-core CPU for 3D rendering", "graphics card for GPU rendering", "32 GB or more", "fast NVMe SSD, 2 TB"), rec(32, 2000, 1000, 2000)},
-	"work/ai": {true, shares(.18, .40, .10, .10, .08, .07, .04, .03),
+	"work/ai": {true, shares(.060, .550, .059, .090, .174, .035, .022, .010),
 		wants("modern CPU", "graphics card with as much VRAM as possible", "32 GB or more", "fast NVMe SSD, 2 TB"), rec(32, 2000, 1000, 2000)},
-	"office": {false, shares(.30, 0, .18, .15, .15, .08, .09, .05),
+	"office": {false, shares(.264, 0, .132, .191, .196, .122, .068, .027),
 		wants("CPU with integrated graphics for office work", "", "16 GB", "512 GB NVMe SSD"), rec(16, 512, 256, 1000)},
-	"mixed": {true, shares(.20, .30, .12, .08, .08, .09, .07, .06),
+	"mixed": {true, shares(.108, .510, .078, .096, .099, .061, .034, .014),
 		wants("balanced 6-core CPU", "mid-range graphics card", "16 GB or more", "1 TB NVMe SSD"), rec(16, 1000, 512, 1000)},
 }
 

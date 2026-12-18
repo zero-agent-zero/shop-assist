@@ -434,6 +434,12 @@ label .ai-mark { margin-inline-start: 4px; }
 .step-option { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 .step-option[aria-pressed='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--ink); font-weight: 650; }
 .step-group { display: grid; gap: var(--s2); }
+/* Budget levels: one card each, side by side when there is room. */
+.step-levels { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.step-level { display: grid; gap: var(--s1); justify-items: start; text-align: start; block-size: auto; padding: var(--s3); }
+.step-level-name { font-weight: 750; }
+.step-level-amount { font-variant-numeric: tabular-nums; }
+.step-level-hint { font-size: var(--text-sm); color: var(--muted); font-weight: 400; }
 .step-mode[aria-pressed='true'] { background: var(--primary-soft); color: var(--ink); font-weight: 650; }
 .step-options-except .step-option[aria-pressed='true'] { background: var(--surface); border-color: var(--line); color: var(--muted); text-decoration: line-through; }
 .step-drive { display: grid; gap: var(--s3); margin: 0; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--radius-sm); min-inline-size: 0; }
