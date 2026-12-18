@@ -418,7 +418,8 @@ label .ai-mark { margin-inline-start: 4px; }
 .spec-note .icon { flex: none; margin-block-start: 3px; }
 
 /* ---------- Help me choose ---------- */
-.interview { display: grid; gap: var(--s4); inline-size: 100%; max-inline-size: 880px; margin-inline: auto; }
+/* Keeps .container's side gutters: a plain 100% put the interview flush against a phone's edges. */
+.interview { display: grid; gap: var(--s4); inline-size: min(100% - 2 * var(--gutter), 880px); margin-inline: auto; }
 .interview > .button { justify-self: start; }
 .interview-steps { display: grid; gap: var(--s4); padding: var(--s5); }
 .interview-steps textarea { min-block-size: 96px; resize: vertical; }
