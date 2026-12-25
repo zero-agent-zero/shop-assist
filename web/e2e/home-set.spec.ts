@@ -292,6 +292,24 @@ test('the interview asks about the home and fills the set with the AI\'s picks',
   await expect(page.locator('.interview-steps')).toContainText(toman(260_000_000))
 })
 
+test('a brand can be chosen for one appliance, and the pick keeps to it', async ({ page }) => {
+  await answerHome(page, { washer: 'must', refrigerator: 'must' })
+  await budget(page, '500')
+  const washer = page.getByTestId('brand-washer')
+  await expect(washer.locator('summary')).toContainText(fa.interview.steps.noPreference)
+  await washer.locator('summary').click()
+  await expect(washer.getByTestId('step-option').filter({ hasText: 'دوو' })).toBeVisible()
+  await washer.getByTestId('step-option').filter({ hasText: 'بوش' }).click()
+  await expect(washer.locator('summary')).toContainText('بوش')
+  await fitsViewport(page)
+  const request = page.waitForRequest('**/api/home-set/suggest')
+  await page.getByTestId('step-build').click()
+  expect((await request).postDataJSON().answers.brands).toEqual({ washer: 'bosch' })
+  await expect(page.getByTestId('pick-washer')).toContainText('WAN24200ME', { timeout: 30_000 })
+  await expect(page.getByTestId('pick-washer').getByTestId('set-alternative')).toHaveCount(0) // no other Bosch
+  await expect(page.getByTestId('pick-refrigerator')).toBeVisible()
+})
+
 test('suggested prices that do not load say so and come back on a retry', async ({ page }) => {
   await page.route('**/api/home-set/plan', route => route.fulfill({ status: 404, body: '404 page not found' }), { times: 1 })
   await answerHome(page, { washer: 'must' })

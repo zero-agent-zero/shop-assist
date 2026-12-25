@@ -25,10 +25,12 @@ type Answers struct {
 	Vacuum  string `json:"vacuum"`
 	Stove   string `json:"stove"`
 
-	BudgetTomans int64    `json:"budgetTomans"`
-	Origin       string   `json:"origin"` // iranian | foreign
-	Priorities   []string `json:"priorities"`
-	Note         string   `json:"note"`
+	BudgetTomans int64  `json:"budgetTomans"`
+	Origin       string `json:"origin"` // iranian | foreign
+	// Brands is the maker wanted for a kind, by its Latin name. It goes before Origin.
+	Brands     map[string]string `json:"brands"`
+	Priorities []string          `json:"priorities"`
+	Note       string            `json:"note"`
 }
 
 const (
@@ -88,6 +90,11 @@ func NewPlan(a Answers) (Plan, error) {
 	}
 	for code, want := range a.Wants {
 		if _, ok := appliance.Find(code); !ok || !oneOf(want, must, nice) {
+			return Plan{}, ErrInvalidAnswers
+		}
+	}
+	for code, maker := range a.Brands {
+		if a.Wants[code] == "" || appliance.MakerName(maker) == "" {
 			return Plan{}, ErrInvalidAnswers
 		}
 	}

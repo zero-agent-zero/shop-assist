@@ -127,9 +127,13 @@ export type HomeAnswers = {
   stove: string
   budgetTomans: number
   origin: 'iranian' | 'foreign' | ''
+  /** The brand wanted for an appliance, by code; it goes before `origin`. */
+  brands: Partial<Record<ApplianceKind, string>>
   priorities: string[]
   note: string
 }
+/** A brand the shops sell an appliance of now, in the size for the home. */
+export type HomeBrand = { code: string; name: string; fromTomans: number }
 export type HomeLevel = 'economy' | 'balanced' | 'premium'
 export type HomePlan = { needs: { kind: ApplianceKind; choice?: string; must: boolean }[]; guide: Record<HomeLevel, number> }
 export type HomeSuggestion = {
@@ -413,6 +417,8 @@ export const api = {
   homeSets: () => request<{ sets: HomeSet[] }>('/home-sets').then(result => result.sets),
   saveHomeSet: ({ id: setId, ...set }: HomeSet) => request<{ revision: number }>('/home-sets/' + id(setId), 'PUT', set),
   deleteHomeSet: (setId: string) => request('/home-sets/' + id(setId), 'DELETE'),
+  homeBrands: (answers: HomeAnswers, kind: ApplianceKind, signal?: AbortSignal) =>
+    request<{ brands: HomeBrand[] }>('/home-set/brands', 'POST', { answers, kind }, signal).then(result => result.brands),
   homePlan: (answers: HomeAnswers, signal?: AbortSignal) => request<HomePlan>('/home-set/plan', 'POST', { answers }, signal),
   homeSuggest: (answers: HomeAnswers, locale: InterviewLocale, signal?: AbortSignal) =>
     request<HomeSuggestion>('/home-set/suggest', 'POST', { answers, locale }, signal),

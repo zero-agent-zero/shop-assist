@@ -30,6 +30,7 @@ type homeSets struct {
 	store   HomeSets
 	suggest *homeset.Suggester
 	general *limiter
+	brands  *limiter
 	picks   *limiter
 	daily   *aiquota.Daily
 }
@@ -39,11 +40,12 @@ type homeSets struct {
 // per visitor IP; daily is the server-wide AI budget.
 func RegisterHomeSet(mux *http.ServeMux, store HomeSets, service *auth.Service, suggester *homeset.Suggester, origin string, secure bool, daily *aiquota.Daily, picksPerHour int) {
 	h := &homeSets{accounts: defaultAccounts(service, origin, secure), store: store, suggest: suggester,
-		general: newLimiter(120, time.Minute), picks: newLimiter(picksPerHour, time.Hour), daily: daily}
+		general: newLimiter(120, time.Minute), brands: newLimiter(40, time.Minute), picks: newLimiter(picksPerHour, time.Hour), daily: daily}
 	mux.HandleFunc("GET /api/home-sets", h.list)
 	mux.HandleFunc("PUT /api/home-sets/{id}", h.mutation(h.save))
 	mux.HandleFunc("DELETE /api/home-sets/{id}", h.mutation(h.remove))
 	mux.HandleFunc("POST /api/home-set/plan", h.mutation(h.plan))
+	mux.HandleFunc("POST /api/home-set/brands", h.mutation(h.listBrands))
 	mux.HandleFunc("POST /api/home-set/suggest", h.mutation(h.pick))
 }
 
@@ -124,6 +126,36 @@ func (h *homeSets) plan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sendJSON(w, http.StatusOK, plan)
+}
+
+// listBrands reads live which makers one of the wanted appliances is sold of.
+func (h *homeSets) listBrands(w http.ResponseWriter, r *http.Request) {
+	if h.suggest == nil {
+		apiError(w, http.StatusServiceUnavailable, "shops_disabled")
+		return
+	}
+	var input struct {
+		Answers homeset.Answers `json:"answers"`
+		Kind    string          `json:"kind"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	if !h.brands.allow(h.clientIP(r)) {
+		limited(w, "rate_limited", "60")
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(homeSetTimeout))
+	brands, err := h.suggest.Brands(r.Context(), input.Answers, input.Kind)
+	switch {
+	case err == nil:
+		sendJSON(w, http.StatusOK, map[string][]homeset.Brand{"brands": brands})
+	case errors.Is(err, homeset.ErrInvalidAnswers):
+		apiError(w, http.StatusBadRequest, "invalid_request")
+	default:
+		log.Printf("home set brands: %v", err)
+		apiError(w, http.StatusBadGateway, "shop_unavailable")
+	}
 }
 
 func (h *homeSets) pick(w http.ResponseWriter, r *http.Request) {

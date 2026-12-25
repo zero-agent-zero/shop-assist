@@ -107,7 +107,14 @@ func (s *Service) Search(ctx context.Context, kind Kind, choice Choice, words st
 // Candidates returns the kind's products for sale as the shops' searches give
 // them, without looking each model up in the other shops. ok is false when no
 // shop answered.
-func (s *Service) Candidates(ctx context.Context, kind Kind, choice Choice) ([]*Product, bool) {
+//
+// A maker's Latin name is searched for as well, as the first pages may miss
+// it; the products of the others are returned too.
+func (s *Service) Candidates(ctx context.Context, kind Kind, choice Choice, maker string) ([]*Product, bool) {
+	if name := MakerName(maker); name != "" {
+		queries := kind.queries(choice, "")
+		choice.Queries = append(slices.Clone(queries), kind.Query+" "+name, queries[0]+" "+name)
+	}
 	out, ok := s.find(ctx, kind, choice, "", 1)
 	return slices.DeleteFunc(out.Products, func(p *Product) bool { return p.Price == nil || p.facts.Used }), ok
 }
@@ -226,6 +233,17 @@ func (k Kind) group(listings []shop.Listing) []*Product {
 		products[at].add(l, f)
 	}
 	return products
+}
+
+// MakerName is how the shops write the maker with the Latin name, "" when we
+// know none.
+func MakerName(code string) string {
+	for _, m := range makers {
+		if m.en == code {
+			return m.fa
+		}
+	}
+	return ""
 }
 
 // MakerCode is the maker's Latin name, "" when the titles name none we know.

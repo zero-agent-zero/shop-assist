@@ -22,7 +22,7 @@ It asks about the home and never about litres or kilograms. Go turns answers int
 2. **Needs:** each appliance is a must, "if the budget allows", or not needed. Appliances already in the set start as not needed, and what they cost is taken off the budget.
 3. **Details:** only for what is wanted: the area to cool, the distance to the television, the sort of vacuum cleaner and stove.
 4. **Budget:** three levels summed for exactly these appliances and sizes, or an own amount.
-5. **Taste:** Iranian or foreign brands, what matters, a note.
+5. **Taste:** Iranian or foreign brands, a brand for any single appliance, what matters, a note. The brands of an appliance are read live when its line is opened. A brand goes before "Iranian or foreign"; when no shop sells it in the size, another is picked and the result says so.
 
 ## Who decides what
 
@@ -46,6 +46,7 @@ It asks about the home and never about litres or kilograms. Go turns answers int
 - `GET /api/home-sets`, `PUT` and `DELETE /api/home-sets/{id}` (signed in); revision 0 adds a list, `set_limit` when there are 20
 - `GET /api/appliances/prices?ref=` (up to 24)
 - `POST /api/home-set/plan`: sizes and budget levels for the answers; asks no shop and no AI
+- `POST /api/home-set/brands`: the brands one wanted appliance is sold of now, with the lowest price
 - `POST /api/home-set/suggest`: the chosen set
 
 ## Left out

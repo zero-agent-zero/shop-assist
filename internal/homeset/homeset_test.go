@@ -16,7 +16,7 @@ import (
 // fakeShops lists washers and refrigerators at the given prices, in millions.
 type fakeShops map[string][]int64
 
-func (f fakeShops) Candidates(_ context.Context, kind appliance.Kind, _ appliance.Choice) ([]*appliance.Product, bool) {
+func (f fakeShops) Candidates(_ context.Context, kind appliance.Kind, _ appliance.Choice, _ string) ([]*appliance.Product, bool) {
 	var out []*appliance.Product
 	for i, m := range f[kind.Code] {
 		price := m * million
@@ -154,6 +154,21 @@ func TestBudgetDecidesWhatIsLeftOut(t *testing.T) {
 	}
 	if _, err = NewSuggester(fakeShops(nil), nil).Suggest(t.Context(), answers(90, wants), "fa", yes); !errors.Is(err, ErrNoShop) {
 		t.Errorf("no shop: %v", err)
+	}
+}
+
+func TestABrandTheShopsDoNotSellIsReplaced(t *testing.T) {
+	a := answers(300, map[string]string{"washer": must})
+	a.Brands = map[string]string{"washer": "lg"}
+	got, err := NewSuggester(fakeShops{"washer": {120, 150}}, nil).Suggest(t.Context(), a, "fa", yes)
+	if err != nil || len(got.Items) != 1 || !got.Items[0].OtherOrigin {
+		t.Errorf("%+v, %v", got, err)
+	}
+	for _, brands := range []map[string]string{{"washer": "nobody"}, {"tv": "lg"}} {
+		a.Brands = brands
+		if _, err := NewPlan(a); !errors.Is(err, ErrInvalidAnswers) {
+			t.Errorf("%v was accepted", brands)
+		}
 	}
 }
 

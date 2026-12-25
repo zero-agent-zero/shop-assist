@@ -235,3 +235,23 @@ func TestCompareNamesWhatItCouldNotRead(t *testing.T) {
 		t.Error("nothing read, no error")
 	}
 }
+
+func TestCandidatesAlsoSearchTheWantedMaker(t *testing.T) {
+	k := kind(t, "washer")
+	choice, _ := k.Choice("medium")
+	price := int64(100_000_000)
+	listing := func(id, title string) shop.Listing {
+		return shop.Listing{Ref: shop.Ref{Shop: "digikala", ID: id}, Title: title, PriceTomans: &price, InStock: true}
+	}
+	shops := &fakeShops{pages: map[string][]shop.Listing{
+		choice.Queries[0]:     {listing("1", "ماشین لباسشویی 8 کیلویی اسنوا مدل SWM-A81S")},
+		k.Query + " " + "بوش": {listing("2", "ماشین لباسشویی 9 کیلویی بوش مدل WAN24200ME"), listing("3", "ماشین لباسشویی 12 کیلویی بوش مدل WGA254X0ME")},
+	}}
+	got, ok := New(shops).Candidates(t.Context(), k, choice, "bosch")
+	if !ok || len(got) != 2 {
+		t.Fatalf("%d candidates, want the Snowa and the 9 kg Bosch", len(got))
+	}
+	if got, _ = New(shops).Candidates(t.Context(), k, choice, ""); len(got) != 1 {
+		t.Errorf("%d candidates without a maker", len(got))
+	}
+}

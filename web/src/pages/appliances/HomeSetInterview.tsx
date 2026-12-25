@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
 import { useI18n } from '../../i18n'
 import {
-  api, ApiError, errorCode, type Appliance, type ApplianceKind, type HomeAnswers, type HomeLevel, type HomePlan, type HomeSuggestion,
+  api, ApiError, errorCode, type Appliance, type ApplianceKind, type HomeAnswers, type HomeBrand, type HomeLevel, type HomePlan, type HomeSuggestion,
   type HomeWant,
 } from '../../lib/api'
 import { cleanAmount } from '../../lib/draft'
@@ -48,7 +48,7 @@ export function HomeSetInterview() {
   const { t, tp, locale, formatNumber, formatToman } = useI18n()
   const saved = useSyncedHomeSet()
   const [answers, setAnswers] = useState<HomeAnswers>(() => ({
-    people: '', area: '', guests: false, cooling: '', screen: '', vacuum: '', stove: '', budgetTomans: 0, origin: '', priorities: [], note: '',
+    people: '', area: '', guests: false, cooling: '', screen: '', vacuum: '', stove: '', budgetTomans: 0, origin: '', brands: {}, priorities: [], note: '',
     wants: usual,
   }))
   const [at, setAt] = useState(0)
@@ -56,6 +56,8 @@ export function HomeSetInterview() {
   const [plan, setPlan] = useState<HomePlan>()
   const [planFailed, setPlanFailed] = useState(false)
   const [planTry, setPlanTry] = useState(0)
+  /** The brands of each appliance whose line was opened, for the sizes they were read for. */
+  const [brands, setBrands] = useState<Partial<Record<ApplianceKind, { sizes: string; list?: HomeBrand[]; failed?: boolean }>>>({})
   const [stage, setStage] = useState(-1) // how far the progress list is; -1 when idle
   const [error, setError] = useState('')
   const [shortAt, setShortAt] = useState(0)
@@ -82,6 +84,7 @@ export function HomeSetInterview() {
   function sent(): HomeAnswers {
     return {
       ...answers, note: answers.note.trim(), wants: Object.fromEntries(wanted.map(kind => [kind, wantOf(kind)])),
+      brands: Object.fromEntries(wanted.flatMap(kind => answers.brands[kind] ? [[kind, answers.brands[kind]]] : [])),
       ...Object.fromEntries(details.filter(detail => !asked.includes(detail)).map(detail => [detail.field, ''])),
     }
   }
@@ -129,6 +132,40 @@ export function HomeSetInterview() {
   function typeBudget(text: string) {
     setBudgetText(text)
     update({ budgetTomans: parseMillions(text) * million })
+  }
+
+  // What decides an appliance's size, and so which brands there are.
+  const sizes = JSON.stringify([answers.people, answers.area, answers.guests, answers.cooling, answers.screen, answers.stove, answers.vacuum])
+
+  async function readBrands(kind: ApplianceKind) {
+    const known = brands[kind]
+    if (known?.sizes === sizes && !known.failed) return
+    const keep = (value: { list?: HomeBrand[]; failed?: boolean }) =>
+      setBrands(current => value.list || value.failed ? current[kind]?.sizes === sizes ? { ...current, [kind]: { sizes, ...value } } : current : { ...current, [kind]: { sizes } })
+    keep({})
+    await api.homeBrands({ ...sent(), brands: {} }, kind).then(list => keep({ list }), () => keep({ failed: true }))
+  }
+
+  function brandLine(kind: ApplianceKind) {
+    const chosen = answers.brands[kind]
+    const known = brands[kind]?.sizes === sizes ? brands[kind] : undefined
+    const name = brands[kind]?.list?.find(brand => brand.code === chosen)?.name ?? chosen
+    const choose = (code: string) => {
+      const { [kind]: _, ...others } = answers.brands
+      update({ brands: code ? { ...others, [kind]: code } : others })
+    }
+    return <details key={kind} className="step-drive step-maker" data-testid={`brand-${kind}`} onToggle={event => { if (event.currentTarget.open) void readBrands(kind) }}>
+      <summary><span>{t(kindName(kind))}</span> <span className="muted"><bdi>{name || t('interview.steps.noPreference')}</bdi></span></summary>
+      {!known?.list && !known?.failed && <p className="field-hint" role="status"><span className="spinner" aria-hidden="true" /> {t('homeSet.interview.brandsLoading')}</p>}
+      {known?.failed && <p className="field-hint" role="alert">{t('homeSet.interview.brandsFailed')}{' '}
+        <button type="button" className="text-button" onClick={() => void readBrands(kind)}>{t('common.retry')}</button></p>}
+      {known?.list?.length === 0 && <p className="field-hint">{t('homeSet.interview.brandsNone')}</p>}
+      {(known?.list?.length || chosen) && <div className="step-options" role="group" aria-label={t(kindName(kind))}>
+        {option(t('interview.steps.noPreference'), !chosen, () => choose(''))}
+        {known?.list?.map(brand => option(t('homeSet.interview.brandFrom', { name: brand.name, amount: formatNumber(Math.ceil(brand.fromTomans / million)) }),
+          chosen === brand.code, () => choose(brand.code)))}
+      </div>}
+    </details>
   }
 
   async function build() {
@@ -325,6 +362,10 @@ export function HomeSetInterview() {
       title = t('homeSet.interview.tasteTitle')
       body = <>
         {group(t('homeSet.interview.origin'), origins.map(id => option(t(`homeSet.interview.originOf.${id || 'any'}`), answers.origin === id, () => update({ origin: id }))), 'origin')}
+        <div className="step-group" data-testid="step-brands">
+          <span className="field-hint">{t('homeSet.interview.brands')}</span>
+          {wanted.map(brandLine)}
+        </div>
         {group(t('homeSet.interview.priorities'), priorityIds.map(id => option(t(`homeSet.interview.priority.${id}`), answers.priorities.includes(id),
           () => update({ priorities: answers.priorities.includes(id) ? answers.priorities.filter(other => other !== id) : [...answers.priorities, id] }))), 'priorities')}
         <div className="field">

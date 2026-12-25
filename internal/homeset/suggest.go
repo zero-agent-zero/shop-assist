@@ -39,7 +39,7 @@ func (e *BudgetShortError) Error() string { return fmt.Sprintf("budget short: ne
 
 // Finder finds appliances; it is the appliance service.
 type Finder interface {
-	Candidates(ctx context.Context, kind appliance.Kind, choice appliance.Choice) ([]*appliance.Product, bool)
+	Candidates(ctx context.Context, kind appliance.Kind, choice appliance.Choice, maker string) ([]*appliance.Product, bool)
 	Complete(ctx context.Context, kind appliance.Kind, p *appliance.Product)
 }
 
@@ -63,7 +63,7 @@ type Item struct {
 	Product      *appliance.Product   `json:"product"`
 	Why          string               `json:"why,omitempty"`
 	Alternatives []*appliance.Product `json:"alternatives"`
-	// OtherOrigin: the shops had nothing of the wanted origin.
+	// OtherOrigin: the shops had nothing of the wanted brand or origin.
 	OtherOrigin bool `json:"otherOrigin,omitempty"`
 }
 
@@ -107,7 +107,7 @@ func (s *Suggester) Suggest(ctx context.Context, a Answers, locale string, allow
 		return Result{}, ErrBudgetNeeded
 	}
 	out := Result{Items: []Item{}, LeftOut: []LeftOut{}, BudgetTomans: a.BudgetTomans}
-	slots, answered := s.find(ctx, plan.Needs, a.Origin)
+	slots, answered := s.find(ctx, plan.Needs, a)
 	if !answered {
 		return Result{}, ErrNoShop
 	}
@@ -153,7 +153,7 @@ func (s *Suggester) Suggest(ctx context.Context, a Answers, locale string, allow
 
 // find searches the shops for every need. answered is false when no shop
 // answered for any of them.
-func (s *Suggester) find(ctx context.Context, needs []Need, origin string) (slots []*slot, answered bool) {
+func (s *Suggester) find(ctx context.Context, needs []Need, a Answers) (slots []*slot, answered bool) {
 	ctx, cancel := context.WithTimeout(ctx, findBudget)
 	defer cancel()
 	slots = make([]*slot, len(needs))
@@ -166,10 +166,10 @@ func (s *Suggester) find(ctx context.Context, needs []Need, origin string) (slot
 			defer func() { <-workers }()
 			kind, _ := appliance.Find(need.Kind)
 			choice, _ := kind.Choice(need.Choice)
-			found, ok := s.finder.Candidates(ctx, kind, choice)
+			found, ok := s.finder.Candidates(ctx, kind, choice, a.Brands[need.Kind])
 			oks[i] = ok
 			sl := &slot{need: need, kind: kind}
-			sl.candidates, sl.otherOrigin = sensible(found, going(need.Kind, need.Choice)[0]*million, origin)
+			sl.candidates, sl.otherOrigin = sensible(found, going(need.Kind, need.Choice)[0]*million, a.Origin, a.Brands[need.Kind])
 			slots[i] = sl
 		})
 	}
@@ -178,19 +178,63 @@ func (s *Suggester) find(ctx context.Context, needs []Need, origin string) (slot
 }
 
 // sensible keeps what may be picked, cheapest first: not far below the going
-// price, and of the wanted origin when there is any.
-func sensible(found []*appliance.Product, economy int64, origin string) (kept []*appliance.Product, otherOrigin bool) {
+// price, and of the wanted brand, else the wanted origin, when there is any.
+func sensible(found []*appliance.Product, economy int64, origin, brand string) (kept []*appliance.Product, otherOrigin bool) {
 	kept = slices.DeleteFunc(slices.Clone(found), func(p *appliance.Product) bool { return p.Price == nil || *p.Price < economy*2/5 })
-	if origin != "" {
-		wanted := slices.DeleteFunc(slices.Clone(kept), func(p *appliance.Product) bool { return !ofOrigin(p, origin) })
-		if len(wanted) > 0 {
-			kept = wanted
-		} else {
+	only := func(wanted func(*appliance.Product) bool) bool {
+		some := slices.DeleteFunc(slices.Clone(kept), func(p *appliance.Product) bool { return !wanted(p) })
+		if len(some) > 0 {
+			kept = some
+		}
+		return len(some) > 0
+	}
+	ofBrand := brand != "" && only(func(p *appliance.Product) bool { return p.MakerCode() == brand })
+	if !ofBrand {
+		otherOrigin = brand != "" && len(kept) > 0
+		if origin != "" && !only(func(p *appliance.Product) bool { return ofOrigin(p, origin) }) {
 			otherOrigin = len(kept) > 0
 		}
 	}
 	slices.SortStableFunc(kept, func(a, b *appliance.Product) int { return cmp.Compare(*a.Price, *b.Price) })
 	return kept, otherOrigin
+}
+
+// Brand is a maker the shops sell a wanted appliance of now.
+type Brand struct {
+	Code       string `json:"code"`
+	Name       string `json:"name"`
+	FromTomans int64  `json:"fromTomans"`
+}
+
+const maxBrands = 16
+
+// Brands are the makers to choose from for one kind, in the size the answers
+// lead to; those with the most models come first.
+func (s *Suggester) Brands(ctx context.Context, a Answers, kind string) ([]Brand, error) {
+	plan, err := NewPlan(a)
+	if err != nil {
+		return nil, err
+	}
+	at := slices.IndexFunc(plan.Needs, func(n Need) bool { return n.Kind == kind })
+	if at < 0 {
+		return nil, ErrInvalidAnswers
+	}
+	slots, answered := s.find(ctx, plan.Needs[at:at+1], Answers{})
+	if !answered {
+		return nil, ErrNoShop
+	}
+	brands, models := []Brand{}, map[string]int{}
+	for _, p := range slots[0].candidates { // cheapest first
+		code := p.MakerCode()
+		if code == "" {
+			continue
+		}
+		if models[code]++; models[code] == 1 {
+			brands = append(brands, Brand{Code: code, Name: appliance.MakerName(code), FromTomans: *p.Price})
+		}
+	}
+	slices.SortStableFunc(brands, func(a, b Brand) int { return cmp.Compare(models[b.Code], models[a.Code]) })
+	return brands[:min(len(brands), maxBrands)], nil
 }
 
 // within drops the nice-to-haves the budget has no room for. They are taken in

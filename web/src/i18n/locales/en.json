@@ -1191,6 +1191,11 @@
         "iranian": "Iranian",
         "foreign": "Foreign"
       },
+      "brands": "Brand of each appliance (optional). A brand chosen here goes before the choice above.",
+      "brandFrom": "{{name}} · from {{amount}} million",
+      "brandsLoading": "Reading the brands on sale…",
+      "brandsFailed": "The brands could not be loaded. You can go on without choosing one.",
+      "brandsNone": "We found no known brand in this size right now.",
       "priorities": "What matters most?",
       "priority": {
         "service": "After-sales service",
