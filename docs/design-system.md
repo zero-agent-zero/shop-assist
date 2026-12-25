@@ -44,10 +44,11 @@ Dark mode follows `prefers-color-scheme`.
 4. **Mobile:** a sticky step rail at the top. A bottom bar shows the total, the conflict count, Back and the next action. Tapping the total opens the build summary as a bottom sheet (native `<dialog>`).
 5. **Review:** a status banner with direct "Fix" links comes first, then prices, then save, then share.
 6. **Saving as a guest:** name first, then the phone and code form opens inline. The build saves as soon as the code is verified, and the user never leaves the page.
-7. **Delete:** the confirmation names the build and says it cannot be undone.
+7. **Appliances:** size first, then models with every shop's price. Kept models gather in a sticky bar that leads to the comparison. The comparison table scrolls inside its own box with its row names fixed.
+8. **Delete:** the confirmation names the build and says it cannot be undone.
 
 ## Checks before shipping UI
 
-- No horizontal scroll at 390, 768 and 1440 px in both `fa` (RTL) and `en`. The e2e suite asserts this.
+- No horizontal scroll at 360, 375, 390, 768 and 1440 px in both `fa` (RTL) and `en`. The e2e suite asserts this.
 - Visible focus on every control. Errors are shown next to their field, and focus moves to the first invalid field.
 - `prefers-reduced-motion` turns off animation.

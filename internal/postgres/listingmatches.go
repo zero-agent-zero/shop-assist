@@ -80,6 +80,9 @@ func (s *Store) MergeListingParts(ctx context.Context, a, b shop.Ref) (bool, err
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockParts(ctx, tx); err != nil {
+		return false, err
+	}
 	type row struct {
 		id       int64
 		category builder.Category

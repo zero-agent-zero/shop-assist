@@ -71,10 +71,17 @@ button { cursor: pointer; }
 }
 .header-link:hover { border-color: var(--primary); color: var(--primary); }
 @media (max-width: 479px) { .brand-name { display: none; } .header-inner { gap: var(--s2); } }
-/* On the smallest phones the builds link keeps only its icon, so the header fits without scrolling the page sideways. */
-@media (max-width: 359px) {
-  .header-link { padding-inline: 10px; }
-  .header-link span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* On phones the builds link keeps only its icon, so the header fits without scrolling the page sideways. */
+@media (max-width: 479px) {
+  .header-link { justify-content: center; min-inline-size: 44px; padding-inline: 10px; }
+  .header-link span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.header-nav { display: none; }
+@media (min-width: 900px) {
+  .header-nav { display: flex; gap: var(--s1); margin-inline-start: var(--s4); }
+  .header-nav a { display: inline-flex; align-items: center; min-block-size: 40px; padding: 4px 12px; border-radius: var(--radius-sm); color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; text-decoration: none; }
+  .header-nav a:hover { background: var(--surface-2); color: var(--ink); }
+  .header-nav a[aria-current] { color: var(--primary); }
 }
 .theme-switch button { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 36px; padding: 2px 8px; }
 .lang-switch button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }

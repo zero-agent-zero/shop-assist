@@ -95,6 +95,9 @@ const fillParts = 16
 // fillBudget bounds that lookup.
 const fillBudget = 7 * time.Second
 
+// observeBudget bounds storing one search's results.
+const observeBudget = 5 * time.Second
+
 // searchWrite covers a search with its checks, lookups and comparison.
 const searchWrite = 45 * time.Second
 
@@ -210,11 +213,13 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 	defer st.log()
 	found, failed, more := p.searchPage(r.Context(), query, page)
 	st.mark("search")
+	comparing := false
 	if len(found) == 0 && len(failed) > 0 {
 		apiError(w, http.StatusBadGateway, "shop_unavailable")
 		return
 	}
-	if category := builder.Category(r.URL.Query().Get("category")); category != "" && builder.ValidCategory(category) && p.check != nil {
+	category := builder.Category(r.URL.Query().Get("category"))
+	if category != "" && builder.ValidCategory(category) && p.check != nil {
 		// A search made for a part's slot drops what the AI says is not that
 		// part (phone screens under storage, laptops under CPU) and stores
 		// the rest, so the offers of other shops can be offered later.
@@ -238,6 +243,7 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		early.wait()
 		p.observe(r.Context(), category, kept)
 		added := early.finish(r.Context(), category, kept)
+		comparing = early.cut
 		if p.fill != nil {
 			p.fill.Enqueue(category, kept)
 		}
@@ -282,7 +288,10 @@ func (p *prices) searchProducts(w http.ResponseWriter, r *http.Request) {
 		Parts       []partResult `json:"parts"`
 		FailedShops []string     `json:"failedShops"`
 		HasMore     bool         `json:"hasMore,omitempty"`
-	}{groupParts(found, signed, ids, p.describe(r.Context(), ids)), failed, more && page < maxSearchPage})
+		// Comparing: the time ran out before every part was looked up in the
+		// other shops. Asking again goes on where this answer stopped.
+		Comparing bool `json:"comparing,omitempty"`
+	}{groupParts(category, found, signed, ids, p.describe(r.Context(), ids)), failed, more && page < maxSearchPage, comparing})
 }
 
 // searchPage asks the shops for one page of results; a source that cannot
@@ -504,10 +513,12 @@ func (p *prices) observe(ctx context.Context, category builder.Category, listing
 	if p.parts == nil || len(listings) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	// What was found is kept although the visitor typed on: the next search
+	// for it then knows both shops at once.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), observeBudget)
 	defer cancel()
 	if err := p.parts.ObserveProducts(ctx, category, "", listings); err != nil {
-		log.Print("prices: could not store searched offers")
+		log.Printf("prices: could not store all searched offers: %v", err)
 	}
 }
 
@@ -569,6 +580,7 @@ type earlyFill struct {
 	from     map[shop.Ref]bool // the results looked up early
 	done     chan struct{}
 	added    []shop.Listing
+	cut      bool // the budget ended before every part was looked up
 }
 
 // startFill starts the early lookup; the fill budget counts from now.
@@ -592,6 +604,7 @@ func (p *prices) startFill(ctx context.Context, category builder.Category, found
 		ctx, cancel := context.WithDeadline(ctx, e.deadline)
 		defer cancel()
 		e.added = p.fill.Fill(ctx, category, sure, fillParts)
+		e.cut = ctx.Err() != nil
 	}()
 	return e
 }
@@ -629,7 +642,10 @@ func (e *earlyFill) finish(ctx context.Context, category builder.Category, kept 
 	if limit := fillParts - len(e.from); len(rest) > 0 && limit > 0 && time.Now().Before(e.deadline) {
 		ctx, cancel := context.WithDeadline(ctx, e.deadline)
 		added = append(added, e.p.fill.Fill(ctx, category, rest, limit)...)
+		e.cut = e.cut || ctx.Err() != nil
 		cancel()
+	} else if len(rest) > 0 && limit > 0 {
+		e.cut = true
 	}
 	return added
 }

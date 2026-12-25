@@ -1,16 +1,42 @@
+import { useState } from 'react'
 import { Icon, type IconName } from '../components/Icon'
 import { useI18n } from '../i18n'
+import { filledSlots, readDraft } from '../lib/draft'
 import { Link } from '../lib/router'
+import { useShortlists } from '../lib/shortlist'
+import { KeptLists } from './appliances/Appliances'
 
 type Vertical = { id: 'pc' | 'laptops' | 'phones' | 'appliances'; icon: IconName; href?: string }
 
-// PC assembly is the first live vertical; the rest are announced, not clickable.
+// Verticals without a page yet are announced, not clickable.
 const verticals: Vertical[] = [
   { id: 'pc', icon: 'cpu', href: '/pc' },
+  { id: 'appliances', icon: 'appliance', href: '/appliances' },
   { id: 'laptops', icon: 'laptop' },
   { id: 'phones', icon: 'phone' },
-  { id: 'appliances', icon: 'appliance' },
 ]
+
+/** What the visitor was doing on this device: an unfinished build and the open comparisons. */
+function Resume() {
+  const { t, tp } = useI18n()
+  const [parts] = useState(() => {
+    const draft = readDraft()
+    return draft ? filledSlots(draft).length : 0
+  })
+  const lists = useShortlists()
+  if (parts === 0 && Object.keys(lists).length === 0) return null
+  return <section className="container resume-section" aria-labelledby="resume-title" data-testid="resume">
+    <h2 id="resume-title">{t('home.resumeTitle')}</h2>
+    <div className="resume">
+      {parts > 0 && <Link className="card resume-card" href="/builder" data-testid="resume-build">
+        <span className="step-icon" aria-hidden="true"><Icon name="cpu" /></span>
+        <span className="resume-text"><strong>{t('home.resumeBuild')}</strong><span>{tp('home.resumeParts', parts)}</span></span>
+        <span className="vertical-cta">{t('home.resumeOpen')}<Icon name="arrow" size="sm" /></span>
+      </Link>}
+      <KeptLists />
+    </div>
+  </section>
+}
 
 export function Home() {
   const { t } = useI18n()
@@ -28,11 +54,13 @@ export function Home() {
         <h1>{t('home.heroTitle')}</h1>
         <p className="lede">{t('home.heroBody')}</p>
         <div className="actions">
-          <Link className="button primary large" href="/pc">{t('home.heroCta')}<Icon name="arrow" /></Link>
-          <Link className="button secondary large" href="/#verticals">{t('home.heroSecondary')}</Link>
+          <Link className="button primary large" href="/#verticals">{t('home.heroCta')}</Link>
+          <Link className="button secondary large" href="/pc">{t('home.heroSecondary')}</Link>
         </div>
       </div>
     </section>
+
+    <Resume />
 
     <section className="section" id="verticals" aria-labelledby="verticals-title">
       <div className="container">
@@ -82,7 +110,7 @@ export function Home() {
         <div className="final-card">
           <h2>{t('home.finalTitle')}</h2>
           <p>{t('home.finalBody')}</p>
-          <Link className="button primary large" href="/pc">{t('home.heroCta')}<Icon name="arrow" /></Link>
+          <Link className="button primary large" href="/#verticals">{t('home.heroCta')}</Link>
         </div>
       </div>
     </section>

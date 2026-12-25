@@ -2,6 +2,10 @@ import { useEffect } from 'react'
 import { Layout } from './components/Layout'
 import { useI18n } from './i18n'
 import { Link, useLocation } from './lib/router'
+import { ApplianceCompare } from './pages/appliances/ApplianceCompare'
+import { ApplianceKind } from './pages/appliances/ApplianceKind'
+import { Appliances } from './pages/appliances/Appliances'
+import { isKind } from './pages/appliances/kinds'
 import { Builder } from './pages/Builder'
 import { Home } from './pages/Home'
 import { PcLanding } from './pages/PcLanding'
@@ -24,6 +28,10 @@ function Page() {
   const { path } = useLocation()
   if (path === '/') return <Home />
   if (path === '/pc') return <PcLanding />
+  if (path === '/appliances') return <Appliances />
+  if (path === '/appliances/compare') return <ApplianceCompare />
+  const kind = path.startsWith('/appliances/') ? path.slice('/appliances/'.length) : null
+  if (isKind(kind)) return <ApplianceKind kind={kind} />
   if (path === '/builder') return <Builder />
   if (path === '/profile') return <Profile />
   if (path === '/signin') return <SignIn />

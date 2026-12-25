@@ -4,10 +4,11 @@ import { LoadMore } from '../../components/LoadMore'
 import { OfferLine } from '../../components/Offers'
 import { useI18n } from '../../i18n'
 import { api, errorCode, type Category, type ErrorCode, type PartOffer, type PartResult, type SignedOffer } from '../../lib/api'
+import { compareAgainMs, compareAgainTimes, mergeResults, sells } from '../../lib/results'
 
 type SearchState =
   | { kind: 'loading' }
-  | { kind: 'done'; parts: PartResult[]; failedShops: string[]; page: number; hasMore: boolean; more: 'idle' | 'loading' | ErrorCode }
+  | { kind: 'done'; parts: PartResult[]; failedShops: string[]; page: number; hasMore: boolean; comparing: boolean; more: 'idle' | 'loading' | ErrorCode }
   | { kind: 'error'; code: ErrorCode }
 
 const debounceMs = 300
@@ -25,24 +26,8 @@ const ideas: Record<Category, { words: string[]; named?: boolean }> = {
   power: { words: ['650W', '750W', '850W'], named: true },
 }
 
-const sells = (offer: PartOffer) => offer.inStock && offer.priceTomans !== null
-
-/** Adds a page of results: a listing already shown is dropped, and a part already shown takes the new shops' offers. */
-function withPage(shown: PartResult[], next: PartResult[]): PartResult[] {
-  const refs = new Set(shown.flatMap(part => part.offers.map(offer => offer.ref)))
-  const out = [...shown]
-  for (const part of next) {
-    const offers = part.offers.filter(offer => !refs.has(offer.ref))
-    if (offers.length === 0) continue
-    const at = part.partId ? out.findIndex(item => item.partId === part.partId) : -1
-    if (at < 0) out.push({ ...part, offers })
-    else {
-      out[at] = { ...out[at], offers: [...out[at].offers, ...offers]
-        .sort((a, b) => Number(sells(b)) - Number(sells(a)) || (a.priceTomans ?? Infinity) - (b.priceTomans ?? Infinity)) }
-    }
-  }
-  return out
-}
+/** One stored part; two listings can also be joined by a shared offer, see mergeResults. */
+const samePart = (a: PartResult, b: PartResult) => a.partId !== undefined && a.partId === b.partId
 
 /** A product image from a shop's static host, or an empty square when there is none or it fails to load. */
 export function ProductImage({ src, size }: { src?: string; size: number }) {
@@ -100,6 +85,21 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
     return () => { if (opener?.isConnected) opener.focus({ preventScroll: true }) }
   }, [])
 
+  /** Asks for a page again while its parts were not all looked up in the other shops; the list stays in place. */
+  function compareAgain(page: number, controller: AbortController, left = compareAgainTimes) {
+    window.setTimeout(() => {
+      if (controller.signal.aborted) return
+      api.shopSearch(wanted, category, page, controller.signal).then(result => {
+        if (controller.signal.aborted) return
+        const again = Boolean(result.comparing) && left > 1
+        setState(current => current.kind === 'done' ? { ...current, parts: mergeResults(current.parts, result.parts, samePart), comparing: again } : current)
+        if (again) compareAgain(page, controller, left - 1)
+      }).catch(() => {
+        if (!controller.signal.aborted) setState(current => current.kind === 'done' ? { ...current, comparing: false } : current)
+      })
+    }, compareAgainMs)
+  }
+
   // Debounced search; a new query aborts the request still in flight.
   useEffect(() => {
     const controller = new AbortController()
@@ -113,7 +113,9 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
     const timer = window.setTimeout(() => {
       api.shopSearch(wanted, category, 1, controller.signal)
         .then(result => {
-          if (!controller.signal.aborted) setState({ kind: 'done', parts: result.parts, failedShops: result.failedShops, page: 1, hasMore: Boolean(result.hasMore), more: 'idle' })
+          if (controller.signal.aborted) return
+          setState({ kind: 'done', parts: result.parts, failedShops: result.failedShops, page: 1, hasMore: Boolean(result.hasMore), comparing: Boolean(result.comparing), more: 'idle' })
+          if (result.comparing) compareAgain(1, controller)
         })
         .catch(failure => { if (!controller.signal.aborted) setState({ kind: 'error', code: errorCode(failure) }) })
     }, delay)
@@ -129,9 +131,10 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
       .then(result => {
         if (controller.signal.aborted) return
         setState(current => current.kind !== 'done' ? current : {
-          ...current, parts: withPage(current.parts, result.parts), page, hasMore: Boolean(result.hasMore), more: 'idle',
+          ...current, parts: mergeResults(current.parts, result.parts, samePart), page, comparing: current.comparing || Boolean(result.comparing), hasMore: Boolean(result.hasMore), more: 'idle',
           failedShops: [...new Set([...current.failedShops, ...result.failedShops])],
         })
+        if (result.comparing) compareAgain(page, controller)
       })
       .catch(failure => {
         if (!controller.signal.aborted) setState(current => current.kind === 'done' ? { ...current, more: errorCode(failure) } : current)
@@ -150,6 +153,8 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
   }
 
   const placeholder = purpose === 'price' ? t('builder.price.searchPlaceholder') : t(`categories.${category}.searchExample`)
+  // Only once the comparing is over, and only where another shop answered at all.
+  const compares = state.kind === 'done' && !state.comparing && new Set(state.parts.flatMap(part => part.offers.map(offer => offer.shop))).size > 1
   const empty = state.kind === 'done' && state.parts.length === 0 && !state.hasMore
 
   return <dialog className="sheet picker" ref={dialog} aria-labelledby={base + '-title'} data-testid="digikala-picker"
@@ -196,6 +201,7 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
           {state.kind === 'done' && !empty && <p className="picker-scope">
             {typed ? t('builder.picker.resultsFor', { query: typed }) : t('builder.picker.browsing', { category: categoryName })}
           </p>}
+          {state.kind === 'done' && state.comparing && <p className="loading" data-testid="comparing"><span className="spinner" aria-hidden="true" />{t('builder.picker.comparing')}</p>}
           {empty && <p className="empty-note">{t('builder.price.noResults')}</p>}
           {state.kind === 'error' && <div className={'alert' + (state.code === 'rate_limited' ? ' is-wait' : '')}>
             <Icon name={state.code === 'rate_limited' ? 'clock' : 'alert'} size="sm" />
@@ -224,6 +230,8 @@ export function ShopPicker({ purpose, category, partName = '', onPick, onClose }
                 {part.offers.map((offer, row) => <PickerOffer key={offer.ref} offer={offer} cheapest={compared && row === 0 && sells(offer)}
                   purpose={purpose} titleId={titleId} onPick={onPick} />)}
               </ul>
+              {compares && new Set(part.offers.map(offer => offer.shop)).size === 1 &&
+                <p className="field-hint" data-testid="only-at">{t('builder.picker.onlyAt', { shop: shopName(part.offers[0].shop) })}</p>}
             </li>
           })}
         </ul>}

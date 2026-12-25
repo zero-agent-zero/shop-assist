@@ -72,6 +72,27 @@ export type Offer = {
 }
 /** Other shops' offers of a suggested part, keyed by the picked offer's "<shop>:<listingId>". */
 export type OtherOffers = Record<string, Offer[]>
+export const applianceKinds = ['refrigerator', 'washer', 'dishwasher', 'tv', 'airconditioner', 'vacuum', 'microwave', 'airfryer'] as const
+export type ApplianceKind = (typeof applianceKinds)[number]
+export type ApplianceOffer = { ref: string; shop: string; title: string; url: string; image?: string; priceTomans: number | null; inStock: boolean }
+/** One model with every shop's offer, cheapest in-stock first. */
+export type Appliance = {
+  ref: string
+  title: string
+  maker?: string
+  model?: string
+  /** In the kind's own unit; missing when no shop names it. */
+  size?: number
+  offers: ApplianceOffer[]
+  /** Shops that were searched for this model and do not list it. */
+  missing?: string[]
+  cheapestTomans: number | null
+}
+export type ApplianceSearch = { products: Appliance[]; failedShops: string[]; hasMore?: boolean; comparing?: boolean }
+/** Centimetres; a side no shop names is missing. */
+export type Dimensions = { width?: number; height?: number; depth?: number }
+export type ComparedAppliance = Appliance & { facts: { code: string; value: string }[]; dimensions: Dimensions }
+
 /** An offer plus the server's signature. The server trusts the price only through this token. */
 export type SignedOffer = { ref: string; offer: Offer; token: string; partId?: number }
 /** One shop's offer inside a part result: the signed offer plus the flat fields the picker shows. */
@@ -93,7 +114,13 @@ export type PartResult = {
   offers: PartOffer[]
   cheapestTomans: number | null
 }
-export type ShopSearch = { parts: PartResult[]; failedShops: string[]; hasMore?: boolean }
+export type ShopSearch = {
+  parts: PartResult[]
+  failedShops: string[]
+  hasMore?: boolean
+  /** The time ran out before every part was looked up in the other shops; asking again goes on from there. */
+  comparing?: boolean
+}
 export type ShopTotal = { tomans: number; count: number; oldestAt?: string }
 export type PriceBreakdown = {
   manualTomans: number
@@ -327,6 +354,11 @@ export const api = {
     request<InterviewChoices>(`/interview/options?use=${encodeURIComponent(use)}&detail=${encodeURIComponent(detail)}`, 'GET', undefined, signal),
   interviewSuggest: (answers: Answers, locale: InterviewLocale, signal?: AbortSignal) =>
     request<SuggestResult>('/interview/suggest', 'POST', { answers, locale }, signal),
+  applianceSearch: (kind: ApplianceKind, choice: string, query: string, page: number, signal?: AbortSignal) =>
+    request<ApplianceSearch>(`/appliances/search?${new URLSearchParams({ kind, choice, q: query, page: String(page) })}`, 'GET', undefined, signal),
+  applianceCompare: (kind: ApplianceKind, refs: string[], signal?: AbortSignal) =>
+    request<{ items: ComparedAppliance[]; failed: string[] }>(
+      `/appliances/compare?${new URLSearchParams([['kind', kind], ...refs.map(ref => ['ref', ref])])}`, 'GET', undefined, signal),
   shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),
 }
 

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Shop Assist — your shopping assistant",
-    "description": "A shopping assistant that checks the details: compatibility, budget in tomans and shareable lists. Start with PC assembly."
+    "description": "A shopping assistant that checks the details: compatibility, budget in tomans and shareable lists. From PC assembly to home appliances."
   },
   "brand": {
     "name": "Shop Assist",
@@ -14,7 +14,10 @@
     "signIn": "Sign in",
     "language": "Language",
     "footer": "Site links",
-    "theme": "Theme"
+    "theme": "Theme",
+    "pc": "PC assembly",
+    "appliances": "Home appliances",
+    "main": "Main"
   },
   "lang": {
     "fa": "فارسی",
@@ -27,7 +30,8 @@
     "builder": "Open the builder",
     "checks": "What we check",
     "disclaimer": "Compatibility covers the five rules listed on this site. Confirm details on the manufacturer page before you buy.",
-    "pc": "PC assembly"
+    "pc": "PC assembly",
+    "appliances": "Home appliances"
   },
   "common": {
     "toman": "{{amount}} tomans",
@@ -217,10 +221,10 @@
     "badge": "Free · No sign-up to start",
     "heroTitle": "Shop with an assistant that checks the details",
     "heroBody": "Shop Assist helps you choose what to buy, one decision at a time. It checks that things work together, keeps your budget in tomans and lets you share your list.",
-    "heroCta": "Start with PC assembly",
-    "heroSecondary": "See all categories",
+    "heroCta": "See all categories",
+    "heroSecondary": "Start a PC build",
     "verticalsTitle": "What can I help you buy?",
-    "verticalsBody": "PC assembly is ready today. More categories are on the way.",
+    "verticalsBody": "PC assembly and home appliances are ready. More categories are on the way.",
     "live": "Available now",
     "comingSoon": "Coming soon",
     "verticalOpen": "Open",
@@ -239,7 +243,7 @@
       },
       "appliances": {
         "name": "Home appliances",
-        "body": "Choose appliances that fit your space, power and budget."
+        "body": "Find the size that fits your home and compare each model's price across shops."
       }
     },
     "valuesTitle": "Why shop with Shop Assist",
@@ -249,8 +253,299 @@
     "value2Body": "Set a budget and keep the running total in view the whole time.",
     "value3Title": "No account to start",
     "value3Body": "Browse and plan freely. Sign in with your mobile number only when you want to save.",
-    "finalTitle": "Start with your next PC",
-    "finalBody": "PC assembly is live now. Other categories will appear here as they launch."
+    "finalTitle": "Start your next purchase well informed",
+    "finalBody": "Put a PC together or compare home appliances. No sign-up needed to start.",
+    "resumeTitle": "Continue where you left off",
+    "resumeBuild": "Your unfinished PC build",
+    "resumeParts_one": "{{count}} part chosen",
+    "resumeParts_other": "{{count}} parts chosen",
+    "resumeOpen": "Continue"
+  },
+  "appliances": {
+    "title": "Home appliances",
+    "lede": "Pick the size that suits your home, see one model's price at every shop side by side, and compare up to 4 models.",
+    "pickKind": "Choose an appliance",
+    "allKinds": "All home appliances",
+    "backTo": "Back to {{kind}}",
+    "goOn": "Continue",
+    "any": "No preference",
+    "anyHint": "Every size and type",
+    "tipsTitle": "Check these before you buy",
+    "searchLabel": "Search {{kind}}",
+    "searchPlaceholder": "Brand or model",
+    "search": "Search",
+    "maxPrice": "Highest price",
+    "maker": "Brand",
+    "allMakers": "All brands",
+    "sort": "Order",
+    "sorts": {
+      "suggested": "Suggested",
+      "cheap": "Cheapest first",
+      "expensive": "Most expensive first"
+    },
+    "withSoldOut": "Show sold-out models too",
+    "showSoldOut": "Show sold-out models",
+    "clearFilters": "Clear filters",
+    "showAll": "See all",
+    "searching": "Searching the shops…",
+    "comparing": "Still looking these models up in the other shops…",
+    "count_one": "{{count}} model",
+    "count_other": "{{count}} models",
+    "none": "No products found. Try another brand or model.",
+    "noneFiltered": "No model fits these filters.",
+    "allSoldOut": "Every model we found is sold out right now.",
+    "unavailable": "We can't reach the shops right now. Try again in a moment.",
+    "sizeUnknown": "Size not in the title",
+    "notAt": "Not found at: {{shops}}",
+    "moreOffers_one": "{{count}} more listing of this model",
+    "moreOffers_other": "{{count}} more listings of this model",
+    "keep": "Add to compare",
+    "keptOne": "In your comparison",
+    "full": "You can compare up to {{max}} models.",
+    "shortlist": "Models to compare",
+    "keepOneMore": "Add one more model to compare",
+    "keptOf": "{{count}} of {{max}} models",
+    "compare": "Compare",
+    "kept_one": "{{count}} model to compare",
+    "kept_other": "{{count}} models to compare",
+    "remove": "Remove",
+    "removeNamed": "Remove {{name}} from the comparison",
+    "compareTitle": "Compare models",
+    "compareLede": "These prices were read from the shops just now. You can send this page's address to someone else.",
+    "compareEmpty": "Choose an appliance first and add a few models to compare.",
+    "copyLink": "Copy comparison link",
+    "copied": "Link copied.",
+    "copyFailed": "Couldn't copy. Take the address from the browser bar.",
+    "reading": "Reading prices and specs…",
+    "someFailed": "Some models couldn't be read.",
+    "onlyDifferent": "Show only what differs",
+    "noDifference": "The specs the shops list are all the same.",
+    "priceRow": "Price at each shop",
+    "lowest": "Lowest price here",
+    "notStated": "Not stated",
+    "factsNote": "Specs come from the shops' product pages. Check them there before you buy.",
+    "cm": "cm",
+    "units": {
+      "refrigerator": "{{size}} ft³",
+      "washer": "{{size}} kg",
+      "dishwasher": "{{size}} place settings",
+      "tv": "{{size}} inch",
+      "airconditioner": "{{size}} BTU",
+      "microwave": "{{size}} L",
+      "airfryer": "{{size}} L"
+    },
+    "space": {
+      "title": "Does it fit your space?",
+      "hint": "Enter the size of the gap. Leave a few centimetres for the door, hoses and air flow.",
+      "tvHint": "Enter the size of the gap. TV sizes are usually given with the stand.",
+      "row": "Fits your space",
+      "fits": "Fits",
+      "tooBig": "Too big",
+      "unknown": "Size not known"
+    },
+    "facts": {
+      "capacity": "Capacity",
+      "energy": "Energy class",
+      "type": "Type",
+      "resolution": "Picture quality",
+      "refresh": "Refresh rate",
+      "inverter": "Inverter",
+      "power": "Power",
+      "motor": "Motor",
+      "spin": "Spin speed",
+      "programs": "Programs",
+      "noise": "Noise",
+      "frost": "Frost",
+      "width": "Width",
+      "height": "Height",
+      "depth": "Depth",
+      "measures": "Measurements",
+      "weight": "Weight"
+    },
+    "how": {
+      "size": {
+        "title": "Size first",
+        "body": "Instead of hundreds of products you see only the size that suits you."
+      },
+      "price": {
+        "title": "One model, every price",
+        "body": "Each model is shown once, with the price at every shop that has it."
+      },
+      "space": {
+        "title": "Make sure it fits",
+        "body": "The comparison checks width, height and depth against the space you have."
+      }
+    },
+    "kinds": {
+      "refrigerator": {
+        "name": "Fridge-freezers",
+        "body": "From small fridges to side-by-side",
+        "question": "What size do you need?",
+        "choices": {
+          "small": {
+            "name": "Up to 15 ft³",
+            "hint": "Usually for 1–2 people"
+          },
+          "medium": {
+            "name": "16 to 27 ft³",
+            "hint": "Usually for 3–4 people"
+          },
+          "large": {
+            "name": "28 ft³ and up",
+            "hint": "Side-by-side and twin, for a large family"
+          }
+        },
+        "tip1": "Measure the hallway, lift and kitchen door too, not only the fridge's place.",
+        "tip2": "The energy class matters, because a fridge runs all year."
+      },
+      "washer": {
+        "name": "Washing machines",
+        "body": "By kilograms of dry laundry",
+        "question": "How much do you wash at a time?",
+        "choices": {
+          "small": {
+            "name": "Up to 7 kg",
+            "hint": "Usually for 1–2 people"
+          },
+          "medium": {
+            "name": "8 to 9 kg",
+            "hint": "Usually for 3–4 people"
+          },
+          "large": {
+            "name": "10 kg and up",
+            "hint": "A large family, or washing blankets"
+          }
+        },
+        "tip1": "Count the hoses behind the machine as part of its depth.",
+        "tip2": "A faster spin means drier clothes, but usually more noise."
+      },
+      "dishwasher": {
+        "name": "Dishwashers",
+        "body": "Countertop or freestanding",
+        "question": "How many place settings?",
+        "choices": {
+          "small": {
+            "name": "Up to 11",
+            "hint": "Countertop and compact"
+          },
+          "medium": {
+            "name": "12 to 14",
+            "hint": "The common size for homes"
+          },
+          "large": {
+            "name": "15 and up",
+            "hint": "Many dishes, or guests"
+          }
+        },
+        "tip1": "Check that water, a drain and a socket are close by before you buy.",
+        "tip2": "If it will stand near the living room, compare the noise too."
+      },
+      "tv": {
+        "name": "Televisions",
+        "body": "By how far away you sit",
+        "question": "How far away do you sit?",
+        "choices": {
+          "small": {
+            "name": "Up to 45 inch",
+            "hint": "Closer than 2 metres"
+          },
+          "medium": {
+            "name": "46 to 57 inch",
+            "hint": "About 2 to 2.5 metres"
+          },
+          "large": {
+            "name": "58 inch and up",
+            "hint": "Farther than 2.5 metres"
+          }
+        },
+        "tip1": "Measure the width with the stand, so it fits on your table.",
+        "tip2": "For gaming, look at the refresh rate and the HDMI version."
+      },
+      "airconditioner": {
+        "name": "Air conditioners",
+        "body": "By the size of the room",
+        "question": "How large is the space to cool?",
+        "choices": {
+          "small": {
+            "name": "Up to 12,000 BTU",
+            "hint": "About 15 to 25 m²"
+          },
+          "medium": {
+            "name": "18,000 BTU",
+            "hint": "About 25 to 35 m²"
+          },
+          "large": {
+            "name": "24,000 BTU and up",
+            "hint": "About 35 m² and more"
+          }
+        },
+        "tip1": "The areas are approximate. Hot climates, sun and top floors need more; ask an installer.",
+        "tip2": "Installation and piping are usually not in the price."
+      },
+      "vacuum": {
+        "name": "Vacuum cleaners",
+        "body": "Corded, cordless or robot",
+        "question": "Which type do you want?",
+        "choices": {
+          "canister": {
+            "name": "Corded",
+            "hint": "More power for the whole home"
+          },
+          "stick": {
+            "name": "Cordless",
+            "hint": "Light, for everyday cleaning"
+          },
+          "robot": {
+            "name": "Robot",
+            "hint": "Cleans by itself"
+          }
+        },
+        "tip1": "Motor power in watts is not suction; look for the suction figure.",
+        "tip2": "Check the price and supply of bags, filters and batteries."
+      },
+      "microwave": {
+        "name": "Microwaves",
+        "body": "For warming up or full cooking",
+        "question": "How much room do you need inside?",
+        "choices": {
+          "small": {
+            "name": "Up to 26 L",
+            "hint": "Warming up and small meals"
+          },
+          "medium": {
+            "name": "27 to 35 L",
+            "hint": "Everyday family cooking"
+          },
+          "large": {
+            "name": "36 L and up",
+            "hint": "Large dishes and full cooking"
+          }
+        },
+        "tip1": "Built-in and countertop models differ; check your cabinet's size.",
+        "tip2": "Leave room above and behind it for the air to escape."
+      },
+      "airfryer": {
+        "name": "Air fryers",
+        "body": "For any number of people",
+        "question": "How many people do you cook for?",
+        "choices": {
+          "small": {
+            "name": "Up to 5 L",
+            "hint": "Usually for 1–2 people"
+          },
+          "medium": {
+            "name": "5.5 to 7.9 L",
+            "hint": "Usually for 3–4 people"
+          },
+          "large": {
+            "name": "8 L and up",
+            "hint": "A large family"
+          }
+        },
+        "tip1": "Litres are the whole basket; crisp food cooks best in one layer.",
+        "tip2": "Check its place on the counter and the gap behind it."
+      }
+    }
   },
   "builder": {
     "title": "Build your PC",
@@ -391,7 +686,9 @@
       "browsing": "From all shops: {{category}}. Search to narrow it down.",
       "addPick": "Add to build",
       "changePick": "Use this part",
-      "pricePick": "Use this price"
+      "pricePick": "Use this price",
+      "comparing": "Still looking these up in the other shops…",
+      "onlyAt": "Found only at {{shop}}"
     }
   },
   "shops": {
@@ -507,7 +804,7 @@
   },
   "notFound": {
     "title": "Page not found",
-    "body": "The address may be mistyped. Everything starts from the builder.",
+    "body": "The address may be mistyped, or the page may have moved.",
     "cta": "Go home"
   },
   "interview": {

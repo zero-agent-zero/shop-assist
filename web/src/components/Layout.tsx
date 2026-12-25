@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { locales, useI18n } from '../i18n'
-import { Link } from '../lib/router'
+import { Link, useLocation } from '../lib/router'
 import { themes, useTheme } from '../lib/theme'
 import { Icon } from './Icon'
 
@@ -38,6 +38,7 @@ function ThemeSwitch() {
 
 export function Layout({ children }: { children: ReactNode }) {
   const { t } = useI18n()
+  const { path } = useLocation()
   return <>
     <a className="skip-link" href="#content">{t('nav.skip')}</a>
     <header className="site-header">
@@ -46,6 +47,10 @@ export function Layout({ children }: { children: ReactNode }) {
           <BrandMark />
           <span className="brand-name">{t('brand.name')}</span>
         </Link>
+        <nav className="header-nav" aria-label={t('nav.main')}>
+          <Link href="/pc" aria-current={path === '/pc' || path === '/builder' ? 'page' : undefined}>{t('nav.pc')}</Link>
+          <Link href="/appliances" aria-current={path.startsWith('/appliances') ? 'page' : undefined}>{t('nav.appliances')}</Link>
+        </nav>
         <Link className="header-link" href="/profile"><Icon name="folder" size="sm" /><span>{t('nav.builds')}</span></Link>
         <ThemeSwitch />
         <LanguageSwitch />
@@ -64,6 +69,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <nav className="footer-links" aria-label={t('nav.footer')}>
           <Link href="/pc">{t('footer.pc')}</Link>
           <Link href="/builder">{t('footer.builder')}</Link>
+          <Link href="/appliances">{t('footer.appliances')}</Link>
           <Link href="/pc#checks">{t('footer.checks')}</Link>
         </nav>
         <p className="footer-note">{t('footer.disclaimer')}</p>

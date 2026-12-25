@@ -81,6 +81,9 @@ func (s *Store) SaveSpecRead(ctx context.Context, read specread.Cached) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockParts(ctx, tx); err != nil {
+		return err
+	}
 	id, err := partFor(ctx, tx, read.Ref, read.Category, read.Title, read.TitleEn, "")
 	if err != nil {
 		return err
@@ -124,38 +127,100 @@ func (s *Store) SaveSpecRead(ctx context.Context, read specread.Cached) error {
 // ObserveProducts stores what live search results show: each listing's offer
 // (price, stock, link) and, for a listing seen the first time, a part of its
 // own, joined to the part with the same model key when there is one. Specs
-// are never touched here.
+// are never touched here. Each listing is stored on its own, so one that
+// fails does not take the others with it.
 func (s *Store) ObserveProducts(ctx context.Context, category builder.Category, brand string, listings []shop.Listing) error {
-	if len(listings) == 0 {
-		return nil
+	settled := map[shop.Ref]bool{}
+	if brand == "" {
+		var err error
+		if settled, err = s.settledListings(ctx, category, listings); err != nil {
+			return err
+		}
 	}
+	var known []shop.Listing
+	var failed error
+	seen := map[shop.Ref]bool{}
+	for _, l := range listings {
+		switch {
+		case l.Ref.IsZero() || seen[l.Ref]:
+		case settled[l.Ref]:
+			known = append(known, l)
+		default:
+			if err := s.observe(ctx, category, brand, l); err != nil {
+				failed = errors.Join(failed, err)
+			}
+		}
+		seen[l.Ref] = true
+	}
+	return errors.Join(failed, s.RefreshKnownProducts(ctx, known))
+}
+
+// settledListings are those whose part is in the category and has its model
+// key: a search only renews their price, title and stock.
+func (s *Store) settledListings(ctx context.Context, category builder.Category, listings []shop.Listing) (map[shop.Ref]bool, error) {
+	out := map[shop.Ref]bool{}
+	if len(listings) == 0 {
+		return out, nil
+	}
+	shops, ids := make([]string, len(listings)), make([]string, len(listings))
+	for i, l := range listings {
+		shops[i], ids[i] = l.Ref.Shop, l.Ref.ID
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT o.shop, o.listing_id FROM offers o JOIN parts p ON p.id=o.part_id
+		JOIN unnest($1::text[], $2::text[]) AS r(shop, id) ON o.shop=r.shop AND o.listing_id=r.id
+		WHERE p.category=$3 AND p.model_key IS NOT NULL`, shops, ids, category)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ref shop.Ref
+		if err := rows.Scan(&ref.Shop, &ref.ID); err != nil {
+			return nil, err
+		}
+		out[ref] = true
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) observe(ctx context.Context, category builder.Category, brand string, l shop.Listing) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	for _, l := range listings {
-		if l.Ref.IsZero() {
-			continue
-		}
-		id, err := partFor(ctx, tx, l.Ref, category, l.Title, l.TitleEn, brand)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE parts SET title=coalesce(nullif($2,''),title), title_en=coalesce(nullif($3,''),title_en),
-				brand=coalesce(nullif($4,''),brand), seen_at=now() WHERE id=$1
-		`, id, l.Title, l.TitleEn, brand); err != nil {
-			return err
-		}
-		if err := upsertOffer(ctx, tx, id, l); err != nil {
-			return err
-		}
-		if err := matchPart(ctx, tx, id, ""); err != nil {
-			return err
-		}
+	if err := lockParts(ctx, tx); err != nil {
+		return err
+	}
+	id, err := partFor(ctx, tx, l.Ref, category, l.Title, l.TitleEn, brand)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE parts SET title=coalesce(nullif($2,''),title), title_en=coalesce(nullif($3,''),title_en),
+			brand=coalesce(nullif($4,''),brand), seen_at=now() WHERE id=$1
+	`, id, l.Title, l.TitleEn, brand); err != nil {
+		return err
+	}
+	if err := upsertOffer(ctx, tx, id, l); err != nil {
+		return err
+	}
+	if err := matchPart(ctx, tx, id, ""); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// partsLock is taken first by every transaction that writes parts and offers.
+// Searches, the background sweep and spec reads touch the same rows, each in
+// its own order; without one lock they deadlock and PostgreSQL drops the
+// results of one. The transactions are short, so they simply take turns.
+const partsLock = 781580775
+
+func lockParts(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, partsLock)
+	return err
 }
 
 func upsertOffer(ctx context.Context, tx pgx.Tx, partID int64, l shop.Listing) error {
@@ -173,7 +238,11 @@ func upsertOffer(ctx context.Context, tx pgx.Tx, partID int64, l shop.Listing) e
 // known, from live quotes or uncategorized searches. Only a categorized
 // observation can introduce a part.
 func (s *Store) RefreshKnownProducts(ctx context.Context, listings []shop.Listing) error {
-	batch := &pgx.Batch{}
+	if len(listings) == 0 {
+		return nil
+	}
+	batch := &pgx.Batch{} // one transaction, so the lock covers all of it
+	batch.Queue(`SELECT pg_advisory_xact_lock($1)`, partsLock)
 	for _, l := range listings {
 		if l.Ref.IsZero() {
 			continue

@@ -1,6 +1,6 @@
 // Command fake-shops serves Digikala's search and product endpoints from
 // the client's test fixtures (and, on -technolife-addr, a Technolife with a
-// few listings, see technolife.go), for end-to-end tests. It is never part of the
+// few listings, see technolife.go; washing machines are in appliances.go), for end-to-end tests. It is never part of the
 // runtime image.
 //
 //	go run ./cmd/fake-shops -addr :8081 -data internal/shop/digikala/testdata -pages cmd/fake-shops/pages
@@ -133,11 +133,14 @@ func main() {
 		log.Fatal(err)
 	}
 	f.pages = *pages
+	installAppliances(f.products)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /discovery/api/v2/search", func(w http.ResponseWriter, r *http.Request) {
 		query, page := r.URL.Query().Get("q"), max(1, atoi(r.URL.Query().Get("page")))
 		switch {
+		case page == 1 && strings.Contains(query, washer):
+			writeJSON(w, applianceSearch(query))
 		case strings.Contains(query, lazyListSearch):
 			writeJSON(w, lazyListPage(page))
 		case page == 1 && strings.Contains(strings.ToLower(query), whiteCaseSearch):

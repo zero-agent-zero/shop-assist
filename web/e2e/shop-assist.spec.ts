@@ -45,7 +45,7 @@ async function openEdit(page: Page) {
 }
 
 for (const [locale, copy, dir] of [['fa', fa, 'rtl'], ['en', en, 'ltr']] as const) {
-  for (const width of [390, 768, 1440]) {
+  for (const width of [360, 375, 390, 768, 1440]) {
     test(`${locale} layout fits ${width}px`, async ({ page }) => {
       await page.addInitScript(value => localStorage.setItem('shop-assist:locale', value), locale)
       await page.setViewportSize({ width, height: 900 })
@@ -56,6 +56,10 @@ for (const [locale, copy, dir] of [['fa', fa, 'rtl'], ['en', en, 'ltr']] as cons
         ['/builder?start=1', copy.categories.case.prompt],
         ['/signin', copy.signin.title],
         ['/profile', copy.profile.title],
+        ['/appliances', copy.appliances.title],
+        ['/appliances/washer', copy.appliances.kinds.washer.name],
+        ['/appliances/compare?kind=washer&ref=digikala:60000001&ref=digikala:60000002', copy.appliances.compareTitle],
+        ['/no-such-page', copy.notFound.title],
       ]) {
         await page.goto(path)
         await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()

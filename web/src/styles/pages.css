@@ -721,3 +721,96 @@ button:active:not(:disabled) > .part-choose { background: var(--primary); color:
 
 /* A product name in the other script keeps its own order but lines up with the rest of its card. */
 .chosen-name, .product-name { text-align: -webkit-match-parent; text-align: match-parent; }
+
+/* ---------- Home appliances ---------- */
+.appliances-page { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); padding-block-end: var(--s16); }
+.appliances-page > .text-button { justify-self: start; text-decoration: none; }
+.appliances-head { display: grid; gap: var(--s2); justify-items: start; }
+.appliances-head h1 { font-size: var(--text-2xl); }
+.compare-copied { align-self: center; }
+.kind-grid { display: grid; gap: var(--s3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kind-grid li { display: grid; }
+.kind-card { display: grid; gap: var(--s1); align-content: start; padding: var(--s4); color: inherit; text-decoration: none; transition: border-color var(--fast); }
+.kind-card h3 { font-size: var(--text-md); }
+.kind-card p { color: var(--ink-soft); font-size: var(--text-sm); }
+.kind-card .vertical-icon { inline-size: 48px; block-size: 48px; background: var(--primary-soft); color: var(--primary); }
+.kind-card:hover { border-color: var(--primary); }
+@media (min-width: 900px) { .kind-grid { gap: var(--s4); grid-template-columns: repeat(4, minmax(0, 1fr)); } .kind-card { padding: var(--s5); } }
+
+.resume-section { display: grid; gap: var(--s3); padding-block-start: var(--s8); }
+.resume-section h2 { font-size: var(--text-xl); }
+.resume { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.resume-card { display: flex; align-items: center; gap: var(--s3); min-inline-size: 0; padding: var(--s3) var(--s4); color: inherit; text-decoration: none; }
+.resume-card:hover { border-color: var(--primary); }
+.resume-card .step-icon, .resume-card .vertical-cta { flex: none; margin: 0; }
+.resume-text { display: grid; flex: 1; min-inline-size: 0; }
+.resume-text > span { color: var(--ink-soft); font-size: var(--text-sm); }
+
+.choice-grid { display: grid; gap: var(--s2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.choice { display: grid; gap: 2px; align-content: start; min-block-size: 64px; padding: var(--s3) var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); text-align: start; }
+.choice span { color: var(--ink-soft); font-size: var(--text-xs); }
+@media (hover: hover) { .choice:hover { border-color: var(--primary); } }
+.choice[aria-pressed='true'] { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.choice[aria-pressed='true'] strong { color: var(--primary); }
+@media (min-width: 800px) { .choice-grid { gap: var(--s3); grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.buying-tips summary, .more-offers summary { min-block-size: 36px; padding-block: 6px; color: var(--primary); font-size: var(--text-sm); font-weight: 650; cursor: pointer; }
+.buying-tips summary .icon { display: inline-block; margin-inline-end: 6px; vertical-align: -3px; }
+.buying-tips ul { display: grid; gap: var(--s1); padding-inline-start: var(--s5); color: var(--ink-soft); font-size: var(--text-sm); list-style: disc; }
+
+.appliance-filters { display: grid; gap: var(--s4); padding: var(--s4); }
+.appliance-search { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr) auto; }
+.filter-row { display: grid; gap: var(--s3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.filter-row > .field:first-child { grid-column: 1 / -1; }
+@media (min-width: 700px) { .filter-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .filter-row > .field:first-child { grid-column: auto; } }
+.check-field { display: inline-flex; align-items: center; justify-self: start; gap: var(--s2); min-block-size: 44px; font-size: var(--text-sm); font-weight: 650; cursor: pointer; }
+.check-field input { inline-size: 20px; min-block-size: 20px; block-size: 20px; accent-color: var(--primary); }
+.appliance-status { display: grid; gap: var(--s1); }
+.appliance-status:empty { display: none; }
+
+.appliance-grid { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) { .appliance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.appliance-grid:empty { display: none; }
+.appliance-card { align-content: start; }
+.appliance-card.is-kept { border-color: var(--primary); }
+.appliance-name { display: grid; gap: var(--s1); justify-items: start; min-inline-size: 0; }
+.appliance-name h2 { font-size: var(--text-md); }
+.appliance-card .offer-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.keep-button { justify-self: start; min-block-size: 44px; border-color: var(--line-strong); }
+.keep-button[aria-pressed='true'] { border-color: var(--primary); color: var(--primary); }
+
+.compare-bar {
+  position: sticky; inset-block-end: calc(var(--s3) + env(safe-area-inset-bottom)); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
+  padding: var(--s3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-lg);
+}
+@media (max-width: 479px) { .compare-bar > .button { flex: 1 0 auto; } }
+.compare-thumbs { display: flex; gap: var(--s2); }
+.compare-thumbs li { position: relative; }
+/* The mark is small, its touch area is the whole picture. */
+.compare-thumbs button { position: absolute; inset: 0; display: grid; place-items: start end; padding: 0; border: 0; background: none; color: var(--on-bad); }
+.compare-thumbs button .icon { padding: 2px; border-radius: 50%; background: var(--bad); transform: translate(-4px, -6px); }
+[dir='ltr'] .compare-thumbs button .icon { transform: translate(4px, -6px); }
+.compare-count { flex: 1; min-inline-size: 90px; color: var(--ink-soft); font-size: var(--text-sm); }
+
+.space-check { display: grid; gap: var(--s3); padding: var(--s4); }
+.space-check h2 { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-lg); }
+.space-check p { font-size: var(--text-sm); }
+.space-fields { display: grid; gap: var(--s3); grid-template-columns: repeat(3, minmax(0, 1fr)); max-inline-size: 640px; }
+.space-fields .amount-input input { padding-right: 74px; }
+@media (max-width: 599px) { .space-fields .amount-unit { display: none; } .space-fields .amount-input input { padding-right: 12px; } }
+/* Positioned, so the hidden texts for screen readers scroll with the table instead of widening the page. */
+.compare-scroll { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.compare-table { inline-size: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.compare-table th, .compare-table td { min-inline-size: 210px; padding: var(--s3); border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.compare-table tr:last-child > * { border-block-end: 0; }
+.compare-table tr > :first-child { position: sticky; inset-inline-start: 0; z-index: 1; min-inline-size: 104px; inline-size: 150px; background: var(--surface-2); color: var(--ink-soft); font-weight: 700; }
+.compare-product { display: grid; gap: var(--s2); justify-items: start; font-weight: 700; line-height: 1.6; }
+/* A column can be narrow, so the shop, its price and the link go under each other and no price is cut. */
+.compare-offers .offer { flex-wrap: wrap; }
+.compare-offers .offer-price, .compare-offers .offer-actions { flex: 1 0 100%; }
+.compare-offers .offer-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.compare-offers > * + * { margin-block-start: var(--s2); }
+.fit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
+@media (max-width: 599px) {
+  .compare-table tr > :first-child { min-inline-size: 84px; inline-size: 84px; padding-inline: var(--s2); font-size: var(--text-xs); }
+  .compare-table th, .compare-table td { min-inline-size: 190px; }
+}

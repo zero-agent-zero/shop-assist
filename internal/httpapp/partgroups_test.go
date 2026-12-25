@@ -20,7 +20,7 @@ func TestGroupPartsMergesSameCardAndSortsOffers(t *testing.T) {
 	for i, l := range listings {
 		offers[i] = signedOffer{Ref: l.Ref, Offer: builder.Offer{Shop: l.Ref.Shop, ListingID: l.Ref.ID, PriceTomans: l.PriceTomans, InStock: l.InStock, CheckedAt: time.Now()}}
 	}
-	parts := groupParts(listings, offers, nil, nil)
+	parts := groupParts("", listings, offers, nil, nil)
 	if len(parts) != 2 {
 		t.Fatalf("parts %d: %+v", len(parts), parts)
 	}
@@ -41,7 +41,7 @@ func TestGroupPartsKeepsStoredPartTogether(t *testing.T) {
 	}
 	offers := []signedOffer{{Ref: listings[0].Ref}, {Ref: listings[1].Ref}}
 	ids := map[shop.Ref]int64{listings[0].Ref: 5, listings[1].Ref: 5}
-	parts := groupParts(listings, offers, ids, map[int64]builder.PartSummary{5: {Category: builder.CPU, Title: "stored"}})
+	parts := groupParts("", listings, offers, ids, map[int64]builder.PartSummary{5: {Category: builder.CPU, Title: "stored"}})
 	if len(parts) != 1 || len(parts[0].Offers) != 2 || parts[0].PartID != 5 || parts[0].Title != "stored" || parts[0].Specs == nil {
 		t.Fatalf("%+v", parts)
 	}
@@ -55,12 +55,12 @@ func TestGroupPartsJoinsAModelSplitElsewhere(t *testing.T) {
 	offers := []signedOffer{{Ref: listings[0].Ref}, {Ref: listings[1].Ref}}
 	ids := map[shop.Ref]int64{listings[0].Ref: 9, listings[1].Ref: 353}
 	known := map[int64]builder.PartSummary{9: {}, 353: {}}
-	if parts := groupParts(listings, offers, ids, known); len(parts) != 1 || len(parts[0].Offers) != 2 {
+	if parts := groupParts("", listings, offers, ids, known); len(parts) != 1 || len(parts[0].Offers) != 2 {
 		t.Fatalf("%+v", parts)
 	}
 	// Stored specs that disagree keep them apart.
 	known[9], known[353] = builder.PartSummary{Specs: builder.Specs{FormFactor: "ATX"}}, builder.PartSummary{Specs: builder.Specs{FormFactor: "MATX"}}
-	if parts := groupParts(listings, offers, ids, known); len(parts) != 2 {
+	if parts := groupParts("", listings, offers, ids, known); len(parts) != 2 {
 		t.Fatalf("%+v", parts)
 	}
 }

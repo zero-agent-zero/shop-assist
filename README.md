@@ -1,12 +1,13 @@
 # Shop Assist
 
-Shop Assist is a shopping assistant organised into verticals. PC assembly is the first one, and laptops, mobile phones and home appliances are announced as coming soon. In the PC vertical, a visitor picks parts in the order they go into the case. Each choice is checked against the rest of the build, and the total stays visible in tomans. Signing in with an Iranian mobile number is needed only to save, and saved builds can be shared as read-only links. The interface is bilingual, Persian (RTL) by default and English (LTR).
+Shop Assist is a shopping assistant organised into verticals. PC assembly and home appliances are live, and laptops and mobile phones are announced as coming soon. In the PC vertical, a visitor picks parts in the order they go into the case. Each choice is checked against the rest of the build, and the total stays visible in tomans. Signing in with an Iranian mobile number is needed only to save, and saved builds can be shared as read-only links. The interface is bilingual, Persian (RTL) by default and English (LTR).
 
 > شاپ اسیست دستیار خرید برای اسمبل کامپیوتر است. قطعه‌ها به ترتیب نصب انتخاب می‌شوند، سازگاری هر قطعه همان لحظه بررسی می‌شود و جمع هزینه به تومان نمایش داده می‌شود. رابط کاربری فارسی و انگلیسی است.
 
 ## What's in the box
 
-- **Home page** (`/`) that introduces Shop Assist as a general shopping assistant, with a grid of verticals (PC assembly live, others marked "coming soon").
+- **Home page** (`/`) that introduces Shop Assist as a general shopping assistant, with a grid of verticals (PC assembly and home appliances live, others marked "coming soon") and a way back to an unfinished build or comparison.
+- **Home appliances** (`/appliances`): pick an appliance and a size, see each model once with every shop's live price, and compare up to 4 models, including whether they fit the space at home. See [the design](docs/specs/2026-12-25-home-appliances-design.md).
 - **PC assembly page** (`/pc`) with an animated case, ready builds, an explanation of the checks, and a direct route into the builder.
 - **Step-by-step builder**: start empty or from a ready build, then case → motherboard → CPU → cooler → memory → storage → graphics → power supply → review. Options that fit are listed first, and conflicts are grouped last. An animated SVG case fills in as parts are chosen, and conflicting parts pulse red. On phones the summary opens as a bottom sheet from a sticky total bar.
 - **Saving as a guest** stays in the builder: after naming the build, the guest verifies their mobile number inline and the build saves straight away.
@@ -25,6 +26,7 @@ Shop Assist is a shopping assistant organised into verticals. PC assembly is the
 | Go HTTP server, embedded frontend, API under `/api` | `cmd/shop-assist`, `internal/httpapp` |
 | Compatibility rules, power estimate, part suggestions | `internal/builder`, `internal/catalog` |
 | Shops (registry, one client per shop) | `internal/shop`, `internal/shop/digikala` |
+| Home appliances search and comparison | `internal/appliance` |
 | Stored parts and shop offers | `internal/postgres/specreads.go`, `internal/postgres/catalog.go` |
 | PostgreSQL storage and migrations | `internal/postgres` |
 | React + TypeScript frontend | `web/src` |

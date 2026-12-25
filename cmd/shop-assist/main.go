@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"shop-assist/internal/aiquota"
+	"shop-assist/internal/appliance"
 	"shop-assist/internal/auth"
 	"shop-assist/internal/config"
 	"shop-assist/internal/httpapp"
@@ -147,6 +148,11 @@ func run() error {
 	httpapp.RegisterCheckedPrices(api, shops, signer, cfg.PublicOrigin, db, check, match, fill)
 	httpapp.RegisterSpecs(api, shops, reader, signer, cfg.PublicOrigin, daily)
 	httpapp.RegisterInterview(api, suggester, cfg.PublicOrigin, daily, cfg.InterviewBuildsPerHour)
+	var appliances *appliance.Service
+	if len(shops.Codes()) > 0 {
+		appliances = appliance.New(shops)
+	}
+	httpapp.RegisterAppliances(api, appliances, cfg.PublicOrigin)
 	httpapp.RegisterFeatures(api, httpapp.Features{Shops: shops.Codes(), AISpecs: reader != nil, Interview: suggester != nil})
 	handler := httpapp.NewRouter(assets, api, db.Ready, shops.ImageHosts())
 	return serve(appCtx, cfg.ListenAddr, httpapp.WithTrustedProxies(handler, cfg.TrustedProxies))

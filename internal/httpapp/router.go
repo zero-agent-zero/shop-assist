@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 	"time"
+
+	"shop-assist/internal/appliance"
 )
 
 // The built app loads only same-origin scripts and fonts. Product images may
@@ -63,6 +66,18 @@ func NewRouter(assets fs.FS, api http.Handler, ready func(context.Context) error
 				w.Write(doc)
 			}
 		default:
+			if isPageRequest(r) {
+				// A mistyped or old address: the app shows its own not-found page.
+				if doc, err := fs.ReadFile(assets, "index.html"); err == nil {
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					w.Header().Set("Cache-Control", "no-cache")
+					w.WriteHeader(http.StatusNotFound)
+					if r.Method == http.MethodGet {
+						w.Write(doc)
+					}
+					return
+				}
+			}
 			info, err := fs.Stat(assets, strings.TrimPrefix(r.URL.Path, "/"))
 			if err != nil || info.IsDir() {
 				http.NotFound(w, r)
@@ -80,6 +95,17 @@ func isClientRoute(path string) bool {
 	case "/", "/pc", "/builder", "/profile", "/signin":
 		return true
 	}
+	if kind, ok := strings.CutPrefix(path, "/appliances"); ok {
+		_, known := appliance.Find(strings.TrimPrefix(kind, "/"))
+		return kind == "" || kind == "/compare" || known && strings.HasPrefix(kind, "/")
+	}
 	token, ok := strings.CutPrefix(path, "/share/")
 	return ok && token != "" && !strings.Contains(token, "/")
+}
+
+// isPageRequest reports whether a browser asks for a page, not for a file or
+// the API.
+func isPageRequest(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "text/html") && path.Ext(r.URL.Path) == "" &&
+		!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/assets/")
 }

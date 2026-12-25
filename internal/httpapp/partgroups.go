@@ -42,7 +42,7 @@ type partResult struct {
 // one part share it; the rest join a group when their model key (read from
 // the titles alone) or their title matches, else stand alone. Offers are sorted cheapest
 // in-stock first, and so are the parts.
-func groupParts(listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]int64, known map[int64]builder.PartSummary) []partResult {
+func groupParts(category builder.Category, listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]int64, known map[int64]builder.PartSummary) []partResult {
 	var parts []*partResult
 	byID := map[int64]*partResult{}
 	byKey := map[string]*partResult{}
@@ -63,6 +63,11 @@ func groupParts(listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]
 			if twin := byTitle[title]; twin != nil && !specsConflict(twin.Specs, known[ids[l.Ref]].Specs) {
 				part = twin
 			}
+		}
+		if part == nil {
+			// Shops word a title differently ("پاور" and "منبع تغذیه"). The store
+			// joins such parts too, but a comparison must not need it to work.
+			part = sameProduct(category, parts, l, known[ids[l.Ref]].Specs)
 		}
 		if part == nil {
 			part = &partResult{PartID: ids[l.Ref], Title: l.Title, TitleEn: l.TitleEn, Offers: []partOffer{}}
@@ -100,6 +105,23 @@ func groupParts(listings []shop.Listing, offers []signedOffer, ids map[shop.Ref]
 		return comparePrice(a.CheapestTomans, a.CheapestTomans != nil, b.CheapestTomans, b.CheapestTomans != nil)
 	})
 	return out
+}
+
+// sameProduct returns the part another shop's listing surely names too.
+func sameProduct(category builder.Category, parts []*partResult, l shop.Listing, specs builder.Specs) *partResult {
+	if !builder.ValidCategory(category) {
+		return nil
+	}
+	title := partkey.Title{Fa: l.Title, En: l.TitleEn}
+	for _, p := range parts {
+		for _, o := range p.Offers {
+			if o.Shop != l.Ref.Shop && !specsConflict(p.Specs, specs) &&
+				partkey.Compare(category, partkey.Title{Fa: o.Title}, title) == partkey.Same {
+				return p
+			}
+		}
+	}
+	return nil
 }
 
 func specsConflict(a *builder.Specs, b builder.Specs) bool {
