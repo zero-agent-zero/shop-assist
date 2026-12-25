@@ -1,0 +1,46 @@
+/* Sign in, saved builds and the shared build. */
+.account-page { display: grid; place-items: start center; }
+.account-panel { display: grid; gap: var(--s4); inline-size: min(100%, 440px); padding: clamp(20px, 4vw, 36px); }
+.account-panel .brand-mark { inline-size: 48px; block-size: 48px; }
+.account-panel h1 { font-size: var(--text-2xl); }
+.signin-steps { display: flex; gap: var(--s4); color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+.signin-steps li { display: inline-flex; align-items: center; gap: 8px; }
+.signin-steps span { display: grid; place-items: center; inline-size: 24px; block-size: 24px; border-radius: 50%; background: var(--surface-sunken); font-size: var(--text-xs); }
+.signin-steps .is-current { color: var(--ink); }
+.signin-steps .is-current span { background: var(--primary); color: var(--on-primary); }
+.signin-steps .is-done span { background: var(--ok); color: var(--on-ok); }
+.code-input { font-size: 1.5rem; letter-spacing: .4em; text-align: center; font-variant-numeric: tabular-nums; }
+.signin-secondary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s2); }
+.privacy { display: flex; gap: 8px; align-items: flex-start; padding-block-start: var(--s4); border-block-start: 1px solid var(--line); }
+.privacy .icon { margin-block-start: 2px; color: var(--ok); }
+
+.account-line { display: inline-flex; align-items: center; gap: 6px; }
+.saved-section { display: grid; gap: var(--s4); }
+.saved-section + .saved-section, .empty-state + .saved-section { margin-block-start: var(--s8); }
+.saved-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); }
+.saved-head h2 { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-xl); }
+.saved-head h2 .icon { color: var(--primary); }
+.saved-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3) var(--s4); padding: var(--s5); }
+.saved-empty p { color: var(--ink-soft); }
+.build-grid { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
+.build-skeleton { block-size: 220px; }
+.build-card { display: grid; gap: var(--s2); align-content: start; padding: var(--s5); transition: border-color var(--fast); }
+.build-card:hover { border-color: var(--line-strong); }
+.build-card.is-confirming { border-color: var(--bad); }
+.build-card-top { display: flex; align-items: start; justify-content: space-between; gap: var(--s2); }
+.build-card h3 { font-size: var(--text-lg); overflow-wrap: anywhere; }
+.build-card h3 a { text-decoration: none; }
+.build-card h3 a:hover { color: var(--primary); }
+.build-card .money { font-size: var(--text-xl); }
+.build-progress { display: flex; gap: 3px; }
+.build-progress i { flex: 1; block-size: 5px; border-radius: 3px; background: var(--surface-sunken); }
+.build-progress i.on { background: var(--primary); }
+.build-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--muted); font-size: var(--text-xs); }
+.build-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-block-start: var(--s2); }
+.build-confirm { display: grid; gap: var(--s2); margin-block-start: var(--s2); padding: var(--s3); border-radius: var(--radius-sm); background: var(--bad-soft); }
+.build-confirm p { color: var(--bad); font-size: var(--text-sm); font-weight: 700; }
+.build-confirm .build-actions { margin: 0; }
+
+.shared-grid { display: grid; gap: var(--s6); align-items: start; grid-template-columns: minmax(0, 1fr); }
+.shared-side { display: grid; gap: var(--s4); }
+@media (min-width: 900px) { .shared-grid { grid-template-columns: 340px minmax(0, 1fr); } .shared-side { position: sticky; inset-block-start: calc(var(--header-h) + 20px); } }

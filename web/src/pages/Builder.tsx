@@ -26,7 +26,7 @@ const mobileQuery = '(max-width: 1023px)'
 const quoteBatch = 10
 
 export function Builder() {
-  const { t, tp, formatToman } = useI18n()
+  const { t, tp, formatNumber, formatToman } = useI18n()
   const { query } = useLocation()
   const [initialId] = useState(() => query.get('id') ?? '')
   const [restoredDraft] = useState(() => initialId ? null : readDraft())
@@ -738,7 +738,7 @@ export function Builder() {
             return <li key={item}>
               <button type="button" className={'rail-step is-' + state} aria-current={step === index ? 'step' : undefined} onClick={() => goTo(index)}>
                 <span className="rail-dot" aria-hidden="true">
-                  {state === 'done' ? <Icon name="check" size="sm" /> : state === 'conflict' ? <Icon name="alert" size="sm" /> : <span className="num">{index + 1}</span>}
+                  {state === 'done' ? <Icon name="check" size="sm" /> : state === 'conflict' ? <Icon name="alert" size="sm" /> : <span className="num">{formatNumber(index + 1)}</span>}
                 </span>
                 <span className="rail-text">
                   <span className="rail-name">{t(`categories.${item}.name`)}</span>

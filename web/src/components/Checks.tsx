@@ -1,4 +1,5 @@
 import { useI18n } from '../i18n'
+import { Icon } from './Icon'
 import { driveTypes, type Category, type Check, type FieldSources, type SpecField, type Specs, type Status } from '../lib/api'
 
 export function StatusIcon({ status }: { status: Status }) {
@@ -36,7 +37,7 @@ export function CheckList({ checks }: { checks: Check[] }) {
   </div>
 }
 
-/** Short Latin spec chips; values stay left-to-right inside RTL text. Chips the AI read carry a ✨ mark. */
+/** Short Latin spec chips; values stay left-to-right inside RTL text. Chips the AI read carry a spark mark. */
 export function SpecChips({ category, specs, aiFields }: { category: Category; specs: Specs; aiFields?: SpecField[] }) {
   const { t, formatWatts, formatNumber } = useI18n()
   const chips: { field: SpecField; text: string }[] = []
@@ -62,7 +63,7 @@ export function SpecChips({ category, specs, aiFields }: { category: Category; s
       const ai = aiFields?.includes(field)
       return <li key={field} className={ai ? 'is-ai' : undefined}>
         <bdi>{text}</bdi>
-        {ai && <span className="ai-mark" data-testid="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span>}
+        {ai && <span className="ai-mark" data-testid="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}><Icon name="sparkle" size="sm" /></span>}
       </li>
     })}
   </ul>

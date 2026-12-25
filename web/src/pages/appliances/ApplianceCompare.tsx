@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Icon } from '../../components/Icon'
+import { BestTag } from '../../components/Offers'
 import { useI18n, type MessageKey } from '../../i18n'
 import { api, errorCode, type ApplianceKind, type ComparedAppliance, type Dimensions, type ErrorCode } from '../../lib/api'
 import { latinDigits } from '../../lib/draft'
@@ -9,6 +10,8 @@ import { compareHref, keep, maxKept, useShortlist } from '../../lib/shortlist'
 import { ProductImage } from '../builder/ShopPicker'
 import { ApplianceOffers, useApplianceError } from './ApplianceKind'
 import { isKind, kindName } from './kinds'
+import { AddToSet, ListSelect } from './SetParts'
+import { useSyncedHomeSet } from '../../lib/homeSet'
 
 type State = { kind: 'loading' } | { kind: 'done'; items: ComparedAppliance[]; failed: string[] } | { kind: 'error'; code: ErrorCode }
 
@@ -37,6 +40,7 @@ function Comparison({ kind, refs }: { kind: ApplianceKind; refs: string[] }) {
   const base = useId()
   const errorText = useApplianceError()
   const kept = useShortlist(kind)
+  useSyncedHomeSet()
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [retry, setRetry] = useState(0)
   const [onlyDifferent, setOnlyDifferent] = useState(false)
@@ -90,11 +94,12 @@ function Comparison({ kind, refs }: { kind: ApplianceKind; refs: string[] }) {
         <button type="button" className="button secondary" onClick={copy}><Icon name="link" size="sm" />{t('appliances.copyLink')}</button>
         <span role="status" className="field-hint compare-copied">{copied !== 'no' && t(copied === 'yes' ? 'appliances.copied' : 'appliances.copyFailed')}</span>
       </div>
+      <ListSelect label={t('homeSet.addTo')} />
     </header>
 
     {state.kind === 'loading' && <>
       <p className="loading" role="status"><span className="spinner" aria-hidden="true" />{t('appliances.reading')}</p>
-      <div className="skeleton preset-skeleton" aria-hidden="true" />
+      <div className="skeleton compare-skeleton" aria-hidden="true" />
     </>}
     {state.kind === 'error' && <div className="alert" role="alert">
       <Icon name="alert" size="sm" /><span>{errorText(state.code)}</span>
@@ -135,6 +140,7 @@ function Comparison({ kind, refs }: { kind: ApplianceKind; refs: string[] }) {
               <div className="compare-product">
                 <ProductImage src={item.offers.find(offer => offer.image)?.image} size={96} />
                 <bdi id={`${base}-${item.ref}`}>{item.title}</bdi>
+                <AddToSet kind={kind} product={item} describedBy={`${base}-${item.ref}`} />
                 <button type="button" className="text-button quiet" aria-describedby={`${base}-${item.ref}`} onClick={() => remove(item.ref)}>
                   <Icon name="x" size="sm" />{t('appliances.remove')}
                 </button>
@@ -145,7 +151,7 @@ function Comparison({ kind, refs }: { kind: ApplianceKind; refs: string[] }) {
             <tr>
               <th scope="row">{t('appliances.priceRow')}</th>
               {items.map((item, index) => <td key={item.ref} className="compare-offers">
-                {items.length > 1 && prices[index] !== null && prices[index] === least && <span className="pill ok">{t('appliances.lowest')}</span>}
+                {items.length > 1 && prices[index] !== null && prices[index] === least && <BestTag>{t('appliances.lowest')}</BestTag>}
                 <ApplianceOffers offers={item.offers} labelledBy={`${base}-${item.ref}`} />
                 {item.missing?.length ? <p className="field-hint">{t('appliances.notAt', { shops: item.missing.map(shopName).join(', ') })}</p> : null}
               </td>)}

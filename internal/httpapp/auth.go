@@ -135,12 +135,17 @@ func directClient(r *http.Request) string {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, destination any) bool {
+	return readJSONUpTo(w, r, destination, 32<<10)
+}
+
+// readJSONUpTo is readJSON for a body that may be up to limit bytes.
+func readJSONUpTo(w http.ResponseWriter, r *http.Request, destination any, limit int64) bool {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || kind != "application/json" {
 		apiError(w, http.StatusUnsupportedMediaType, "json_required")
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil || decoder.Decode(new(any)) != io.EOF {
 		apiError(w, http.StatusBadRequest, "invalid_request")

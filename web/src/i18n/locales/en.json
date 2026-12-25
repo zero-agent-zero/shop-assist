@@ -10,14 +10,16 @@
   "nav": {
     "skip": "Skip to content",
     "home": "Home",
-    "builds": "My builds",
+    "builds": "My lists",
     "signIn": "Sign in",
     "language": "Language",
     "footer": "Site links",
     "theme": "Theme",
     "pc": "PC assembly",
     "appliances": "Home appliances",
-    "main": "Main"
+    "main": "Main",
+    "pcShort": "PC",
+    "appliancesShort": "Appliances"
   },
   "lang": {
     "fa": "فارسی",
@@ -206,7 +208,6 @@
     "checksBody": "Five rules that catch the most common build mistakes. We tell you when we don't have enough data instead of guessing.",
     "finalTitle": "Your next PC starts with the case",
     "finalBody": "No account needed to build. Sign in with your mobile number only when you want to save.",
-    "badge": "Free · No sign-up to start",
     "trustRules": "{{rules}} compatibility checks",
     "trustToman": "Totals in tomans",
     "trustNoSignup": "Sign in only to save",
@@ -214,32 +215,23 @@
     "floatBody": "{{rules}} of {{rules}} checks passed",
     "presetChecks": "All checks pass",
     "assembling": "Installing the {{name}}…",
-    "assembled": "Built and powered on",
     "replay": "Watch again"
   },
   "home": {
     "badge": "Free · No sign-up to start",
     "heroTitle": "Shop with an assistant that checks the details",
     "heroBody": "Shop Assist helps you choose what to buy, one decision at a time. It checks that things work together, keeps your budget in tomans and lets you share your list.",
-    "heroCta": "See all categories",
-    "heroSecondary": "Start a PC build",
-    "verticalsTitle": "What can I help you buy?",
-    "verticalsBody": "PC assembly and home appliances are ready. More categories are on the way.",
-    "live": "Available now",
     "comingSoon": "Coming soon",
-    "verticalOpen": "Open",
     "verticals": {
       "pc": {
         "name": "PC assembly",
         "body": "Pick parts in install order, with compatibility checked as you go."
       },
       "laptops": {
-        "name": "Laptops",
-        "body": "Compare laptops by what you'll actually use them for."
+        "name": "Laptops"
       },
       "phones": {
-        "name": "Mobile phones",
-        "body": "Narrow down phones by budget, camera, battery and storage."
+        "name": "Mobile phones"
       },
       "appliances": {
         "name": "Home appliances",
@@ -253,13 +245,14 @@
     "value2Body": "Set a budget and keep the running total in view the whole time.",
     "value3Title": "No account to start",
     "value3Body": "Browse and plan freely. Sign in with your mobile number only when you want to save.",
-    "finalTitle": "Start your next purchase well informed",
-    "finalBody": "Put a PC together or compare home appliances. No sign-up needed to start.",
     "resumeTitle": "Continue where you left off",
     "resumeBuild": "Your unfinished PC build",
     "resumeParts_one": "{{count}} part chosen",
     "resumeParts_other": "{{count}} parts chosen",
-    "resumeOpen": "Continue"
+    "resumeOpen": "Continue",
+    "kindsTitle": "Go straight to an appliance",
+    "openPc": "Start a build",
+    "openAppliances": "Pick an appliance"
   },
   "appliances": {
     "title": "Home appliances",
@@ -332,7 +325,8 @@
       "tv": "{{size}} inch",
       "airconditioner": "{{size}} BTU",
       "microwave": "{{size}} L",
-      "airfryer": "{{size}} L"
+      "airfryer": "{{size}} L",
+      "ricecooker": "{{size}} people"
     },
     "space": {
       "title": "Does it fit your space?",
@@ -544,8 +538,85 @@
         },
         "tip1": "Litres are the whole basket; crisp food cooks best in one layer.",
         "tip2": "Check its place on the counter and the gap behind it."
+      },
+      "stove": {
+        "name": "Gas stoves",
+        "body": "With oven or built-in hob",
+        "question": "Where will the stove stand?",
+        "choices": {
+          "standing": {
+            "name": "Freestanding, with oven",
+            "hint": "Hob and oven in one"
+          },
+          "builtin": {
+            "name": "Built-in or tabletop hob",
+            "hint": "On the worktop; the oven is separate"
+          }
+        },
+        "tip1": "For a built-in hob, measure the worktop cut-out first.",
+        "tip2": "Have it fitted by a licensed installer and tell them if you use mains or bottled gas."
+      },
+      "ricecooker": {
+        "name": "Rice cookers",
+        "body": "By number of people",
+        "question": "How many people do you cook rice for?",
+        "choices": {
+          "small": {
+            "name": "Up to 5 people",
+            "hint": "Usually for 1–2 people"
+          },
+          "medium": {
+            "name": "6–8 people",
+            "hint": "A family, or guests now and then"
+          },
+          "large": {
+            "name": "9 people or more",
+            "hint": "Parties and large families"
+          }
+        },
+        "tip1": "Makers count small portions; go a little larger.",
+        "tip2": "Check whether a spare pot is sold separately."
+      },
+      "teamaker": {
+        "name": "Tea makers",
+        "body": "Stacked or side by side",
+        "question": "Which kind suits your kitchen?",
+        "choices": {
+          "stacked": {
+            "name": "Stacked",
+            "hint": "Takes less room"
+          },
+          "beside": {
+            "name": "Side by side",
+            "hint": "The teapot is easier to lift"
+          }
+        },
+        "tip1": "Look at the material; glass and steel are easier to clean.",
+        "tip2": "With hard water it needs regular descaling."
+      },
+      "iron": {
+        "name": "Irons",
+        "body": "Steam iron or steamer",
+        "question": "Which type do you want?",
+        "choices": {
+          "steam": {
+            "name": "Steam iron",
+            "hint": "For everyday use"
+          },
+          "steamer": {
+            "name": "Steamer or steam station",
+            "hint": "Many clothes, curtains and sofas"
+          }
+        },
+        "tip1": "More watts means it heats faster, not that it irons better.",
+        "tip2": "Compare the soleplate and the anti-scale system."
       }
-    }
+    },
+    "filters": "Filters",
+    "applied": "Filters in use",
+    "removeFilter": "Remove filter: {{name}}",
+    "upTo": "Up to {{amount}}",
+    "soldOutToo": "Sold out too"
   },
   "builder": {
     "title": "Build your PC",
@@ -651,7 +722,7 @@
       "find": "Search the shops",
       "reading": "Reading specs…",
       "mark": "Read by AI, please check",
-      "legend": "✨ Read by AI, please check",
+      "legend": "Read by AI, please check",
       "failed": "Couldn't read the specs. Enter them below so we can check this part.",
       "limited": "Too many spec reads right now. Enter the specs below or try again later.",
       "mismatch": "This doesn't look like {{category}} — check the product.",
@@ -760,20 +831,22 @@
     "resend": "Send a new code",
     "resendIn": "New code in {{seconds}} s",
     "stagingCode": "Test environment code:",
-    "privacy": "We use your number only to sign you in. Your builds are private unless you share them.",
+    "privacy": "We use your number only to sign you in. Your lists are private unless you share them.",
     "stepsLabel": "Sign-in steps"
   },
   "profile": {
-    "title": "My builds",
+    "title": "My lists",
     "signedInAs": "Signed in as {{phone}}",
     "signOut": "Sign out",
     "newBuild": "New build",
-    "loading": "Loading your builds…",
-    "emptyTitle": "No saved builds yet",
-    "emptyBody": "Start in the builder. When you save, your build appears here.",
+    "loading": "Loading your lists…",
+    "setEmpty": "No home lists yet.",
+    "setCta": "Start my home set",
+    "browserOnly": "Only in this browser. Sign in to keep it.",
+    "emptyBody": "No saved PC builds yet. Every build you save appears here.",
     "emptyCta": "Open the builder",
-    "guestTitle": "Sign in to see your builds",
-    "guestBody": "Saved builds are private to your account.",
+    "guestTitle": "Sign in to see your lists",
+    "guestBody": "Everything you save, from PC builds to your home set, stays in your account and only you can see it.",
     "guestCta": "Sign in",
     "parts": "{{count}}/{{total}} parts",
     "shared": "Shared",
@@ -975,10 +1048,192 @@
     "no_compatible_build": "We found no in-stock parts for these choices that all fit together. Change a choice and try again.",
     "budget_short": "The cheapest parts we found for these choices cost more than your budget. Go back and raise the budget, or build anyway.",
     "ai_slow": "The AI is slow right now. Try again in a minute.",
-    "reload_needed": "This build was changed by a newer version of the page. Reload the page, then save again."
+    "reload_needed": "This build was changed by a newer version of the page. Reload the page, then save again.",
+    "set_changed": "This list was changed elsewhere. See the new version.",
+    "set_limit": "Your account has no room for another list. Delete one first."
   },
   "theme": {
     "light": "Light",
     "dark": "Dark"
+  },
+  "homeSet": {
+    "name": "Home set",
+    "title": "My home set",
+    "lede": "Choose one model for each appliance, hold the total against your budget and tick off what you buy.",
+    "doorTitle": "Furnish a whole home at once",
+    "doorBody": "We ask about your home and budget, and the AI suggests a complete list from today's shop prices.",
+    "doorInterview": "Help me choose",
+    "doorOwn": "I'll choose myself",
+    "doorOpen": "Open my list",
+    "chosenOf": "{{count}} of {{total}} appliances chosen",
+    "add": "Add to my list",
+    "replace": "Replace in my list",
+    "added": "In my list",
+    "see": "See my list",
+    "current": "In your list now:",
+    "total": "List total",
+    "budget": "Budget for the whole list",
+    "budgetPlaceholder": "e.g. 700,000,000",
+    "budgetLeft": "{{amount}} of the budget left",
+    "budgetOver": "{{amount}} over budget",
+    "boughtSum": "Bought",
+    "leftToBuy": "Left to buy",
+    "unpriced_one": "{{count}} item without a price",
+    "unpriced_other": "{{count}} items without a price",
+    "chosen": "Chosen",
+    "missing": "Not chosen yet",
+    "missingHint": "Tap one to choose its model. You don't need them all.",
+    "emptyTitle": "Nothing chosen yet",
+    "emptyBody": "Start with a few simple questions about your home, or choose one by one from the list below.",
+    "bought": "Bought",
+    "quantity": "Quantity",
+    "change": "Change",
+    "remove": "Remove",
+    "removeNamed": "Remove {{name}} from my list",
+    "each": "{{amount}} each",
+    "soldOut": "Out of stock now",
+    "noPrice": "No price",
+    "was": "was {{amount}}",
+    "refresh": "Update prices",
+    "refreshing": "Reading today's prices…",
+    "pricesFailed": "Some prices could not be read; we show the last ones.",
+    "pricesChanged_one": "{{count}} price has changed.",
+    "pricesChanged_other": "{{count}} prices have changed.",
+    "pricesSame": "Prices are up to date.",
+    "ownTitle": "Other things",
+    "ownHint": "A carpet, dishes, bedding: anything you want in the total.",
+    "ownName": "Name",
+    "ownNamePlaceholder": "e.g. 12 m² carpet",
+    "ownPrice": "Price (optional)",
+    "ownAdd": "Add",
+    "interviewAgain": "Help me choose the rest",
+    "saveTitle": "Keep your list",
+    "saveBody": "It is only in this browser for now. Sign in with your mobile number to save it to your account and see it on any device.",
+    "saveCta": "Sign in and save",
+    "sync": {
+      "saving": "Saving…",
+      "saved": "Saved to your account",
+      "failed": "Not saved; your changes are still in this browser.",
+      "full": "Your account has no room for another list; this one is only in this browser. Delete one of your lists."
+    },
+    "chooseTitle": "This list has two different versions",
+    "chooseBody": "This list was changed both in this browser and somewhere else. Which version should stay? The other is deleted.",
+    "chooseBrowser": "The one in this browser ({{count}} items)",
+    "chooseAccount": "The one in my account ({{count}} items)",
+    "list": "List:",
+    "newList": "New list",
+    "listName": "List name",
+    "listNamePlaceholder": "e.g. Mum's home",
+    "createList": "Create list",
+    "rename": "Rename",
+    "saveName": "Save name",
+    "addTo": "Your choices go in this list:",
+    "allLists": "All lists",
+    "listsFull": "You can have up to {{max}} lists. Delete one to make another.",
+    "listDeleted": "List deleted.",
+    "keepList": "Keep list",
+    "interview": {
+      "title": "Help me furnish my home",
+      "homeTitle": "What is your home like?",
+      "people": "How many people?",
+      "peopleOf": {
+        "couple": "Two",
+        "family": "Three or four",
+        "large": "Five or more"
+      },
+      "area": "How large is the home?",
+      "areaOf": {
+        "small": "Under 70 m²",
+        "medium": "70 to 110 m²",
+        "large": "Over 110 m²"
+      },
+      "guests": "Do you often have guests?",
+      "guestsYes": "Yes, often",
+      "guestsNo": "Now and then",
+      "homeHint": "We work out the size of each appliance from these answers.",
+      "needsTitle": "What do you need?",
+      "needsHint": "“If it fits” is added only when the budget has room for it.",
+      "must": "Need it",
+      "nice": "If it fits",
+      "skip": "No",
+      "already": "Already in your list",
+      "detailsTitle": "A few short questions",
+      "cooling": "How large is the largest space to cool?",
+      "screen": "How far do you sit from the television?",
+      "vacuum": "Which vacuum cleaner suits you?",
+      "stove": "Where will the stove stand?",
+      "budgetTitle": "How much do you want to spend?",
+      "budgetFor_one": "For the {{count}} appliance you chose",
+      "budgetFor_other": "For the {{count}} appliances you chose",
+      "budgetKept": "What is already in your list ({{amount}}) is counted separately.",
+      "budgetAbout": "about {{amount}} million tomans",
+      "budgetCustom": "Or your own amount, in million tomans",
+      "budgetHint": "Enter a whole number from 1 to {{max}} million tomans.",
+      "budgetGuide": "These are rough sums of what these appliances, in sizes for your home, cost on Digikala and Technolife.",
+      "budgetLevel": "That is a {{level}} budget for this list.",
+      "guideLoading": "Working out suggested prices…",
+      "guideFailed": "The suggested prices could not be loaded. You can still enter your own amount.",
+      "budgetLow": "A list like this usually starts at about {{amount}} million tomans. If it does not fit, the “if it fits” items are left out.",
+      "level": {
+        "economy": "Economy",
+        "balanced": "Balanced",
+        "premium": "Premium"
+      },
+      "levelHint": {
+        "economy": "Lowest price that does the job",
+        "balanced": "Best value for the money",
+        "premium": "Higher brands and models"
+      },
+      "tasteTitle": "What do you like? (optional)",
+      "origin": "Brands",
+      "originOf": {
+        "any": "No preference",
+        "iranian": "Iranian",
+        "foreign": "Foreign"
+      },
+      "priorities": "What matters most?",
+      "priority": {
+        "service": "After-sales service",
+        "energy": "Low energy use",
+        "quiet": "Quiet",
+        "simple": "Easy to use"
+      },
+      "note": "Anything else we should know?",
+      "notePlaceholder": "e.g. the kitchen is small and we like white appliances",
+      "previous": "Previous",
+      "next": "Next",
+      "build": "Choose my set",
+      "progress": "Step {{current}} of {{total}}",
+      "wait": "This usually takes less than a minute.",
+      "working": {
+        "sizes": "Working out the right sizes…",
+        "prices": "Reading today's shop prices…",
+        "pick": "Choosing the models…",
+        "check": "Comparing prices at the other shops…"
+      },
+      "short": "The cheapest models of what you need cost {{amount}} together, more than your budget. Raise the budget or set some items to “if it fits”.",
+      "shortFix": "Change the budget",
+      "needsFix": "Change the list",
+      "failed": "We couldn't choose a set right now. Try again in a few minutes.",
+      "rateLimited": "You've used this hour's tries. Try again later.",
+      "resultTitle": "Suggested set: {{total}}",
+      "resultLeft": "{{amount}} of your budget is left.",
+      "resultOver": "With this change it is {{amount}} over your budget.",
+      "byRules": "The AI did not answer; these models were chosen by price and size alone. Compare them yourself before you buy.",
+      "aiNote": "The AI sees only a product's title and price. Check dimensions, energy use and warranty on the shop's page before you buy.",
+      "why": "Why this one?",
+      "others": "Other options",
+      "swap": "Take this one",
+      "more": "{{amount}} more",
+      "less": "{{amount}} less",
+      "otherOrigin": "No brand of the kind you asked for",
+      "leftOut": "Not in this list",
+      "leftBudget": "No room in the budget",
+      "leftNone": "Not found in the shops now",
+      "use": "Add all to my list",
+      "replaces_one": "{{count}} earlier choice will be replaced.",
+      "replaces_other": "{{count}} earlier choices will be replaced.",
+      "edit": "Change my answers"
+    }
   }
 }

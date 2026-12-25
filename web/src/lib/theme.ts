@@ -3,7 +3,7 @@ import { useCallback, useSyncExternalStore } from 'react'
 export type Theme = 'light' | 'dark'
 export const themes: Theme[] = ['light', 'dark']
 const storageKey = 'shop-assist:theme'
-const themeColor: Record<Theme, string> = { light: '#ffffff', dark: '#121826' }
+const themeColor: Record<Theme, string> = { light: '#ffffff', dark: '#131a35' }
 const listeners = new Set<() => void>()
 
 function readTheme(): Theme {

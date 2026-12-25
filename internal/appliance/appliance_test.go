@@ -35,6 +35,10 @@ func TestIsRejectsAccessories(t *testing.T) {
 		{"vacuum", "جارو شارژی بوش مدل BCHF2MX20", true},
 		{"vacuum", "پاکت جاروبرقی بوش", false},
 		{"microwave", "ماكروويو پاناسونیک مدل NN-ST34", true},
+		{"iron", "اتو بخار فیلیپس مدل DST5010", true},
+		{"iron", "اتو مو فیلیپس مدل BHS375", false},
+		{"iron", "اتوبوس اسباب بازی", false},
+		{"teamaker", "چای‌ساز روی هم فیلیپس مدل PHI-DKS760", true},
 	} {
 		if got := kind(t, tc.kind).Is(tc.title); got != tc.want {
 			t.Errorf("%s Is(%q) = %v", tc.kind, tc.title, got)

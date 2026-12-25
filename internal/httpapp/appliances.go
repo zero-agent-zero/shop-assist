@@ -30,6 +30,7 @@ func RegisterAppliances(mux *http.ServeMux, service *appliance.Service, origin s
 	a := &appliances{accounts: &accounts{origin: origin, clientIP: directClient}, service: service, limit: newLimiter(40, time.Minute)}
 	mux.HandleFunc("GET /api/appliances/search", a.search)
 	mux.HandleFunc("GET /api/appliances/compare", a.compare)
+	mux.HandleFunc("GET /api/appliances/prices", a.prices)
 }
 
 // ready reads the kind and reports whether the request may go on, answering
@@ -44,14 +45,19 @@ func (a *appliances) ready(w http.ResponseWriter, r *http.Request) (appliance.Ki
 		apiError(w, http.StatusBadRequest, "invalid_request")
 		return kind, false
 	}
+	return kind, a.admit(w, r)
+}
+
+// admit applies the rate limit and gives the reply time to be read live.
+func (a *appliances) admit(w http.ResponseWriter, r *http.Request) bool {
 	if !a.limit.allow(a.clientIP(r)) {
 		w.Header().Set("Retry-After", "60")
 		apiError(w, http.StatusTooManyRequests, "rate_limited")
-		return kind, false
+		return false
 	}
 	// Reading several pages of both shops can pass the server's default.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(applianceBudget + 10*time.Second))
-	return kind, true
+	return true
 }
 
 func (a *appliances) search(w http.ResponseWriter, r *http.Request) {
@@ -92,19 +98,8 @@ func (a *appliances) compare(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var refs []shop.Ref
-	for _, value := range r.URL.Query()["ref"] {
-		ref, err := shop.ParseRef(value)
-		if err != nil {
-			apiError(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-		if !slices.Contains(refs, ref) {
-			refs = append(refs, ref)
-		}
-	}
-	if len(refs) == 0 || len(refs) > maxCompared {
-		apiError(w, http.StatusBadRequest, "invalid_request")
+	refs, ok := readRefs(w, r, maxCompared)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), applianceBudget)
@@ -118,4 +113,46 @@ func (a *appliances) compare(w http.ResponseWriter, r *http.Request) {
 		Items  []appliance.Compared `json:"items"`
 		Failed []shop.Ref           `json:"failed"`
 	}{items, failed})
+}
+
+// maxPriced bounds a price check; a home set has one listing per kind.
+const maxPriced = 24
+
+// prices reads what listings cost now, for a set that was saved earlier.
+func (a *appliances) prices(w http.ResponseWriter, r *http.Request) {
+	if a.service == nil {
+		apiError(w, http.StatusServiceUnavailable, "shops_disabled")
+		return
+	}
+	refs, ok := readRefs(w, r, maxPriced)
+	if !ok || !a.admit(w, r) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), applianceBudget)
+	defer cancel()
+	prices, failed := a.service.Prices(ctx, refs)
+	sendJSON(w, http.StatusOK, struct {
+		Prices []appliance.Price `json:"prices"`
+		Failed []shop.Ref        `json:"failed"`
+	}{prices, failed})
+}
+
+// readRefs reads 1 to limit different ref parameters, answering a bad request.
+func readRefs(w http.ResponseWriter, r *http.Request, limit int) ([]shop.Ref, bool) {
+	var refs []shop.Ref
+	for _, value := range r.URL.Query()["ref"] {
+		ref, err := shop.ParseRef(value)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, "invalid_request")
+			return nil, false
+		}
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	if len(refs) == 0 || len(refs) > limit {
+		apiError(w, http.StatusBadRequest, "invalid_request")
+		return nil, false
+	}
+	return refs, true
 }

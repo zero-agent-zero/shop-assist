@@ -3,6 +3,11 @@ import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 import { ShopBadge } from './Shop'
 
+/** The price tag that marks the lowest price among shops or models. */
+export function BestTag({ children, testId }: { children: ReactNode; testId?: string }) {
+  return <span className="best-tag" data-testid={testId}>{children}</span>
+}
+
 /** Opens the product at its shop: "Buy at" when the shop sells it now, "View at" when it does not. */
 export function BuyLink({ shop, url, available, strong, productName, testId = 'buy-link', children }: {
   shop: string
@@ -60,7 +65,7 @@ export function OfferLine({ shop, title, priceTomans, inStock, url, cheapest, di
       {priceTomans !== null ? <strong><bdi>{formatToman(priceTomans)}</bdi></strong>
         : inStock && <span className="muted">{t('builder.price.unavailable')}</span>}
       {difference !== undefined && difference !== null && <PriceDifference amount={difference} />}
-      {cheapest && <span className="pill ok" data-testid={cheapestTestId}>{t('builder.price.cheapest')}</span>}
+      {cheapest && <BestTag testId={cheapestTestId}>{t('builder.price.cheapest')}</BestTag>}
       {!inStock && <span className="pill warn" data-testid={outTestId}>{t('builder.price.outOfStock')}</span>}
       {note && <span className="offer-note">{note}</span>}
       <span className="offer-name" data-testid="offer-title"><bdi>{title}</bdi></span>

@@ -72,7 +72,8 @@ export type Offer = {
 }
 /** Other shops' offers of a suggested part, keyed by the picked offer's "<shop>:<listingId>". */
 export type OtherOffers = Record<string, Offer[]>
-export const applianceKinds = ['refrigerator', 'washer', 'dishwasher', 'tv', 'airconditioner', 'vacuum', 'microwave', 'airfryer'] as const
+export const applianceKinds = ['refrigerator', 'washer', 'dishwasher', 'tv', 'airconditioner', 'vacuum', 'microwave', 'airfryer',
+  'stove', 'ricecooker', 'teamaker', 'iron'] as const
 export type ApplianceKind = (typeof applianceKinds)[number]
 export type ApplianceOffer = { ref: string; shop: string; title: string; url: string; image?: string; priceTomans: number | null; inStock: boolean }
 /** One model with every shop's offer, cheapest in-stock first. */
@@ -92,6 +93,53 @@ export type ApplianceSearch = { products: Appliance[]; failedShops: string[]; ha
 /** Centimetres; a side no shop names is missing. */
 export type Dimensions = { width?: number; height?: number; depth?: number }
 export type ComparedAppliance = Appliance & { facts: { code: string; value: string }[]; dimensions: Dimensions }
+
+/** One line of the household's set: a chosen appliance, or the owner's own item when it has no kind. */
+export type HomeItem = {
+  id: string
+  kind?: ApplianceKind
+  name: string
+  ref?: string
+  url?: string
+  image?: string
+  size?: number
+  priceTomans: number | null
+  soldOut?: boolean
+  /** When a shop's price was last read. */
+  checkedAt?: string
+  quantity: number
+  bought: boolean
+  /** The interview's reason for picking it. */
+  why?: string
+}
+/** One of the account's home lists; `name` is '' for one never named. */
+export type HomeSet = { id: string; name: string; budgetTomans: number | null; items: HomeItem[]; revision: number; updatedAt?: string }
+export type HomeWant = 'must' | 'nice'
+/** The set interview's answers; mirrors homeset.Answers. '' leaves a question open. */
+export type HomeAnswers = {
+  people: 'couple' | 'family' | 'large' | ''
+  area: 'small' | 'medium' | 'large' | ''
+  guests: boolean
+  wants: Partial<Record<ApplianceKind, HomeWant>>
+  cooling: string
+  screen: string
+  vacuum: string
+  stove: string
+  budgetTomans: number
+  origin: 'iranian' | 'foreign' | ''
+  priorities: string[]
+  note: string
+}
+export type HomeLevel = 'economy' | 'balanced' | 'premium'
+export type HomePlan = { needs: { kind: ApplianceKind; choice?: string; must: boolean }[]; guide: Record<HomeLevel, number> }
+export type HomeSuggestion = {
+  items: { kind: ApplianceKind; choice?: string; must: boolean; product: Appliance; why?: string; alternatives: Appliance[]; otherOrigin?: boolean }[]
+  leftOut: { kind: ApplianceKind; reason: 'budget' | 'none' }[]
+  totalTomans: number
+  budgetTomans: number
+  /** The AI did not answer: every pick is by price alone. */
+  byRules?: boolean
+}
 
 /** An offer plus the server's signature. The server trusts the price only through this token. */
 export type SignedOffer = { ref: string; offer: Offer; token: string; partId?: number }
@@ -195,7 +243,7 @@ export const errorCodes = [
   'invalid_query', 'invalid_quote', 'invalid_request', 'shop_unavailable', 'shops_disabled',
   'ai_disabled', 'ai_unavailable',
   'budget_needed', 'ai_busy', 'unavailable', 'brand_unavailable', 'choice_unavailable', 'ai_slow', 'budget_short', 'no_compatible_build',
-  'reload_needed',
+  'reload_needed', 'set_changed', 'set_limit',
 ] as const
 export type ErrorCode = (typeof errorCodes)[number]
 
@@ -359,6 +407,15 @@ export const api = {
   applianceCompare: (kind: ApplianceKind, refs: string[], signal?: AbortSignal) =>
     request<{ items: ComparedAppliance[]; failed: string[] }>(
       `/appliances/compare?${new URLSearchParams([['kind', kind], ...refs.map(ref => ['ref', ref])])}`, 'GET', undefined, signal),
+  appliancePrices: (refs: string[], signal?: AbortSignal) =>
+    request<{ prices: { ref: string; priceTomans: number | null; inStock: boolean }[]; failed: string[] }>(
+      `/appliances/prices?${new URLSearchParams(refs.map(ref => ['ref', ref]))}`, 'GET', undefined, signal),
+  homeSets: () => request<{ sets: HomeSet[] }>('/home-sets').then(result => result.sets),
+  saveHomeSet: ({ id: setId, ...set }: HomeSet) => request<{ revision: number }>('/home-sets/' + id(setId), 'PUT', set),
+  deleteHomeSet: (setId: string) => request('/home-sets/' + id(setId), 'DELETE'),
+  homePlan: (answers: HomeAnswers, signal?: AbortSignal) => request<HomePlan>('/home-set/plan', 'POST', { answers }, signal),
+  homeSuggest: (answers: HomeAnswers, locale: InterviewLocale, signal?: AbortSignal) =>
+    request<HomeSuggestion>('/home-set/suggest', 'POST', { answers, locale }, signal),
   shared: (token: string, signal?: AbortSignal) => request<SharedBuild>('/shared/' + id(token), 'GET', undefined, signal),
 }
 

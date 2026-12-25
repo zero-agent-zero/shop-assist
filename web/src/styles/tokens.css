@@ -1,99 +1,112 @@
-/* Shop Assist design tokens — "Workbench".
-   A shopping assistant has to feel trustworthy and calm, so the interface is a
-   clean, light workbench (dark when the system asks for it). Blue is the one
-   action colour inside the app and green the colour of buying (a link out to a
-   shop); green, amber and red also carry compatibility status. The case render is the only "lit" element and keeps its own dark
-   showcase panel in both themes. See docs/design-system.md. */
+/* Shop Assist design tokens — "Lapis & Saffron". See docs/design-system.md.
+   Lapis is the brand and the one action colour. Saffron marks the best price and
+   the main call on a lapis ground, nothing else. Green is "fits" and "buy at the
+   shop"; amber and red are only ever status. Surfaces are flat: a shadow means the
+   thing floats above the page. */
 :root {
   color-scheme: light;
   /* Surfaces */
-  --bg: #eceff5;
+  --bg: #f4f6fb;
   --surface: #ffffff;
-  --surface-2: #f3f5f9;
-  --surface-sunken: #dfe5ee;
-  --line: #d0d7e3;
-  --line-strong: #a3afc2;
+  --surface-2: #eef1f8;
+  --surface-sunken: #dce2ef;
+  --line: #d8deeb;
+  --line-strong: #7f8ba6;
   /* Text */
-  --ink: #0f172a;
-  --ink-soft: #334155;
-  --muted: #4f5b70;
-  /* Action */
-  --primary: #1d4ed8;
-  --primary-hover: #1e40af;
-  --primary-soft: #e6edff;
+  --ink: #111a3a;
+  --ink-soft: #3a4567;
+  --muted: #586382;
+  /* Lapis: brand and action */
+  --primary: #2740b8;
+  --primary-hover: #1b2f94;
+  --primary-soft: #e8ecfc;
   --on-primary: #ffffff;
-  --focus: #2563eb;
-  /* Status (text-safe on surface, ≥ 4.5:1) */
-  --ok: #047857;
-  --ok-soft: #e3f5ec;
-  --ok-hover: #065f46;
+  --focus: #2740b8;
+  /* Lapis ground: the hero bands, the same in both themes */
+  --deep: #152163;
+  --deep-2: #1f2f80;
+  --deep-line: #3a4a9e;
+  --on-deep: #ffffff;
+  --on-deep-soft: #cdd5f7;
+  /* Saffron: the best price, and the main call on lapis */
+  --accent: #ffc02e;
+  --accent-hover: #ffd063;
+  --on-accent: #2b1d00;
+  /* Status (text-safe on surface and on its soft ground, ≥ 4.5:1) */
+  --ok: #08704a;
+  --ok-soft: #e2f4ec;
+  --ok-hover: #055638;
   --on-ok: #ffffff;
-  --warn: #8a5300;
-  --warn-soft: #fdf3d8;
-  --bad: #c81e1e;
-  --bad-soft: #fde8e8;
+  --warn: #855000;
+  --warn-soft: #fdf1d6;
+  --bad: #bd2328;
+  --bad-soft: #fdeaea;
   --on-bad: #ffffff;
   /* Showcase panel behind the case render (same in both themes) */
-  --showcase: #0d1322;
-  --showcase-line: #222b42;
+  --showcase: #0c1230;
+  --showcase-line: #26326a;
   --argb-a: #46dcff;
   --argb-b: #8c63ff;
 
-  --shadow-sm: 0 1px 2px rgb(15 23 42 / .06);
-  --shadow: 0 1px 2px rgb(15 23 42 / .05), 0 6px 20px -8px rgb(15 23 42 / .14);
-  --shadow-lg: 0 24px 60px -20px rgb(15 23 42 / .35);
+  --shadow-sm: 0 1px 2px rgb(17 26 58 / .08);
+  --shadow-lg: 0 20px 48px -16px rgb(17 26 58 / .34), 0 2px 6px rgb(17 26 58 / .08);
 
   --font: 'Vazirmatn Variable', 'Vazirmatn', system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
-  /* Type scale, ratio 1.2 with a fluid display size */
-  --text-xs: .84375rem;
-  --text-sm: .9375rem;
+  /* Type scale: 13 / 14.5 / 16 / 18 / 21 / 27, and one fluid display size */
+  --text-xs: .8125rem;
+  --text-sm: .90625rem;
   --text-md: 1rem;
   --text-lg: 1.125rem;
-  --text-xl: 1.375rem;
-  --text-2xl: 1.75rem;
-  --text-display: clamp(2rem, 1.3rem + 3vw, 3.25rem);
+  --text-xl: 1.3125rem;
+  --text-2xl: 1.6875rem;
+  --text-display: clamp(2rem, 1.25rem + 3.1vw, 3.5rem);
 
   /* 4px spacing grid */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+  /* Radii: control, card, panel */
   --radius-sm: 8px;
   --radius: 12px;
-  --radius-lg: 18px;
+  --radius-lg: 16px;
   --gutter: 16px;
   --shell: 1240px;
-  --header-h: 64px;
+  --header-h: 60px;
+  /* The phone tab bar; pages without one, and wide screens, set it to 0. */
+  --tabbar-h: 0px;
   --ease: cubic-bezier(.2, .8, .2, 1);
-  --fast: 150ms;
+  --fast: 140ms;
   --base: 220ms;
 }
-@media (min-width: 768px) { :root { --gutter: 24px; } }
+@media (min-width: 768px) { :root { --gutter: 24px; --header-h: 68px; } }
 
 /* Dark theme: chosen in the header switch (light is the default). */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0b0f17;
-  --surface: #141b2a;
-  --surface-2: #1c2538;
-  --surface-sunken: #0e131e;
-  --line: #303d58;
-  --line-strong: #4b5a78;
-  --ink: #e9edf5;
-  --ink-soft: #c3cbd9;
-  --muted: #a6b1c5;
-  --primary: #7b9bff;
-  --primary-hover: #a1b8ff;
-  --primary-soft: #1b2645;
-  --on-primary: #0b1020;
-  --focus: #8fb0ff;
-  --ok: #4ade9b;
-  --ok-soft: #10281f;
-  --ok-hover: #86efc0;
-  --on-ok: #06210f;
-  --warn: #fbbf24;
-  --warn-soft: #2b2310;
-  --bad: #ff7a7a;
-  --bad-soft: #2e1518;
-  --on-bad: #1d0607;
+  --bg: #0a0f22;
+  --surface: #131a35;
+  --surface-2: #1c2547;
+  --surface-sunken: #2a3560;
+  --line: #2a3459;
+  --line-strong: #6b79a8;
+  --ink: #eef1fb;
+  --ink-soft: #c6cee6;
+  --muted: #a0abcb;
+  --primary: #9dadff;
+  --primary-hover: #bbc7ff;
+  --primary-soft: #222d60;
+  --on-primary: #0b1233;
+  --focus: #b3c0ff;
+  --deep: #131c4e;
+  --deep-2: #1d2a6b;
+  --deep-line: #34438c;
+  --ok: #56d9a0;
+  --ok-soft: #11302a;
+  --ok-hover: #8aebc1;
+  --on-ok: #04200f;
+  --warn: #f7bd4d;
+  --warn-soft: #33290f;
+  --bad: #ff8a8a;
+  --bad-soft: #3a1a26;
+  --on-bad: #2a0508;
   --shadow-sm: none;
-  --shadow: 0 0 0 1px rgb(255 255 255 / .02);
-  --shadow-lg: 0 24px 60px -20px rgb(0 0 0 / .7);
+  --shadow-lg: 0 20px 48px -16px rgb(0 0 0 / .75), 0 0 0 1px rgb(255 255 255 / .04);
 }

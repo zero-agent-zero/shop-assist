@@ -119,7 +119,45 @@ var Kinds = []Kind{
 			{Code: "large", Queries: []string{"سرخ کن بدون روغن 9 لیتر", "هواپز 8 لیتر"}, Min: 8},
 		},
 	},
+	{
+		Code: "stove", Query: "اجاق گاز",
+		names: []string{"اجاق گاز", "اجاق"},
+		// Chosen by where it stands, not by a size.
+		Choices: []Choice{
+			{Code: "standing", Queries: []string{"اجاق گاز فردار", "اجاق گاز 5 شعله"}, not: builtInStove},
+			{Code: "builtin", Queries: []string{"اجاق گاز صفحه ای", "اجاق گاز توکار"}, has: builtInStove},
+		},
+	},
+	{
+		Code: "ricecooker", Query: "پلوپز", slack: 0.5,
+		names: []string{"پلوپز", "پلو پز"},
+		size:  regexp.MustCompile(`(\d{1,2})\s*نفره`),
+		Choices: []Choice{
+			{Code: "small", Queries: []string{"پلوپز 4 نفره"}, Max: 5},
+			{Code: "medium", Queries: []string{"پلوپز 8 نفره", "پلوپز 6 نفره"}, Min: 6, Max: 8},
+			{Code: "large", Queries: []string{"پلوپز 10 نفره", "پلوپز 12 نفره"}, Min: 9},
+		},
+	},
+	{
+		Code: "teamaker", Query: "چای ساز",
+		names: []string{"چای ساز", "چایساز"},
+		Choices: []Choice{
+			{Code: "stacked", Queries: []string{"چای ساز روی هم"}, not: []string{"کنار هم"}},
+			{Code: "beside", Queries: []string{"چای ساز کنار هم"}, has: []string{"کنار هم"}},
+		},
+	},
+	{
+		Code: "iron", Query: "اتو بخار",
+		names: []string{"اتو", "بخارگر"},
+		Choices: []Choice{
+			{Code: "steam", Queries: []string{"اتو بخار"}, not: []string{"بخارگر", "مخزن دار", "ایستاده"}},
+			{Code: "steamer", Queries: []string{"بخارگر", "اتو مخزن دار"}, has: []string{"بخارگر", "مخزن دار", "ایستاده"}},
+		},
+	},
 }
+
+// builtInStove are words of a stove that is set into, or on, the worktop.
+var builtInStove = []string{"صفحه ای", "توکار", "رومیزی"}
 
 // Find returns the kind with the code.
 func Find(code string) (Kind, bool) {
@@ -173,4 +211,7 @@ var makers = []struct{ fa, en string }{
 	{"یوفی", "eufy"}, {"رویداک", "roidmi"}, {"دریمی", "dreame"}, {"روبوراک", "roborock"}, {"دایسون", "dyson"}, {"برفاب", "barfab"},
 	{"سیلور", "silver"}, {"بکو", "beko"}, {"زیگما", "zigma"}, {"وستینگهاوس", "westinghouse"}, {"گاسونیک", "gosonic"},
 	{"اینوا", "innova"}, {"الکترولوکس", "electrolux"}, {"استیلون", "stilon"}, {"تکسان", "taksan"},
+	{"اخوان", "akhavan"}, {"داتیس", "datees"}, {"استیل البرز", "steelalborz"}, {"بوگر", "boger"}, {"دنپاسر", "denpaser"},
+	{"هاکان", "hakan"}, {"پرایم", "prime"}, {"میگل", "migel"}, {"فلر", "feller"}, {"گلدن کیچن", "goldenkitchen"}, {"ژانومه", "janome"},
+	{"اوژن", "eugene"}, {"بگسی", "begasi"}, {"مه پویا", "mahpooya"}, {"نورا", "nora"},
 }

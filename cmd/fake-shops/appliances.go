@@ -6,9 +6,19 @@ import (
 	"strings"
 )
 
-// washer is the word every washing machine search names; applianceItems are
-// what the fake Digikala lists for it.
-const washer = "لباسشویی"
+// applianceWords are the words an appliance search names; applianceItems are
+// what the fake Digikala lists for them.
+var applianceWords = []string{"لباسشویی", "یخچال"}
+
+// applianceWord is the one of applianceWords that a search names, or "".
+func applianceWord(query string) string {
+	for _, word := range applianceWords {
+		if strings.Contains(query, word) {
+			return word
+		}
+	}
+	return ""
+}
 
 type applianceItem struct {
 	id     int64
@@ -26,6 +36,11 @@ var applianceItems = []applianceItem{
 		[][2]string{{"ظرفیت", "8 کیلوگرم"}, {"گرید انرژی", "+++A"}, {"عرض", "59.8 سانتی‌متر"}}},
 	{60000003, "شلنگ تخلیه ماشین لباسشویی مدل X1", 150_000, nil},
 	{60000004, "ماشین لباسشویی 9 کیلوگرم اسنوا مدل SWM-F92W", 0, nil},
+	{60000011, "یخچال فریزر 24 فوت دوو مدل D4BF-1024", 140_000_000, [][2]string{{"عرض", "70 سانتی‌متر"}}},
+	{60000012, "یخچال فریزر 26 فوت بوش مدل KGN56-LW30", 170_000_000, nil},
+	{60000013, "یخچال فریزر 20 فوت اسنوا مدل SN5-0200", 110_000_000, nil},
+	// Far below the going price: never suggested in a set.
+	{60000014, "یخچال فریزر 20 فوت مدل MINI-1000", 9_000_000, nil},
 }
 
 var technolifeWasher = technolifeItem{
@@ -52,11 +67,15 @@ func (it applianceItem) product() map[string]any {
 	return p
 }
 
-// applianceSearch answers a search for washing machines: a model's own name
-// finds only that one.
+// applianceSearch answers a search for one of applianceWords: a model's own
+// name finds only that one.
 func applianceSearch(query string) []byte {
 	items := []any{}
+	word := applianceWord(query)
 	for _, it := range applianceItems {
+		if !strings.Contains(it.title, word) {
+			continue
+		}
 		model := it.title[strings.LastIndex(it.title, " ")+1:]
 		if named := strings.ContainsAny(query, "-") || strings.Contains(query, "WAN"); !named || strings.Contains(query, model) {
 			items = append(items, map[string]any{"type": "product", "data": it.product()})
@@ -72,4 +91,24 @@ func installAppliances(products map[int64][]byte) {
 	for _, it := range applianceItems {
 		products[it.id], _ = json.Marshal(map[string]any{"status": 200, "data": map[string]any{"product": it.product()}})
 	}
+}
+
+// setReply picks the second candidate of every kind of a home set, or the only one.
+func setReply(user string) string {
+	var payload struct {
+		Kinds map[string]struct {
+			Candidates []struct {
+				ID string `json:"id"`
+			} `json:"candidates"`
+		} `json:"kinds"`
+	}
+	_ = json.Unmarshal([]byte(user), &payload)
+	picks, why := map[string]string{}, map[string]string{}
+	for kind, list := range payload.Kinds {
+		if n := len(list.Candidates); n > 0 {
+			picks[kind], why[kind] = list.Candidates[min(1, n-1)].ID, "به خانه‌ات می‌خورد"
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"picks": picks, "why": why})
+	return string(body)
 }

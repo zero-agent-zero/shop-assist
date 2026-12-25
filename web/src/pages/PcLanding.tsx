@@ -49,17 +49,13 @@ function useAutoAssemble() {
   }
 }
 
-const ruleIcons: Record<(typeof rules)[number], IconName> = {
-  cpu_socket: 'cpu', memory_generation: 'cpu', case_form_factor: 'folder', cooler_socket: 'wrench', power_supply: 'bolt',
-}
-
 export function PcLanding() {
   const { t, formatNumber } = useI18n()
   const { stage, installed, count, done, current, replay } = useAutoAssemble()
-  const steps: { icon: IconName; title: string; body: string }[] = [
-    { icon: 'sparkle', title: t('landing.step1Title'), body: t('landing.step1Body') },
-    { icon: 'shield', title: t('landing.step2Title'), body: t('landing.step2Body') },
-    { icon: 'link', title: t('landing.step3Title'), body: t('landing.step3Body') },
+  const steps: { title: string; body: string }[] = [
+    { title: t('landing.step1Title'), body: t('landing.step1Body') },
+    { title: t('landing.step2Title'), body: t('landing.step2Body') },
+    { title: t('landing.step3Title'), body: t('landing.step3Body') },
   ]
   const trust: { icon: IconName; text: string }[] = [
     { icon: 'shield', text: t('landing.trustRules', { rules: rules.length }) },
@@ -71,39 +67,30 @@ export function PcLanding() {
     <section className="hero">
       <div className="container hero-grid">
         <div className="hero-copy">
-          <p className="hero-badge"><Icon name="sparkle" size="sm" />{t('landing.badge')}</p>
           <h1>{t('landing.heroTitle')}</h1>
           <p className="lede">{t('landing.heroBody')}</p>
           <div className="actions">
-            <Link className="button primary large" href="/builder">{t('landing.heroCta')}<Icon name="arrow" /></Link>
+            <Link className="button accent large" href="/builder">{t('landing.heroCta')}<Icon name="arrow" /></Link>
           </div>
           <ul className="trust-list">
             {trust.map(item => <li key={item.text}><Icon name={item.icon} size="sm" />{item.text}</li>)}
           </ul>
         </div>
         <div className="hero-stage" ref={stage}>
-          <div className="case-frame hero-frame">
-            <CaseVisual installed={installed} label={t('landing.heroCaseLabel')}
-              callout={current && current !== 'case' ? { category: current, text: t(`categories.${current}.name`) } : undefined} />
-            <div className="hero-caption">
-              <ol className="hero-steps" aria-hidden="true">
-                {categories.map((category, index) => <li key={category}
-                  className={index < count - 1 || done ? 'is-done' : index === count - 1 ? 'is-current' : undefined}
-                  title={t(`categories.${category}.name`)} />)}
-              </ol>
-              <span key={done ? 'done' : current} className="hero-caption-text" aria-hidden="true">
-                {done ? t('landing.assembled') : current ? t('landing.assembling', { name: t(`categories.${current}.name`) }) : ' '}
-              </span>
-              {done && <button type="button" className="text-button quiet hero-replay" onClick={replay}>
-                <Icon name="sparkle" size="sm" />{t('landing.replay')}
-              </button>}
-            </div>
-          </div>
-          <div className={'hero-float' + (done ? ' is-shown' : '')} aria-hidden="true">
-            <StatusIcon status="match" />
-            <div>
-              <strong>{t('landing.floatTitle')}</strong>
-              <span>{t('landing.floatBody', { rules: rules.length })}</span>
+          <CaseVisual installed={installed} label={t('landing.heroCaseLabel')}
+            callout={current && current !== 'case' ? { category: current, text: t(`categories.${current}.name`) } : undefined} />
+          <div>
+            <ol className="install-list" aria-hidden="true">
+              {categories.map((category, index) => <li key={category} className={index < count ? 'is-in' : undefined}>
+                <i><Icon name="check" size="sm" /></i>{t(`categories.${category}.name`)}
+              </li>)}
+            </ol>
+            <div className="install-verdict">
+              <strong aria-hidden="true">{done ? t('landing.floatTitle') : current ? t('landing.assembling', { name: t(`categories.${current}.name`) }) : ' '}</strong>
+              {done && <>
+                <span aria-hidden="true">{t('landing.floatBody', { rules: rules.length })}</span>
+                <button type="button" className="text-button" onClick={replay}><Icon name="refresh" size="sm" />{t('landing.replay')}</button>
+              </>}
             </div>
           </div>
         </div>
@@ -115,10 +102,9 @@ export function PcLanding() {
         <div className="section-head">
           <h2 id="how-title" className="section-title">{t('landing.stepsTitle')}</h2>
         </div>
-        <ol className="steps">
-          {steps.map((step, index) => <li key={step.title} className="card">
-            <span className="step-icon" aria-hidden="true"><Icon name={step.icon} /></span>
-            <span className="step-number num" aria-hidden="true">{formatNumber(index + 1)}</span>
+        <ol className="points">
+          {steps.map((step, index) => <li key={step.title}>
+            <span className="point-number num" aria-hidden="true">{formatNumber(index + 1)}</span>
             <h3>{step.title}</h3>
             <p>{step.body}</p>
           </li>)}
@@ -133,9 +119,9 @@ export function PcLanding() {
           <p>{t('landing.checksBody')}</p>
           <Link className="button secondary" href="/builder">{t('landing.heroCta')}<Icon name="arrow" size="sm" /></Link>
         </div>
-        <ul className="rule-list">
-          {rules.map(rule => <li key={rule} className="card">
-            <span className="rule-icon" aria-hidden="true"><Icon name={ruleIcons[rule]} /></span>
+        <ul className="rule-list card">
+          {rules.map(rule => <li key={rule}>
+            <StatusIcon status="match" />
             <div>
               <h3>{t(`checks.${rule}.name`)}</h3>
               <p>{t(`checks.${rule}.about`)}</p>
@@ -145,12 +131,14 @@ export function PcLanding() {
       </div>
     </section>
 
-    <section className="section final-cta">
+    <section className="section">
       <div className="container">
         <div className="final-card">
-          <h2>{t('landing.finalTitle')}</h2>
-          <p>{t('landing.finalBody')}</p>
-          <Link className="button primary large" href="/builder">{t('landing.heroCta')}<Icon name="arrow" /></Link>
+          <div>
+            <h2>{t('landing.finalTitle')}</h2>
+            <p>{t('landing.finalBody')}</p>
+          </div>
+          <Link className="button accent large" href="/builder">{t('landing.heroCta')}<Icon name="arrow" /></Link>
         </div>
       </div>
     </section>

@@ -139,7 +139,7 @@ func main() {
 	mux.HandleFunc("GET /discovery/api/v2/search", func(w http.ResponseWriter, r *http.Request) {
 		query, page := r.URL.Query().Get("q"), max(1, atoi(r.URL.Query().Get("page")))
 		switch {
-		case page == 1 && strings.Contains(query, washer):
+		case page == 1 && applianceWord(query) != "":
 			writeJSON(w, applianceSearch(query))
 		case strings.Contains(query, lazyListSearch):
 			writeJSON(w, lazyListPage(page))
@@ -463,6 +463,8 @@ func (f *fixtures) reply(req chatRequest) (map[string]any, bool) {
 	case "Step: match":
 		// The fake model finds no twins; the shops' fixtures already agree by title key.
 		return assistant(`{"groups":[]}`), true
+	case "Step: home set":
+		return assistant(setReply(req.firstUser())), true
 	case "Step: hunt":
 		return assistant(`{"same":[]}`), true
 	}

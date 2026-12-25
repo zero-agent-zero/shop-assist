@@ -30,7 +30,7 @@ func plain(s string) string { return strings.Join(strings.Fields(letters.Replace
 // leads are words shops put before an appliance's own name.
 var leads = map[string]bool{"مینی": true, "دستگاه": true, "هوشمند": true, "ست": true}
 
-var notAppliance = []string{"اسباب بازی", "مناسب برای", "یخچال خودرو", "یخچال صحرایی", "ماکت"}
+var notAppliance = []string{"اسباب بازی", "مناسب برای", "یخچال خودرو", "یخچال صحرایی", "ماکت", "اتو مو", "اتو لوله", "اتو پرس"}
 
 // Is reports whether a title names an appliance of the kind. A filter, stand
 // or cover for one starts with its own name.

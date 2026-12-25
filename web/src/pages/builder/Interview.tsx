@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/Icon'
 import { ShopMark } from '../../components/Shop'
 import { useLaterOffers } from '../../components/OtherOffers'
-import { BuyLink, OfferLine } from '../../components/Offers'
+import { BestTag, BuyLink, OfferLine } from '../../components/Offers'
 import { ProductImage } from './ShopPicker'
 import { BrandChips, type Brand } from './BrandChips'
 import { SpecSourceLink, StatusIcon } from '../../components/Checks'
@@ -566,7 +566,7 @@ export function Interview({ catalog, onUse, onCancel }: {
                     {offer && (offer.inStock
                       ? <span className="pill ok">{t('interview.inStock')}</span>
                       : <span className="pill warn">{t('builder.price.outOfStock')}</span>)}
-                    {selection.aiFields?.length ? <span className="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span> : null}
+                    {selection.aiFields?.length ? <span className="ai-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}><Icon name="sparkle" size="sm" /></span> : null}
                     <SpecSourceLink sourceUrl={selection.sourceUrl} fieldSources={selection.fieldSources} />
                   </span>
                 </div>
@@ -575,7 +575,7 @@ export function Interview({ catalog, onUse, onCancel }: {
                 {price !== null && price !== undefined ? <span className="money"><bdi>{formatToman(price * count)}</bdi></span> : <span className="muted">{t('builder.price.unavailable')}</span>}
                 {offer?.priceTomans != null && others.some(other => other.priceTomans !== null && other.inStock)
                   && others.every(other => other.priceTomans === null || !other.inStock || other.priceTomans > offer.priceTomans!)
-                  && <span className="pill ok" data-testid="cheapest-offer">{t('builder.price.cheapest')}</span>}
+                  && <BestTag testId="cheapest-offer">{t('builder.price.cheapest')}</BestTag>}
                 {offer && <BuyLink testId="interview-price-source" shop={offer.shop} url={offer.url} available={offer.inStock && offer.priceTomans !== null} strong productName={nameOf(selection)}>
                   <ShopMark code={offer.shop} />
                 </BuyLink>}
@@ -787,9 +787,12 @@ export function Interview({ catalog, onUse, onCancel }: {
       <h1 id="interview-title">{t('interview.startTitle')}</h1>
     </header>
     <div className="interview-steps card">
-      <p className="step-progress muted" data-testid="step-progress">
-        {t('interview.steps.progress', { current: formatNumber(at + 1), total: formatNumber(steps.length) })}
-      </p>
+      <div className="step-meter">
+        <p className="step-progress muted" data-testid="step-progress">
+          {t('interview.steps.progress', { current: formatNumber(at + 1), total: formatNumber(steps.length) })}
+        </p>
+        <span className="progress-track" aria-hidden="true"><i style={{ inlineSize: ((at + 1) / steps.length) * 100 + '%' }} /></span>
+      </div>
       <h2 className="step-title">{title}</h2>
       {body}
       {step >= 0 && <ol className="interview-progress" data-testid="interview-progress">

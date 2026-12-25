@@ -15,6 +15,7 @@ import (
 	"shop-assist/internal/appliance"
 	"shop-assist/internal/auth"
 	"shop-assist/internal/config"
+	"shop-assist/internal/homeset"
 	"shop-assist/internal/httpapp"
 	"shop-assist/internal/interview"
 	"shop-assist/internal/llm"
@@ -86,6 +87,7 @@ func run() error {
 	defer stop()
 	var reader *specread.Reader
 	var suggester httpapp.Suggester
+	var setChat homeset.Chat      // nil without AI: a home set is then picked by price alone
 	var check httpapp.PartChecker // nil without AI: searches then store no new parts
 	var match httpapp.PartMatcher // nil without AI: parts join by title key only
 	var fill httpapp.PartFiller   // nil without AI: parts show the shops their search returned
@@ -116,6 +118,7 @@ func run() error {
 		// Reading stored parts leaves half the AI budget to what users ask for.
 		go reader.Sweep(appCtx, db, aiquota.Both(aiquota.NewDaily(max(1, cfg.AIDailyLimit/2), time.Now), daily))
 		if cfg.InterviewEnabled() {
+			setChat = chat
 			pages, err := specsource.New(specsource.Options{
 				Hosts:            cfg.SpecSourceHosts,
 				WikipediaBaseURL: cfg.WikipediaBaseURL,
@@ -149,10 +152,13 @@ func run() error {
 	httpapp.RegisterSpecs(api, shops, reader, signer, cfg.PublicOrigin, daily)
 	httpapp.RegisterInterview(api, suggester, cfg.PublicOrigin, daily, cfg.InterviewBuildsPerHour)
 	var appliances *appliance.Service
+	var sets *homeset.Suggester
 	if len(shops.Codes()) > 0 {
 		appliances = appliance.New(shops)
+		sets = homeset.NewSuggester(appliances, setChat)
 	}
 	httpapp.RegisterAppliances(api, appliances, cfg.PublicOrigin)
+	httpapp.RegisterHomeSet(api, db, service, sets, cfg.PublicOrigin, cfg.SecureCookies, daily, cfg.InterviewBuildsPerHour)
 	httpapp.RegisterFeatures(api, httpapp.Features{Shops: shops.Codes(), AISpecs: reader != nil, Interview: suggester != nil})
 	handler := httpapp.NewRouter(assets, api, db.Ready, shops.ImageHosts())
 	return serve(appCtx, cfg.ListenAddr, httpapp.WithTrustedProxies(handler, cfg.TrustedProxies))

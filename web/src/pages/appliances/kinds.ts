@@ -21,6 +21,10 @@ export const kinds: Record<ApplianceKind, KindInfo> = {
   vacuum: { icon: 'vacuum', choices: ['canister', 'stick', 'robot'] },
   microwave: { icon: 'microwave', choices: sizes, unit: 'appliances.units.microwave' },
   airfryer: { icon: 'fryer', choices: sizes, unit: 'appliances.units.airfryer' },
+  stove: { icon: 'stove', choices: ['standing', 'builtin'] },
+  ricecooker: { icon: 'pot', choices: sizes, unit: 'appliances.units.ricecooker' },
+  teamaker: { icon: 'kettle', choices: ['stacked', 'beside'] },
+  iron: { icon: 'iron', choices: ['steam', 'steamer'] },
 }
 
 export const isKind = (value: string | null): value is ApplianceKind => value !== null && Object.hasOwn(kinds, value)

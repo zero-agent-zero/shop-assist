@@ -5,6 +5,8 @@ import { Link, useLocation } from './lib/router'
 import { ApplianceCompare } from './pages/appliances/ApplianceCompare'
 import { ApplianceKind } from './pages/appliances/ApplianceKind'
 import { Appliances } from './pages/appliances/Appliances'
+import { HomeSetInterview } from './pages/appliances/HomeSetInterview'
+import { HomeSetPage } from './pages/appliances/HomeSetPage'
 import { isKind } from './pages/appliances/kinds'
 import { Builder } from './pages/Builder'
 import { Home } from './pages/Home'
@@ -30,6 +32,8 @@ function Page() {
   if (path === '/pc') return <PcLanding />
   if (path === '/appliances') return <Appliances />
   if (path === '/appliances/compare') return <ApplianceCompare />
+  if (path === '/appliances/set') return <HomeSetPage />
+  if (path === '/appliances/set/interview') return <HomeSetInterview />
   const kind = path.startsWith('/appliances/') ? path.slice('/appliances/'.length) : null
   if (isKind(kind)) return <ApplianceKind kind={kind} />
   if (path === '/builder') return <Builder />

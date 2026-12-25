@@ -1,0 +1,128 @@
+/* Pieces shared by several pages: page heads, empty states, shops, offers, products, checks and sheets. */
+
+.page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: var(--s4); margin-block-end: var(--s6); }
+.page-head > div { display: grid; gap: var(--s2); justify-items: start; min-inline-size: 0; }
+.page-head > .actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.page-head h1 { font-size: var(--text-2xl); overflow-wrap: anywhere; }
+
+.empty-state { display: grid; gap: var(--s3); justify-items: start; padding: clamp(24px, 5vw, 48px); }
+.empty-state h1, .empty-state h2 { font-size: var(--text-xl); }
+.empty-state p { max-inline-size: 56ch; color: var(--ink-soft); }
+.empty-icon { display: grid; place-items: center; inline-size: 52px; block-size: 52px; border-radius: var(--radius); background: var(--primary-soft); color: var(--primary); }
+.empty-icon.bad { inline-size: 52px; block-size: 52px; padding: 13px; background: var(--bad-soft); color: var(--bad); }
+.empty-note { padding: var(--s6) var(--s5); border: 1px dashed var(--line-strong); border-radius: var(--radius); color: var(--ink-soft); text-align: center; }
+.empty-store { display: grid; gap: var(--s3); justify-items: center; }
+.load-more { display: grid; gap: var(--s2); justify-items: center; padding-block: var(--s4); text-align: center; }
+
+.case-frame { padding: var(--s4); border: 1px solid var(--showcase-line); border-radius: var(--radius-lg); background: var(--showcase); }
+.case-frame .case-visual { max-block-size: 380px; margin-inline: auto; }
+
+/* ---------- Shops ---------- */
+.shop-mark {
+  display: inline-grid; flex: none; place-items: center; inline-size: 20px; block-size: 20px; border-radius: 5px;
+  background: var(--muted); color: var(--surface); font-size: 11px; font-weight: 800; line-height: 1; vertical-align: middle;
+}
+.shop-mark::before { content: attr(data-letter); }
+/* The shops' own icons, served from public/shops; they replace the initial. */
+.shop-mark[data-shop-mark='digikala'] { background: url('/shops/digikala.png') center / contain no-repeat; }
+.shop-mark[data-shop-mark='technolife'] { background: #fff url('/shops/technolife.png') center / auto 15px no-repeat; }
+.shop-mark[data-shop-mark='digikala']::before, .shop-mark[data-shop-mark='technolife']::before { content: none; }
+.shop-badge { display: inline-flex; align-items: center; justify-self: start; gap: 7px; max-inline-size: 100%; font-size: var(--text-sm); font-weight: 700; }
+.source-tag { display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+
+/* ---------- Shop prices ---------- */
+/* Every price from a shop is a row of this list: shop, price, actions. Rows are ruled off from each other. */
+.offers-title { color: var(--ink-soft); font-size: var(--text-sm); font-weight: 700; }
+.offer-list { container-type: inline-size; min-inline-size: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.offer { display: flex; align-items: center; gap: var(--s2) var(--s3); padding: 10px var(--s3); }
+.offer + .offer { border-block-start: 1px solid var(--line); }
+.offer .shop-badge { flex: none; min-inline-size: 92px; }
+.offer-price { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 2px var(--s2); min-inline-size: 0; font-size: var(--text-sm); }
+.offer-price strong { font-size: var(--text-md); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.offer.is-cheapest .offer-price strong { font-size: var(--text-lg); }
+.offer-diff { color: var(--muted); font-size: var(--text-xs); }
+.offer-diff.is-less { color: var(--ok); font-weight: 700; }
+.offer-note { color: var(--muted); font-size: var(--text-xs); }
+.offer-name { flex: 1 0 100%; min-inline-size: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.6; overflow-wrap: anywhere; }
+.offer-actions { display: flex; flex: none; align-items: center; gap: var(--s2); }
+.offer-actions:empty { display: none; }
+@container (max-width: 560px) {
+  .offer { flex-wrap: wrap; gap: 6px var(--s2); }
+  .offer-actions { flex: 1 0 100%; flex-wrap: wrap; gap: 6px; }
+  .offer-actions > .button { flex: 1 1 auto; padding-inline: 10px; }
+}
+/* Under a product's name the shop's own title mostly repeats it, so it keeps to one line there. */
+.picker .offer-name, .part-offers .offer-name, .appliance-card .offer-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.other-offers { display: grid; gap: var(--s2); min-inline-size: 0; }
+.cheaper-hint {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3); border-inline-start: 4px solid var(--accent);
+  border-radius: var(--radius-sm); background: var(--surface-2); color: var(--ink); font-size: var(--text-sm); font-weight: 600;
+}
+.cheaper-hint .button { margin-inline-start: auto; }
+
+/* ---------- Products ---------- */
+.product-image { flex: none; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: #fff; object-fit: contain; }
+.product-image.is-empty { display: grid; place-items: center; inline-size: var(--image-size); block-size: var(--image-size); background: var(--surface-2); color: var(--muted); }
+.product-card { display: grid; gap: var(--s3); min-inline-size: 0; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.product-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s4); align-items: center; }
+.product-name { font-weight: 700; line-height: 1.6; overflow-wrap: anywhere; }
+/* A product name in the other script keeps its own order but lines up with the rest of its card. */
+.chosen-name, .product-name { text-align: -webkit-match-parent; text-align: match-parent; }
+
+.spec-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 4px; }
+.spec-chips li { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: 5px; background: var(--surface-2); color: var(--ink-soft); font-size: var(--text-xs); font-weight: 600; direction: ltr; }
+.spec-chips li.is-ai { background: var(--primary-soft); color: var(--ink); }
+.ai-mark { display: inline-flex; color: var(--primary); cursor: help; }
+.ai-mark .icon { inline-size: 13px; block-size: 13px; }
+label .ai-mark { margin-inline-start: 4px; vertical-align: -2px; }
+.ai-legend { color: var(--muted); font-size: var(--text-xs); }
+.spec-link { display: inline-flex; align-items: center; gap: 4px; min-block-size: 32px; color: var(--muted); font-size: var(--text-xs); text-decoration: none; }
+.spec-link:hover { color: var(--primary); text-decoration: underline; }
+.times { color: var(--ink-soft); font-weight: 700; white-space: nowrap; }
+
+/* ---------- The build's total, set like a shop's pro-forma invoice ---------- */
+.summary { display: grid; }
+.summary > * { padding: var(--s4) var(--s5); border-block-end: 1px solid var(--line); }
+.summary > :last-child { border-block-end: 0; }
+.summary-total { position: relative; display: grid; gap: 2px; padding-block-end: var(--s5) !important; border-block-end: 2px dashed var(--line) !important; }
+/* The notches of a tear-off edge. */
+.summary-total::before, .summary-total::after {
+  content: ''; position: absolute; inset-block-end: -8px; inline-size: 9px; block-size: 14px; border: 1px solid var(--line); background: var(--bg);
+}
+.summary-total::before { inset-inline-start: -1px; border-inline-start: 0; border-start-end-radius: 14px; border-end-end-radius: 14px; }
+.summary-total::after { inset-inline-end: -1px; border-inline-end: 0; border-start-start-radius: 14px; border-end-start-radius: 14px; }
+.summary-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+.summary-sub { color: var(--muted); font-size: var(--text-xs); }
+.summary-split { display: flex; flex-wrap: wrap; gap: 2px var(--s3); color: var(--ink-soft); font-size: var(--text-xs); }
+.summary-block { display: grid; gap: var(--s2); }
+.power-value { font-size: var(--text-lg); font-weight: 800; }
+
+.check-list { display: grid; gap: var(--s3); }
+.check-headline { color: var(--ok); font-size: var(--text-sm); font-weight: 700; }
+.check-headline.has-conflict { color: var(--bad); }
+.check-list ul { display: grid; gap: 10px; }
+.check { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; font-size: var(--text-sm); }
+.check-name { display: block; color: var(--ink); font-weight: 600; }
+.check-detail { display: block; color: var(--muted); font-size: var(--text-xs); }
+.check-status { font-size: var(--text-xs); font-weight: 700; white-space: nowrap; }
+
+.price-breakdown { display: grid; gap: var(--s2); }
+.price-breakdown dl { display: grid; gap: 6px; }
+.price-breakdown dl > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px var(--s3); }
+.price-breakdown dt { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--text-xs); }
+.price-breakdown-notes { display: grid; gap: 2px; color: var(--muted); font-size: var(--text-xs); }
+.price-breakdown-notes span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* ---------- Sheets ---------- */
+.sheet {
+  inline-size: 100%; max-inline-size: 560px; max-block-size: 88dvh; margin: auto auto 0; padding: 0; border: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg); color: var(--ink); box-shadow: var(--shadow-lg);
+}
+.sheet::backdrop { background: rgb(8 13 38 / .6); }
+.sheet[open] { animation: sheet-in var(--base) var(--ease); }
+.sheet-body { display: grid; gap: var(--s4); padding: 0 var(--gutter) calc(var(--s6) + env(safe-area-inset-bottom)); }
+.sheet-head { position: sticky; inset-block-start: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding-block: var(--s3); background: var(--bg); }
+.sheet-head h2 { font-size: var(--text-lg); }
+.sheet .case-frame { padding: var(--s2); }
+.sheet .case-frame .case-visual { max-block-size: 220px; }
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0; } }

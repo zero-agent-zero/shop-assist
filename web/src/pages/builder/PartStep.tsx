@@ -55,7 +55,7 @@ function CustomPartForm({ category, current, reading, onSave }: {
   const [name, setName] = useState(editing ? current.name : '')
   const [specs, setSpecs] = useState<Specs>(editing ? current.specs : {})
   const fields = categoryFields[category]
-  // A field keeps its ✨ only while it still holds the value the AI read.
+  // A field keeps its spark only while it still holds the value the AI read.
   const aiMarked = (field: SpecField) => editing && Boolean(current.aiFields?.includes(field)) && specText(specs, field) === specText(current.specs, field)
   const placeholders: Partial<Record<SpecField, string>> = {
     socket: t('specs.socketPlaceholder'), sockets: t('specs.socketsPlaceholder'), formFactors: t('specs.listPlaceholder'),
@@ -85,7 +85,7 @@ function CustomPartForm({ category, current, reading, onSave }: {
       {fields.map(field => <div className="field" key={field}>
         <label htmlFor={base + field}>
           {t(`specs.${field}`)} <small>{t('common.optional')}</small>
-          {aiMarked(field) && <span className="ai-mark" data-testid="ai-field-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}>✨</span>}
+          {aiMarked(field) && <span className="ai-mark" data-testid="ai-field-mark" role="img" title={t('builder.ai.mark')} aria-label={t('builder.ai.mark')}><Icon name="sparkle" size="sm" /></span>}
         </label>
         {selectOptions[field]
           ? <select id={base + field} disabled={reading} value={specText(specs, field)} onChange={event => setSpecs(withSpec(specs, field, event.target.value))}>
@@ -110,7 +110,7 @@ export type AiActions = {
   onFind: (quote: SignedOffer) => void
 }
 
-/** The selected custom part's specs: the read in progress, its chips with ✨ marks, and any note. */
+/** The selected custom part's specs: the read in progress, its chips with spark marks, and any note. */
 function PartSpecs({ category, selected, reading }: { category: Category; selected: DraftPart; reading: boolean }) {
   const { t } = useI18n()
   const marked = !reading && Boolean(selected.aiFields?.some(field => specText(selected.specs, field) !== ''))

@@ -2,7 +2,7 @@
 try {
   if (localStorage.getItem('shop-assist:theme') === 'dark') {
     document.documentElement.dataset.theme = 'dark'
-    document.querySelector('meta[name="theme-color"]').setAttribute('content', '#121826')
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', '#131a35')
   }
 } catch {
   // Storage may be blocked; the default theme stays.

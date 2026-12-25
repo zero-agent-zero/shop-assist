@@ -10,6 +10,8 @@ import { Link, navigate, useLocation } from '../../lib/router'
 import { compareHref, keep, maxKept, useShortlist } from '../../lib/shortlist'
 import { ProductImage } from '../builder/ShopPicker'
 import { choiceKey, kindName, kinds } from './kinds'
+import { AddToSet, ListSelect } from './SetParts'
+import { useSyncedHomeSet } from '../../lib/homeSet'
 
 type SearchState =
   | { kind: 'loading' }
@@ -27,7 +29,7 @@ export function useApplianceError() {
 }
 
 export function ApplianceKind({ kind }: { kind: Kind }) {
-  const { t, tp, shopName, formatNumber } = useI18n()
+  const { t, tp, shopName, formatNumber, formatToman } = useI18n()
   const base = useId()
   const errorText = useApplianceError()
   const { query } = useLocation()
@@ -45,6 +47,7 @@ export function ApplianceKind({ kind }: { kind: Kind }) {
   const [retry, setRetry] = useState(0)
   const search = useRef<AbortController | undefined>(undefined)
   const kept = useShortlist(kind)
+  const inSet = useSyncedHomeSet().items.find(item => item.kind === kind)
 
   function change(values: Record<string, string>) {
     const next = new URLSearchParams(location.search)
@@ -128,11 +131,20 @@ export function ApplianceKind({ kind }: { kind: Kind }) {
     change({ maker: '', max: '', all: '' })
   }
 
+  // What narrows the list right now, each with its way out.
+  const applied = [
+    maker && { name: 'maker', text: maker, clear: () => change({ maker: '' }) },
+    max !== null && !Number.isNaN(max) && { name: 'max', text: t('appliances.upTo', { amount: formatToman(max) }), clear: () => { setTypedMax(''); change({ max: '' }) } },
+    withSoldOut && { name: 'all', text: t('appliances.soldOutToo'), clear: () => change({ all: '' }) },
+  ].filter(filter => filter !== false && filter !== '')
+
   return <section className="container page appliances-page">
     <Link className="text-button" href="/appliances"><Icon name="back" size="sm" />{t('appliances.allKinds')}</Link>
     <header className="appliances-head">
       <h1>{t(kindName(kind))}</h1>
       <p className="lede">{t(`appliances.kinds.${kind}.question`)}</p>
+      {inSet && <Link className="set-current" href="/appliances/set" data-testid="set-current"><Icon name="check" size="sm" /><span>{t('homeSet.current')} <bdi>{inSet.name}</bdi></span></Link>}
+      <ListSelect label={t('homeSet.addTo')} />
     </header>
 
     <div className="choice-grid" role="group" aria-label={t(`appliances.kinds.${kind}.question`)}>
@@ -150,7 +162,7 @@ export function ApplianceKind({ kind }: { kind: Kind }) {
       </ul>
     </details>
 
-    <div className="panel appliance-filters">
+    <div className="catalog-bar">
       <form className="appliance-search" role="search" onSubmit={event => { event.preventDefault(); change({ q: typed.trim() }) }}>
         <div className="field search-field">
           <label htmlFor={base + '-q'} className="visually-hidden">{t('appliances.searchLabel', { kind: t(kindName(kind)) })}</label>
@@ -161,75 +173,88 @@ export function ApplianceKind({ kind }: { kind: Kind }) {
         </div>
         <button type="submit" className="button secondary">{t('appliances.search')}</button>
       </form>
-      <div className="filter-row">
-        <div className="field">
-          <label htmlFor={base + '-max'}>{t('appliances.maxPrice')}</label>
-          <div className="amount-input">
-            <input id={base + '-max'} inputMode="numeric" dir="ltr" value={typedMax && amountValue(typedMax) ? formatNumber(amountValue(typedMax)!) : typedMax}
-              onChange={event => {
-                const value = cleanAmount(event.target.value).replace(/[^0-9]/g, '').slice(0, 12)
-                setTypedMax(value)
-                change({ max: value })
-              }} />
-            <span className="amount-unit">{t('common.tomanUnit')}</span>
+      <div className="sort-field">
+        <label className="field-label" htmlFor={base + '-sort'}>{t('appliances.sort')}</label>
+        <select id={base + '-sort'} value={sort} onChange={event => change({ sort: event.target.value === 'suggested' ? '' : event.target.value })}>
+          {sorts.map(option => <option key={option} value={option}>{t(`appliances.sorts.${option}`)}</option>)}
+        </select>
+      </div>
+    </div>
+    <div className="catalog">
+      <aside className="panel appliance-filters" aria-labelledby={base + '-filters'}>
+        <h2 id={base + '-filters'}>{t('appliances.filters')}</h2>
+        <div className="filter-row">
+          <div className="field">
+            <label htmlFor={base + '-max'}>{t('appliances.maxPrice')}</label>
+            <div className="amount-input">
+              <input id={base + '-max'} inputMode="numeric" dir="ltr" value={typedMax && amountValue(typedMax) ? formatNumber(amountValue(typedMax)!) : typedMax}
+                onChange={event => {
+                  const value = cleanAmount(event.target.value).replace(/[^0-9]/g, '').slice(0, 12)
+                  setTypedMax(value)
+                  change({ max: value })
+                }} />
+              <span className="amount-unit">{t('common.tomanUnit')}</span>
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor={base + '-maker'}>{t('appliances.maker')}</label>
+            <select id={base + '-maker'} value={maker} onChange={event => change({ maker: event.target.value })}>
+              <option value="">{t('appliances.allMakers')}</option>
+              {makers.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
           </div>
         </div>
-        <div className="field">
-          <label htmlFor={base + '-maker'}>{t('appliances.maker')}</label>
-          <select id={base + '-maker'} value={maker} onChange={event => change({ maker: event.target.value })}>
-            <option value="">{t('appliances.allMakers')}</option>
-            {makers.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
+        <label className="check-field">
+          <input type="checkbox" checked={withSoldOut} onChange={event => change({ all: event.target.checked ? '1' : '' })} />
+          {t('appliances.withSoldOut')}
+        </label>
+      </aside>
+
+      <div className="catalog-results">
+        {applied.length > 0 && <div className="applied" role="group" aria-label={t('appliances.applied')}>
+          {applied.map(filter => <button key={filter.name} type="button" aria-label={t('appliances.removeFilter', { name: filter.text })} onClick={filter.clear}>
+            <bdi>{filter.text}</bdi><Icon name="x" size="sm" />
+          </button>)}
+          {applied.length > 1 && <button type="button" className="text-button" onClick={clearFilters}>{t('appliances.clearFilters')}</button>}
+        </div>}
+        <div className="appliance-status" role="status" aria-live="polite">
+          {state.kind === 'loading' && <p className="loading"><span className="spinner" aria-hidden="true" />{t('appliances.searching')}</p>}
+          {state.kind === 'done' && shown.length > 0 && <p className="picker-scope" data-testid="appliance-count">{tp('appliances.count', shown.length)}</p>}
+          {state.kind === 'done' && state.comparing && <p className="loading" data-testid="comparing"><span className="spinner" aria-hidden="true" />{t('appliances.comparing')}</p>}
+          {state.kind === 'done' && state.failedShops.length > 0 && <p className="field-hint">{t('builder.price.failedShops', { shops: state.failedShops.map(shopName).join(', ') })}</p>}
         </div>
-        <div className="field">
-          <label htmlFor={base + '-sort'}>{t('appliances.sort')}</label>
-          <select id={base + '-sort'} value={sort} onChange={event => change({ sort: event.target.value === 'suggested' ? '' : event.target.value })}>
-            {sorts.map(option => <option key={option} value={option}>{t(`appliances.sorts.${option}`)}</option>)}
-          </select>
-        </div>
+        {state.kind === 'error' && <div className="alert" role="alert">
+          <Icon name="alert" size="sm" /><span>{errorText(state.code)}</span>
+          <button type="button" className="text-button" onClick={() => setRetry(value => value + 1)}>{t('common.retry')}</button>
+        </div>}
+        {state.kind === 'loading' && <div className="appliance-grid" aria-hidden="true">
+          {[0, 1, 2, 3].map(index => <div key={index} className="skeleton picker-skeleton" />)}
+        </div>}
+
+        {state.kind === 'done' && shown.length === 0 && <div className="empty-note empty-store" data-testid="appliances-empty">
+          <p>{products.length === 0 ? t('appliances.none') : soldOut === products.length && !withSoldOut ? t('appliances.allSoldOut') : t('appliances.noneFiltered')}</p>
+          {products.length > 0 && soldOut === products.length && !withSoldOut
+            ? <button type="button" className="button secondary" onClick={() => change({ all: '1' })}>{t('appliances.showSoldOut')}</button>
+            : products.length > 0 && filtered
+              ? <button type="button" className="button secondary" onClick={clearFilters}>{t('appliances.clearFilters')}</button>
+              : (choice || words) && <button type="button" className="button secondary" onClick={() => change({ choice: '', q: '' })}>{t('appliances.showAll')}</button>}
+        </div>}
+
+        <ul className="appliance-grid" aria-label={t(kindName(kind))}>
+          {shown.map(product => <ApplianceCard key={product.offers.map(offer => offer.ref).sort()[0]} kind={kind} product={product} comparing={state.kind === 'done' && state.comparing}
+            full={kept.length >= maxKept} kept={kept.some(item => product.offers.some(offer => offer.ref === item.ref))}
+            onKeep={on => keep(kind, on
+              ? [...kept, { ref: product.ref, title: product.title, image: product.offers.find(offer => offer.image)?.image }]
+              : kept.filter(item => !product.offers.some(offer => offer.ref === item.ref)))} />)}
+        </ul>
+        {/* With nothing to show it would go through every page by itself, so it waits for a click. */}
+        {state.kind === 'done' && state.hasMore && shown.length === 0 && <button type="button" className="button secondary" disabled={state.more === 'loading'} onClick={loadMore}>
+          {state.more === 'loading' ? t('common.loadingMore') : t('common.showMore')}
+        </button>}
+        {state.kind === 'done' && state.hasMore && shown.length > 0 && <LoadMore shown={state.page} busy={state.more === 'loading'}
+          error={state.more !== 'idle' && state.more !== 'loading' ? errorText(state.more) : undefined} onMore={loadMore} />}
       </div>
-      <label className="check-field">
-        <input type="checkbox" checked={withSoldOut} onChange={event => change({ all: event.target.checked ? '1' : '' })} />
-        {t('appliances.withSoldOut')}
-      </label>
     </div>
-
-    <div className="appliance-status" role="status" aria-live="polite">
-      {state.kind === 'loading' && <p className="loading"><span className="spinner" aria-hidden="true" />{t('appliances.searching')}</p>}
-      {state.kind === 'done' && shown.length > 0 && <p className="picker-scope" data-testid="appliance-count">{tp('appliances.count', shown.length)}</p>}
-      {state.kind === 'done' && state.comparing && <p className="loading" data-testid="comparing"><span className="spinner" aria-hidden="true" />{t('appliances.comparing')}</p>}
-      {state.kind === 'done' && state.failedShops.length > 0 && <p className="field-hint">{t('builder.price.failedShops', { shops: state.failedShops.map(shopName).join(', ') })}</p>}
-    </div>
-    {state.kind === 'error' && <div className="alert" role="alert">
-      <Icon name="alert" size="sm" /><span>{errorText(state.code)}</span>
-      <button type="button" className="text-button" onClick={() => setRetry(value => value + 1)}>{t('common.retry')}</button>
-    </div>}
-    {state.kind === 'loading' && <div className="appliance-grid" aria-hidden="true">
-      {[0, 1, 2, 3].map(index => <div key={index} className="skeleton picker-skeleton" />)}
-    </div>}
-
-    {state.kind === 'done' && shown.length === 0 && <div className="empty-note empty-store" data-testid="appliances-empty">
-      <p>{products.length === 0 ? t('appliances.none') : soldOut === products.length && !withSoldOut ? t('appliances.allSoldOut') : t('appliances.noneFiltered')}</p>
-      {products.length > 0 && soldOut === products.length && !withSoldOut
-        ? <button type="button" className="button secondary" onClick={() => change({ all: '1' })}>{t('appliances.showSoldOut')}</button>
-        : products.length > 0 && filtered
-          ? <button type="button" className="button secondary" onClick={clearFilters}>{t('appliances.clearFilters')}</button>
-          : (choice || words) && <button type="button" className="button secondary" onClick={() => change({ choice: '', q: '' })}>{t('appliances.showAll')}</button>}
-    </div>}
-
-    <ul className="appliance-grid" aria-label={t(kindName(kind))}>
-      {shown.map(product => <ApplianceCard key={product.offers.map(offer => offer.ref).sort()[0]} kind={kind} product={product} comparing={state.kind === 'done' && state.comparing}
-        full={kept.length >= maxKept} kept={kept.some(item => product.offers.some(offer => offer.ref === item.ref))}
-        onKeep={on => keep(kind, on
-          ? [...kept, { ref: product.ref, title: product.title, image: product.offers.find(offer => offer.image)?.image }]
-          : kept.filter(item => !product.offers.some(offer => offer.ref === item.ref)))} />)}
-    </ul>
-    {/* With nothing to show it would go through every page by itself, so it waits for a click. */}
-    {state.kind === 'done' && state.hasMore && shown.length === 0 && <button type="button" className="button secondary" disabled={state.more === 'loading'} onClick={loadMore}>
-      {state.more === 'loading' ? t('common.loadingMore') : t('common.showMore')}
-    </button>}
-    {state.kind === 'done' && state.hasMore && shown.length > 0 && <LoadMore shown={state.page} busy={state.more === 'loading'}
-      error={state.more !== 'idle' && state.more !== 'loading' ? errorText(state.more) : undefined} onMore={loadMore} />}
 
     {kept.length > 0 && <aside className="compare-bar" aria-label={t('appliances.shortlist')} data-testid="compare-bar">
       <ul className="compare-thumbs">
@@ -287,9 +312,12 @@ function ApplianceCard({ kind, product, comparing, kept, full, onKeep }: {
     </div>
     <ApplianceOffers offers={product.offers} labelledBy={id} />
     {product.missing?.length && !comparing ? <p className="field-hint" data-testid="missing-shop">{t('appliances.notAt', { shops: product.missing.map(shopName).join(', ') })}</p> : null}
+    <div className="card-actions">
+    <AddToSet kind={kind} product={product} describedBy={id} />
     <button type="button" className={'button small keep-button ' + (kept ? 'secondary' : 'ghost')} aria-pressed={kept} aria-describedby={id} data-testid="keep"
       disabled={full && !kept} title={full && !kept ? t('appliances.full', { max: maxKept }) : undefined} onClick={() => onKeep(!kept)}>
       <Icon name={kept ? 'check' : 'plus'} size="sm" />{t(kept ? 'appliances.keptOne' : 'appliances.keep')}
     </button>
+    </div>
   </li>
 }

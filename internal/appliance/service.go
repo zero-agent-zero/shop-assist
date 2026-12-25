@@ -94,6 +94,63 @@ func New(shops Shops) *Service {
 // Search returns one page of the kind's products. choice may be the zero
 // Choice (any size) and words empty. ok is false when no shop answered.
 func (s *Service) Search(ctx context.Context, kind Kind, choice Choice, words string, page int) (Result, bool) {
+	out, ok := s.find(ctx, kind, choice, words, page)
+	if !ok {
+		return out, false
+	}
+	out.Comparing = s.lookup(ctx, kind, out.Products, out.FailedShops, lookupBudget)
+	out.Products = slices.DeleteFunc(out.Products, func(p *Product) bool { return !choice.holds(p) })
+	forSaleFirst(out.Products)
+	return out, true
+}
+
+// Candidates returns the kind's products for sale as the shops' searches give
+// them, without looking each model up in the other shops. ok is false when no
+// shop answered.
+func (s *Service) Candidates(ctx context.Context, kind Kind, choice Choice) ([]*Product, bool) {
+	out, ok := s.find(ctx, kind, choice, "", 1)
+	return slices.DeleteFunc(out.Products, func(p *Product) bool { return p.Price == nil || p.facts.Used }), ok
+}
+
+// Complete looks a candidate up in the shops that did not list it, so that its
+// best price is the best of all of them.
+func (s *Service) Complete(ctx context.Context, kind Kind, p *Product) {
+	s.lookup(ctx, kind, []*Product{p}, nil, compareBudget)
+}
+
+// Price is what a listing costs now.
+type Price struct {
+	Ref         shop.Ref `json:"ref"`
+	PriceTomans *int64   `json:"priceTomans"`
+	InStock     bool     `json:"inStock"`
+}
+
+// Prices reads listings' prices live. What cannot be read is in failed.
+func (s *Service) Prices(ctx context.Context, refs []shop.Ref) (prices []Price, failed []shop.Ref) {
+	prices, failed = []Price{}, []shop.Ref{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, lookupWorkers)
+	for _, ref := range refs {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			l, err := s.shops.Listing(ctx, ref)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failed = append(failed, ref)
+				return
+			}
+			prices = append(prices, Price{Ref: ref, PriceTomans: l.PriceTomans, InStock: l.InStock && l.PriceTomans != nil})
+		})
+	}
+	wg.Wait()
+	return prices, failed
+}
+
+// find is one page of the kind's products as the searches return them.
+func (s *Service) find(ctx context.Context, kind Kind, choice Choice, words string, page int) (Result, bool) {
 	type found struct {
 		listings []shop.Listing
 		failed   []string
@@ -128,9 +185,6 @@ func (s *Service) Search(ctx context.Context, kind Kind, choice Choice, words st
 	out.Products = kind.group(listings)
 	// A shop that names no size may still sell the wanted one; it is kept when
 	// no other shop's title says otherwise.
-	out.Products = slices.DeleteFunc(out.Products, func(p *Product) bool { return !choice.holds(p) })
-	forSaleFirst(out.Products)
-	out.Comparing = s.lookup(ctx, kind, out.Products, out.FailedShops, lookupBudget)
 	out.Products = slices.DeleteFunc(out.Products, func(p *Product) bool { return !choice.holds(p) })
 	forSaleFirst(out.Products)
 	return out, true
@@ -173,6 +227,9 @@ func (k Kind) group(listings []shop.Listing) []*Product {
 	}
 	return products
 }
+
+// MakerCode is the maker's Latin name, "" when the titles name none we know.
+func (p *Product) MakerCode() string { return p.facts.Maker }
 
 func (p *Product) has(ref shop.Ref) bool {
 	return slices.ContainsFunc(p.Offers, func(o Offer) bool { return o.Ref == ref })
